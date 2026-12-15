@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MTLDevice.h"
+#include "MTLMemoryLedger.h"
 
 #include <mutex>
 
@@ -226,8 +227,8 @@ namespace mtl
 			m_residency.replace_queue(old_queue, new_queue);
 		}
 
-		MTL::Buffer* new_buffer(u64 length, MTL::StorageMode storage);
-		MTL::Texture* new_texture(MTL::TextureDescriptor* descriptor, MTL::StorageMode storage);
+		MTL::Buffer* new_buffer(u64 length, MTL::StorageMode storage, mem_class type = mem_class::count);
+		MTL::Texture* new_texture(MTL::TextureDescriptor* descriptor, MTL::StorageMode storage, mem_class type = mem_class::count);
 
 		// The heap span a texture with this descriptor will occupy, without
 		// allocating it.  Pool accounting uses it so the byte cap counts the
@@ -414,9 +415,10 @@ namespace mtl
 			u32 block = 0;
 			u64 offset = 0;
 			u64 size = 0;
+			mem_class type = mem_class::heap_shared;
 		};
 
-		void track(MTL::Allocation* allocation, heap_pool& pool, u32 block, u64 offset, u64 size);
+		void track(MTL::Allocation* allocation, heap_pool& pool, u32 block, u64 offset, u64 size, mem_class type);
 		// Return the span to its pool, drop the residency entry and release the
 		// object.  The one place a diagnostic or retired allocation leaves.
 		void retire(MTL::Allocation* allocation);
@@ -434,6 +436,7 @@ namespace mtl
 		struct label_page
 		{
 			u32 base = 0;
+			u32 size = 0;
 			MTL::Buffer* buffer = nullptr;
 		};
 		std::vector<label_page> m_label_pages;

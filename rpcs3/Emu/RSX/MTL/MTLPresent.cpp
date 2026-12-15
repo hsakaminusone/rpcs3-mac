@@ -295,7 +295,7 @@ namespace mtl
 				descriptor->setWidth(width);
 				descriptor->setHeight(height);
 				descriptor->setUsage(MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead);
-				m_capture_target = m_resources->new_texture(descriptor, MTL::StorageModePrivate);
+				m_capture_target = m_resources->new_texture(descriptor, MTL::StorageModePrivate, mem_class::present);
 				descriptor->release();
 
 				if (!m_capture_target)
@@ -357,7 +357,7 @@ namespace mtl
 		const u32 row_pitch = width * pixel_size;
 		const u64 length = static_cast<u64>(row_pitch) * height;
 
-		MTL::Buffer* buffer = m_resources->new_buffer(utils::align(length, 0x1000), MTL::StorageModeShared);
+		MTL::Buffer* buffer = m_resources->new_buffer(utils::align(length, 0x1000), MTL::StorageModeShared, mem_class::present);
 
 		if (!buffer)
 		{

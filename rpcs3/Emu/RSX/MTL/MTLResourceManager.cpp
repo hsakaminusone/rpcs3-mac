@@ -688,6 +688,7 @@ namespace mtl
 		{
 			m_residency.remove(page.buffer);
 			page.buffer->release();
+			memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(page.size));
 		}
 
 		m_label_pages.clear();
@@ -697,6 +698,7 @@ namespace mtl
 		{
 			m_residency.remove(block.buffer);
 			block.buffer->release();
+			memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(block.size));
 		}
 
 		m_guest_blocks.clear();
@@ -713,7 +715,7 @@ namespace mtl
 		m_device = nullptr;
 	}
 
-	MTL::Buffer* resource_manager::new_buffer(u64 length, MTL::StorageMode storage)
+	MTL::Buffer* resource_manager::new_buffer(u64 length, MTL::StorageMode storage, mem_class type)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "resource/new buffer");
@@ -745,6 +747,10 @@ namespace mtl
 		}
 
 		heap_pool& pool = (storage == MTL::StorageModePrivate) ? m_private : m_shared;
+		if (type == mem_class::count)
+		{
+			type = (storage == MTL::StorageModePrivate) ? mem_class::heap_private : mem_class::heap_shared;
+		}
 
 		u64 offset = 0;
 		u32 block = 0;
@@ -763,7 +769,8 @@ namespace mtl
 			return nullptr;
 		}
 
-		track(buffer, pool, block, offset, required.size);
+		track(buffer, pool, block, offset, required.size, type);
+		memory_ledger::get().charge(type, static_cast<s64>(required.size));
 #ifndef NDEBUG
 		// The invariant is structural, so it belongs to a build that can assert it
 		// rather than to the allocation path.
@@ -848,7 +855,8 @@ namespace mtl
 		}
 
 		m_residency.make_persistent(buffer);
-		m_label_pages.push_back({ base, buffer });
+		memory_ledger::get().charge(mem_class::guest_import, page_size);
+		m_label_pages.push_back({ base, page_size, buffer });
 		offset = address - base;
 		return buffer;
 	}
@@ -941,6 +949,7 @@ namespace mtl
 						// removing it here can strip residency from the command buffer
 						// that is being committed right now.
 						defer_release(block.buffer);
+						memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(block.size));
 						block.buffer = nullptr;
 					}
 				}
@@ -952,6 +961,7 @@ namespace mtl
 					if (static_cast<u64>(it->base) < end && static_cast<u64>(base) < static_cast<u64>(it->base) + 0x10000)
 					{
 						defer_release(it->buffer);
+						memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(it->size));
 						it = m_label_pages.erase(it);
 					}
 					else
@@ -990,6 +1000,7 @@ namespace mtl
 			}
 
 			m_residency.make_persistent(buffer);
+			memory_ledger::get().charge(mem_class::guest_import, length);
 			m_guest_blocks.push_back({ base, length, buffer, ++m_guest_use_clock });
 			index_guest_block(static_cast<u32>(m_guest_blocks.size() - 1));
 
@@ -1010,6 +1021,7 @@ namespace mtl
 				// Same lifetime rule as the replacement above: the evicted import
 				// may still be referenced by this frame's state.
 				defer_release(victim->buffer);
+				memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(victim->size));
 				m_guest_blocks.erase(victim);
 				rebuild_guest_pages();
 				stats::get().guest_import_evictions.fetch_add(1, std::memory_order_relaxed);
@@ -1143,7 +1155,7 @@ namespace mtl
 		return m_device->supportsTextureSampleCount(count) ? count : 1;
 	}
 
-	MTL::Texture* resource_manager::new_texture(MTL::TextureDescriptor* descriptor, MTL::StorageMode storage)
+	MTL::Texture* resource_manager::new_texture(MTL::TextureDescriptor* descriptor, MTL::StorageMode storage, mem_class type)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "resource/new texture");
@@ -1155,6 +1167,10 @@ namespace mtl
 		const MTL::SizeAndAlign required = m_device->heapTextureSizeAndAlign(descriptor);
 
 		heap_pool& pool = (storage == MTL::StorageModePrivate) ? m_private : m_shared;
+		if (type == mem_class::count)
+		{
+			type = (storage == MTL::StorageModePrivate) ? mem_class::heap_private : mem_class::heap_shared;
+		}
 
 		u64 offset = 0;
 		u32 block = 0;
@@ -1173,7 +1189,8 @@ namespace mtl
 			return nullptr;
 		}
 
-		track(texture, pool, block, offset, required.size);
+		track(texture, pool, block, offset, required.size, type);
+		memory_ledger::get().charge(type, static_cast<s64>(required.size));
 #ifndef NDEBUG
 		check_residency(heap);
 #endif
@@ -1255,9 +1272,9 @@ namespace mtl
 		}
 	}
 
-	void resource_manager::track(MTL::Allocation* allocation, heap_pool& pool, u32 block, u64 offset, u64 size)
+	void resource_manager::track(MTL::Allocation* allocation, heap_pool& pool, u32 block, u64 offset, u64 size, mem_class type)
 	{
-		m_spans.emplace(allocation, allocation_span{ &pool, block, offset, size });
+		m_spans.emplace(allocation, allocation_span{ &pool, block, offset, size, type });
 	}
 
 	void resource_manager::defer_release(MTL::Allocation* allocation, MTL::SharedEvent* event, u64 event_value)
@@ -1434,6 +1451,7 @@ namespace mtl
 		if (const auto found = m_spans.find(allocation); found != m_spans.end())
 		{
 			const allocation_span& span = found->second;
+			memory_ledger::get().charge(span.type, -static_cast<s64>(span.size));
 			span.pool->free(span.block, span.offset, span.size);
 			m_spans.erase(found);
 		}

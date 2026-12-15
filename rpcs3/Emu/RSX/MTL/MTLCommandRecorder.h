@@ -687,7 +687,7 @@ namespace mtl
 		// Average the mosaic over the guest grid into a pixel-sized image.  The
 		// present path uses it to keep the hardware-average look without a
 		// pixel-sized resolve target in the surface itself.
-		void average_mosaic(MTL::Texture* mosaic, MTL::Texture* output);
+		bool average_mosaic(MTL::Texture* mosaic, MTL::Texture* output);
 
 		// End the open encoder, if any.  Every encoder ends with a producer-scope
 		// ALL->ALL barrier: Metal 4 tracks no hazards, so the encoder boundary is

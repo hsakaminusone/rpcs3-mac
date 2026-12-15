@@ -15,6 +15,7 @@
 #include "Emu/System.h"
 #include "Emu/system_config.h"
 #include "Emu/RSX/Host/MM.h"
+#include "Utilities/Thread.h"
 #include "util/asm.hpp"
 #include "util/logs.hpp"
 
@@ -236,7 +237,7 @@ namespace mtl
 			// grows adaptively exactly as before.
 			if (const u64 presize = upload_ring_presize())
 			{
-				slot.upload_buffer = resources.new_buffer(presize, MTL::StorageModeShared);
+				slot.upload_buffer = resources.new_buffer(presize, MTL::StorageModeShared, mem_class::upload_ring);
 				if (slot.upload_buffer)
 				{
 					slot.upload_capacity = presize;
@@ -248,7 +249,7 @@ namespace mtl
 			}
 		}
 
-		m_label_staging = resources.new_buffer(static_cast<u64>(frame_slot_count) * label_staging_bytes, MTL::StorageModeShared);
+		m_label_staging = resources.new_buffer(static_cast<u64>(frame_slot_count) * label_staging_bytes, MTL::StorageModeShared, mem_class::transient);
 		if (!m_label_staging)
 		{
 			rsx_log.error("Metal 4: the label staging buffer could not be allocated");
@@ -257,7 +258,7 @@ namespace mtl
 
 		// Optional.  A frame that cannot allocate the region falls back to a
 		// fresh buffer per resolve, which is correct, just slower.
-		m_resolve_params = resources.new_buffer(static_cast<u64>(frame_slot_count) * resolve_params_bytes, MTL::StorageModeShared);
+		m_resolve_params = resources.new_buffer(static_cast<u64>(frame_slot_count) * resolve_params_bytes, MTL::StorageModeShared, mem_class::transient);
 		if (!m_resolve_params)
 		{
 			rsx_log.warning("Metal 4: the resolve parameter region could not be allocated");
@@ -266,7 +267,7 @@ namespace mtl
 #if MTL_DEBUG_LOGS
 		// EXCISE-BEGIN label-probe-buffer
 		// TODO(excise): level 2; probe word per slot.
-		m_label_probe = resources.new_buffer(static_cast<u64>(frame_slot_count) * sizeof(u32), MTL::StorageModeShared);
+		m_label_probe = resources.new_buffer(static_cast<u64>(frame_slot_count) * sizeof(u32), MTL::StorageModeShared, mem_class::transient);
 		if (!m_label_probe)
 		{
 			// The probe is diagnostic only; losing it must not stop the backend.
@@ -1410,17 +1411,42 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		return true;
 	}
 
-	void command_recorder::average_mosaic(MTL::Texture* mosaic, MTL::Texture* output)
+	bool command_recorder::average_mosaic(MTL::Texture* mosaic, MTL::Texture* output)
 	{
 		if (!mosaic || !output || !m_present_average_state)
 		{
-			return;
+			return false;
+		}
+
+		// The kernel loops over the sample grid, so the loop count is bounded
+		// here from the two extents the host validated.  A grid this large is not
+		// a packed-MSAA mosaic; refuse and let the caller present it as stored
+		// rather than dispatch an unbounded loop.
+		constexpr u64 max_grid_loops = 64;
+		const u64 output_w = std::max<u64>(output->width(), 1);
+		const u64 output_h = std::max<u64>(output->height(), 1);
+		const u64 grid_x = std::max<u64>(mosaic->width() / output_w, 1);
+		const u64 grid_y = std::max<u64>(mosaic->height() / output_h, 1);
+
+		if (grid_x > max_grid_loops || grid_y > max_grid_loops || grid_x * grid_y > max_grid_loops)
+		{
+			static bool reported = false;
+
+			if (!reported)
+			{
+				reported = true;
+				rsx_log.error("Metal 4: the packed present mosaic is %llux%llu over %llux%llu, past the bounded average grid; presenting it as stored",
+					static_cast<unsigned long long>(mosaic->width()), static_cast<unsigned long long>(mosaic->height()),
+					static_cast<unsigned long long>(output_w), static_cast<unsigned long long>(output_h));
+			}
+
+			return false;
 		}
 
 		MTL4::ComputeCommandEncoder* encoder = open_compute();
 		if (!encoder)
 		{
-			return;
+			return false;
 		}
 
 		emit_barrier(encoder, barrier_spec{all_write_stages, MTL::StageDispatch, MTL4::VisibilityOptionDevice, true});
@@ -1434,6 +1460,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			MTL::Size::Make(8, 8, 1));
 
 		emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false});
+		return true;
 	}
 
 	bool command_recorder::resolve_depth_stencil(MTL::Texture* multisampled, MTL::Texture* mosaic,
@@ -2848,7 +2875,9 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			if (spin < 64)
 			{
-				std::this_thread::yield();
+				// Hand the core over without the priority depression sched_yield
+				// causes on XNU.
+				switch_thread();
 			}
 			else
 			{
@@ -3878,9 +3907,16 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			constexpr u64 initial_capacity = 1u << 20;
 			const u64 target = utils::align<u64>(std::max<u64>(initial_capacity, slot.upload_high_water * 2), 0x1000);
 
-			if (slot.upload_capacity > target * 2)
+			// Above the reclaim band the ring gives back every byte over the
+			// high-water target at the next idle recycle; below it the 2x
+			// hysteresis keeps an occasional large frame from shrinking and
+			// regrowing the ring every time.
+			const bool reclaiming = memory_ledger::get().level() >= pressure_level::reclaim;
+			const u64 shrink_above = reclaiming ? target : target * 2;
+
+			if (slot.upload_capacity > shrink_above)
 			{
-				if (MTL::Buffer* shrunk = m_resources->new_buffer(target, MTL::StorageModeShared))
+				if (MTL::Buffer* shrunk = m_resources->new_buffer(target, MTL::StorageModeShared, mem_class::upload_ring))
 				{
 					m_resources->defer_release(slot.upload_buffer);
 					slot.upload_buffer = shrunk;
@@ -4141,9 +4177,11 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		// The wait must precede the encoding, because the drawable's texture is the
 		// copy destination.
+		m_drawable = drawable;
+
 		if (drawable)
 		{
-			// EXCISE-BEGIN skip-drawable-wait allow-control-flow: the switch returns before the drawable wait
+			// EXCISE-BEGIN skip-drawable-wait allow-control-flow: the switch returns early, leaving the wait below untouched
 			// TODO(excise): level 5; MTL_PROBE_SKIP_DRAWABLE_WAIT=1.  An A/B run that
 			// leaves the event wait in place and drops only the drawable wait, so a
 			// present timeout can be attributed to one of the two queued waits.  The
@@ -4151,17 +4189,14 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			if (probe::at_least(1) && std::getenv("MTL_PROBE_SKIP_DRAWABLE_WAIT"))
 			{
 				MTL_PROBE_LATCH(1, "present/drawable wait skipped");
+				return;
 			}
-			else
 			// EXCISE-END skip-drawable-wait
-			{
-				// TODO(excise): level 1; block timer.
-				MTL_PERF_SCOPE(1, "recorder/present drawable wait");
-				m_queue->wait(drawable);
-			}
-		}
 
-		m_drawable = drawable;
+			// TODO(excise): level 1; block timer.
+			MTL_PERF_SCOPE(1, "recorder/present drawable wait");
+			m_queue->wait(drawable);
+		}
 	}
 
 	// EXCISE-BEGIN fault-witness-present-source
@@ -4681,7 +4716,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 					return spilled;
 				}
 
-				MTL::Buffer* buffer = m_resources->new_buffer(capacity, MTL::StorageModeShared);
+				MTL::Buffer* buffer = m_resources->new_buffer(capacity, MTL::StorageModeShared, mem_class::spill);
 
 				if (!buffer)
 				{
@@ -4734,7 +4769,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			u64 capacity = std::max<u64>({ size + align, initial_capacity, slot.upload_capacity * 2 });
 			capacity = utils::align<u64>(std::min<u64>(capacity, max_capacity), 0x1000);
 
-			MTL::Buffer* buffer = m_resources->new_buffer(capacity, MTL::StorageModeShared);
+			MTL::Buffer* buffer = m_resources->new_buffer(capacity, MTL::StorageModeShared, mem_class::upload_ring);
 
 			if (!buffer)
 			{

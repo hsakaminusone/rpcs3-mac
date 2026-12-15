@@ -25,6 +25,10 @@
 #include <optional>
 #include <unordered_set>
 
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+
 #include "util/v128.hpp"
 #include "util/simd.hpp"
 #include "util/sysinfo.hpp"
@@ -9214,6 +9218,40 @@ struct spu_llvm
 
 		u32 worker_count = 1;
 
+#ifdef __APPLE__
+		// On a heterogeneous machine the compile workers are background work
+		// that should not take the performance cores from the RSX and PPU
+		// threads.  Half the efficiency cores is enough to keep the queue fed;
+		// the split is the same one the boot log prints.
+		{
+			u32 perf_cores = 0;
+			u32 eff_cores = 0;
+			usz size = sizeof(perf_cores);
+
+			if (sysctlbyname("hw.perflevel0.physicalcpu", &perf_cores, &size, nullptr, 0) == 0 &&
+				sysctlbyname("hw.perflevel1.physicalcpu", &eff_cores, &size, nullptr, 0) == 0)
+			{
+				char name[64]{};
+				usz name_size = sizeof(name);
+
+				if (sysctlbyname("hw.perflevel0.name", name, &name_size, nullptr, 0) == 0 &&
+					std::strcmp(name, "Efficiency") == 0)
+				{
+					std::swap(perf_cores, eff_cores);
+				}
+
+				worker_count = std::max<u32>(1, eff_cores / 2);
+			}
+			else if (uint hc = utils::get_thread_count(); hc >= 12)
+			{
+				worker_count = hc - 12 + 3;
+			}
+			else if (hc >= 6)
+			{
+				worker_count = 2;
+			}
+		}
+#else
 		if (uint hc = utils::get_thread_count(); hc >= 12)
 		{
 			worker_count = hc - 12 + 3;
@@ -9222,6 +9260,7 @@ struct spu_llvm
 		{
 			worker_count = 2;
 		}
+#endif
 
 		u32 worker_index = 0;
 		u32 notify_compile_count = 0;

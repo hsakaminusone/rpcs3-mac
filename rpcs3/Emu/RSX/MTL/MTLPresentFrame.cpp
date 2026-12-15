@@ -11,6 +11,7 @@
 #include "MTLDiagnosticState.h"
 #include "MTLFrameCapture.h"
 #include "MTLFrameResources.h"
+#include "MTLMemoryLedger.h"
 #include "MTLPresent.h"
 #include "MTLProgramPipeline.h"
 #include "MTLStats.h"
@@ -119,7 +120,7 @@ namespace mtl
 				descriptor->setWidth(source.width);
 				descriptor->setHeight(source.height);
 				descriptor->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageRenderTarget);
-				s_held = resources.new_texture(descriptor, MTL::StorageModePrivate);
+				s_held = resources.new_texture(descriptor, MTL::StorageModePrivate, mem_class::present);
 				descriptor->release();
 
 				if (!s_held)
@@ -282,7 +283,7 @@ namespace mtl
 				descriptor->setWidth(convert_alloc_width);
 				descriptor->setHeight(convert_alloc_height);
 				descriptor->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageRenderTarget);
-				convert = resources.resources.new_texture(descriptor, MTL::StorageModePrivate);
+				convert = resources.resources.new_texture(descriptor, MTL::StorageModePrivate, mem_class::present);
 				descriptor->release();
 
 				if (!convert)
@@ -353,7 +354,7 @@ namespace mtl
 					m_flip_staging_capacity[staging_eye] = 0;
 				}
 
-				MTL::Buffer* buffer = resources.resources.new_buffer(staging_bytes, MTL::StorageModeShared);
+				MTL::Buffer* buffer = resources.resources.new_buffer(staging_bytes, MTL::StorageModeShared, mem_class::present);
 
 				if (!buffer)
 				{
@@ -491,7 +492,7 @@ namespace mtl
 								descriptor->setWidth(average_w);
 								descriptor->setHeight(average_h);
 								descriptor->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite);
-								average = resources.resources.new_texture(descriptor, MTL::StorageModePrivate);
+								average = resources.resources.new_texture(descriptor, MTL::StorageModePrivate, mem_class::present);
 								descriptor->release();
 
 								if (average)
@@ -502,9 +503,11 @@ namespace mtl
 
 							if (average)
 							{
-								resources.recorder.average_mosaic(image, average);
-								image = average;
-								averaged = true;
+								if (resources.recorder.average_mosaic(image, average))
+								{
+									image = average;
+									averaged = true;
+								}
 							}
 						}
 
@@ -597,7 +600,7 @@ namespace mtl
 			descriptor->setWidth(scratch_alloc_width);
 			descriptor->setHeight(scratch_alloc_height);
 			descriptor->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageRenderTarget);
-			scratch = m_frame_resources->resources.new_texture(descriptor, MTL::StorageModePrivate);
+			scratch = m_frame_resources->resources.new_texture(descriptor, MTL::StorageModePrivate, mem_class::present);
 			descriptor->release();
 
 			if (!scratch)
@@ -610,7 +613,7 @@ namespace mtl
 
 		// The guest pitch may not be the host row length, so the staging copy
 		// repacks each row.
-		MTL::Buffer* staging = m_frame_resources->resources.new_buffer(utils::align(length, 0x1000), MTL::StorageModeShared);
+		MTL::Buffer* staging = m_frame_resources->resources.new_buffer(utils::align(length, 0x1000), MTL::StorageModeShared, mem_class::present);
 
 		if (!staging)
 		{
@@ -715,7 +718,7 @@ namespace mtl
 			descriptor->setWidth(image->width());
 			descriptor->setHeight(image->height());
 			descriptor->setUsage(MTL::TextureUsageShaderRead);
-			MTL::Texture* snapshot = resources.new_texture(descriptor, MTL::StorageModePrivate);
+			MTL::Texture* snapshot = resources.new_texture(descriptor, MTL::StorageModePrivate, mem_class::present);
 			descriptor->release();
 			return snapshot;
 		};
@@ -944,18 +947,14 @@ namespace mtl
 		// TODO(excise): level 1; the GPUTrace capture window of this flip.
 		mtl::capture_begin_frame(m_present_frame_count, m_device->dev(), m_device->queue());
 
-		// The device's memory budget is checked periodically, before any pass
-		// of this flip opens, so a reclaim never has to restart an encoder.  The
-		// severity is the device's own comparison of currentAllocatedSize() against
-		// the configured budget or its recommendation; moderate
-		// pressure drops objects nothing holds, severe pressure also runs the
-		// shared section sweep.  The throttle keeps the two driver queries off the
+		// The memory ledger's single pressure policy is checked periodically,
+		// before any pass of this flip opens, so a reclaim never has to restart
+		// an encoder.  The bands are 70/85/95% of the working-set budget: below
+		// 70% nothing, 70-85% trim the caches, 85-95% also return scratch and
+		// shrink rings, above 95% growth is refused.  A cap refusal between
+		// checks is treated as the top band, because the refusal already
+		// happened.  The throttle keeps the two driver queries off the
 		// per-flip path.
-		// Every 30 frames, and the section sweep only at the device's
-		// over-allocation level.  "fatal" is the severity the device reports once
-		// currentAllocatedSize is past its budget, so this is the Metal equivalent
-		// of VK's `is_overallocated()` gate.  A severe-but-under-budget reading
-		// drops objects nothing holds but does not re-upload every section.
 		constexpr u64 memory_check_period_frames = 30;
 
 		// A cap refusal between checks runs one forced eviction here, at the
@@ -1701,6 +1700,40 @@ namespace mtl
 					static_cast<unsigned long long>(counters.unknown_surface_formats.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.unknown_texture_formats.load(std::memory_order_relaxed)),
 					guest_fault_rate);
+
+				// The ledger's per-class totals beside the driver total.  The
+				// difference between the two is the part a trim can return:
+				// idle heap reservations and any import the driver does not
+				// count.
+				mtl::memory_ledger& ledger = mtl::memory_ledger::get();
+				const u64 driver_total = m_device->dev()->currentAllocatedSize();
+				ledger.set_driver_total(driver_total);
+				const auto total = [&ledger](mtl::mem_class type)
+				{
+					return static_cast<long long>(ledger.total(type));
+				};
+
+				std::string switch_suffix;
+				// EXCISE-BEGIN active-switch-overlay writes: switch_suffix
+				if (const std::string active = mtl::probe::active_switch_text(); !active.empty())
+				{
+					switch_suffix = ", dev switches " + active;
+				}
+				// EXCISE-END active-switch-overlay
+
+				rsx_log.notice("Metal 4 memory: driver %llu B, budget %llu B, charged %lld B, "
+							   "guest %lld, private %lld, shared %lld, transient %lld, upload %lld, "
+							   "spill %lld, readback %lld, present %lld, text %lld, library %lld, archive %lld%s",
+					static_cast<unsigned long long>(driver_total),
+					static_cast<unsigned long long>(ledger.budget()),
+					static_cast<long long>(ledger.charged_total()),
+					total(mtl::mem_class::guest_import), total(mtl::mem_class::heap_private),
+					total(mtl::mem_class::heap_shared), total(mtl::mem_class::transient),
+					total(mtl::mem_class::upload_ring), total(mtl::mem_class::spill),
+					total(mtl::mem_class::readback), total(mtl::mem_class::present),
+					total(mtl::mem_class::shader_text), total(mtl::mem_class::library),
+					total(mtl::mem_class::archive),
+					switch_suffix.c_str());
 			}
 		}
 
