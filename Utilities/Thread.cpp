@@ -3160,7 +3160,7 @@ void thread_ctrl::wait_for_accurate(u64 usec)
 		// TODO: Determine best value for yield delay
 		else if (usec >= host_min_quantum / 2)
 		{
-			std::this_thread::yield();
+			switch_thread();
 		}
 		else
 		{

@@ -1078,11 +1078,89 @@ namespace mtl::probe
 		return true;
 	}
 
+	// Every dev switch that is set, in the form `NAME` or `NAME=value`.  A run
+	// with one on is not a shipping run: it changes what is emitted (a variant,
+	// a skipped drawable wait) or which hooks run.  The list is built once and
+	// both the boot banner and the overlay name it, so a capture always says
+	// which switches produced it.
+	inline const std::vector<std::string>& active_switches()
+	{
+		static const std::vector<std::string> value = [] {
+			std::vector<std::string> names;
+
+			for (const std::string& token : variant_tokens())
+			{
+				names.push_back("MTL_PROBE_VARIANT=" + token);
+			}
+
+			static constexpr const char* switches[] =
+			{
+				"MTL_PROBE", "MTL_PROBE_DUMP_DIR", "MTL_PROBE_FRAME_COUNT", "MTL_PROBE_LOG",
+				"MTL_PROBE_ONLY_DRAW", "MTL_PROBE_PIXELS", "MTL_PROBE_PREFETCH_LOG",
+				"MTL_PROBE_SKIP_DRAWABLE_WAIT", "MTL_PROBE_SKIP_FP", "MTL_PROBE_TAPE",
+				"MTL_PROBE_WATCHDOG", "MTL_PROBE_WRITE_LOG", "MTL_UPLOAD_RING_PRESIZE_MB",
+				"MTL_FORCE_DEPTH_MIRROR", "MTL_LAYER_OPAQUE", "RPCS3_MTL_CAPTURE",
+				"RSX_FP_LEDGER", "RSX_FP_LEDGER_LOG", "RSX_FP_LEDGER_MS", "RSX_FP_LEDGER_ORIGIN",
+				"RSX_FP_LEDGER_SAMPLE", "RSX_FP_LEDGER_SEED", "RSX_FP_LITERAL_LOG",
+				"RSX_FP_STAGE_BASE", "RSX_FP_STAGE_FIX", "RSX_FP_STAGE_HIST", "RSX_FP_STAGE_LEVEL",
+				"RSX_FP_STAGE_LOG", "RSX_FP_STAGE_NEEDLE", "RSX_FP_STAGE_NO_JIT",
+				"RSX_FP_STAGE_NO_SPU", "RSX_FP_STAGE_NO_VMW", "RSX_FP_STAGE_PROBE",
+				"RSX_FP_STAGE_SCAN", "RSX_FP_STAGE_WATCH", "RSX_FP_STRAY_LOG", "RSX_FP_WATCH_LOG",
+				"RSX_SURFACE_DIAG",
+			};
+
+			for (const char* name : switches)
+			{
+				const char* text = std::getenv(name);
+
+				if (text && text[0] && std::strcmp(text, "0") != 0)
+				{
+					names.push_back(std::string(name) + "=" + text);
+				}
+			}
+
+			return names;
+		}();
+
+		return value;
+	}
+
+	inline std::string active_switch_text()
+	{
+		const std::vector<std::string>& switches = active_switches();
+
+		if (switches.empty())
+		{
+			return {};
+		}
+
+		std::string text;
+
+		for (const std::string& name : switches)
+		{
+			if (!text.empty())
+			{
+				text += ", ";
+			}
+
+			text += name;
+		}
+
+		return text;
+	}
+
 	// Prints the boot banner for every level.  The bulk text needs no channel,
 	// because it goes to::mtl::probe::sink(); this reports the level and the path.
 	// Called once, from the device the probes measure.
 	inline void apply_log_level()
 	{
+		// The switch list is stated even at level 0, because several switches
+		// change rendering without enabling the probe.
+		if (const std::string active = active_switch_text(); !active.empty())
+		{
+			mtl_log.warning("Metal 4: dev switches active: %s", active);
+		}
+
 		if (level() < 1)
 		{
 			return;

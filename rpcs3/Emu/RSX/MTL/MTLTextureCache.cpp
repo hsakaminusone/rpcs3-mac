@@ -1364,7 +1364,7 @@ namespace mtl
 		}
 
 		auto staging = std::make_unique<buffer>(&cmd.resources());
-		staging->assign(cmd.resources().new_buffer(bytes, MTL::StorageModeShared));
+		staging->assign(cmd.resources().new_buffer(bytes, MTL::StorageModeShared, mem_class::readback));
 		return staging;
 	}
 
@@ -1390,7 +1390,7 @@ namespace mtl
 		}
 
 		auto result = std::make_unique<buffer>(&cmd.resources());
-		result->assign(cmd.resources().new_buffer(bytes, MTL::StorageModeShared));
+		result->assign(cmd.resources().new_buffer(bytes, MTL::StorageModeShared, mem_class::readback));
 		return result;
 	}
 
