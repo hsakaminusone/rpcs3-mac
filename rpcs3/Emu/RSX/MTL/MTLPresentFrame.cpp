@@ -978,6 +978,10 @@ namespace mtl
 
 				const u64 textures_before = m_frame_resources->textures.memory_in_use();
 
+				// Return every empty heap (and the residency entries that pin it)
+				// before the caches start trimming into the freed space.
+				m_frame_resources->resources.release_idle_heaps();
+
 				if (m_frame_resources->textures.handle_memory_pressure(severity))
 				{
 					// The cache dropped host copies a unit may still have resolved.
@@ -1049,6 +1053,8 @@ namespace mtl
 
 				if (severity > rsx::problem_severity::low)
 				{
+					m_frame_resources->resources.release_idle_heaps();
+					m_frame_resources->textures.handle_memory_pressure(severity);
 					m_frame_resources->cache.handle_memory_pressure(m_frame_resources->recorder, severity);
 				}
 			};

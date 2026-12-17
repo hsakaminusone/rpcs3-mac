@@ -30,15 +30,13 @@ namespace mtl::compute
 	// Row-major byte and element offsets are formed in u32 arithmetic inside
 	// the kernels (`y * stride + x`).  Check the pitch and plane span before
 	// encoding them into a constant buffer, so a guest-derived width cannot
-	// wrap the address arithmetic.
-	constexpr bool valid_plane(u32 width, u32 height, u32 stride) noexcept
+	// wrap the address arithmetic.  `stride_bytes` and `bytes_per_texel` are
+	// bytes, not texels: a row must hold all of its texels.
+	constexpr bool valid_plane(u32 width, u32 height, u32 stride_bytes, u32 bytes_per_texel) noexcept
 	{
-		if (!valid_extent(width, height) || width > stride)
-		{
-			return false;
-		}
-
-		return static_cast<u64>(stride) * height <= std::numeric_limits<u32>::max();
+		const u64 row = static_cast<u64>(width) * bytes_per_texel;
+		return width && height && bytes_per_texel && stride_bytes >= row &&
+			static_cast<u64>(stride_bytes) * (height - 1) + row <= std::numeric_limits<u32>::max();
 	}
 
 	// Per-element kernels run one invocation per element.  The count travels in

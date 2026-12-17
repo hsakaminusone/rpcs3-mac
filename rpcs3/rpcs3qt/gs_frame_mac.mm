@@ -10,18 +10,30 @@
 // fullscreen space.  Qt's window-state call fullscreens the content inside the
 // existing window instead, so the game frame routes its fullscreen requests
 // through AppKit's toggleFullScreen:.
-extern "C" bool rpcs3_gs_frame_toggle_fullscreen(void* view)
+//
+// Returns -1 when the window cannot take the request (the caller falls back to
+// Qt), 0 when the window is already in the requested state, and 1 when a
+// transition was started.
+extern "C" int rpcs3_gs_frame_set_fullscreen(void* view, bool fullscreen)
 {
 	NSView* ns_view = static_cast<NSView*>(view);
 	NSWindow* window = ns_view ? [ns_view window] : nil;
 
-	if (!window)
+	if (!window || ![window isVisible])
 	{
-		return false;
+		return -1;
 	}
 
+	const bool is_fullscreen = ([window styleMask] & NSWindowStyleMaskFullScreen) != 0;
+
+	if (is_fullscreen == fullscreen)
+	{
+		return 0;
+	}
+
+	[window setCollectionBehavior:[window collectionBehavior] | NSWindowCollectionBehaviorFullScreenPrimary];
 	[window toggleFullScreen:nil];
-	return true;
+	return 1;
 }
 
 extern "C" bool rpcs3_gs_frame_is_fullscreen(void* view)

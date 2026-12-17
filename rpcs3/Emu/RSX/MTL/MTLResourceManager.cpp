@@ -89,19 +89,20 @@ namespace mtl
 		return live;
 	}
 
-	void heap_pool::garbage_collect()
+	void heap_pool::garbage_collect(bool release_idle)
 	{
 		// Release a pooled block that has been completely free for 120 frames.
 		// It is a reservation, not live data, so releasing it is what lets the
 		// device's allocated size fall after a scene change.  The block entry stays
 		// behind so the block indices already handed out keep naming their span,
-		// and a later allocation reuses the entry.
+		// and a later allocation reuses the entry.  Under pressure every empty
+		// block is released at once.
 		constexpr u64 idle_release_frames = 120;
 
 		for (block& entry : m_blocks)
 		{
 			if (entry.dedicated || !entry.heap || !entry.empty_since ||
-				m_frame < entry.empty_since + idle_release_frames)
+				(!release_idle && (m_frame < entry.empty_since || m_frame - entry.empty_since < idle_release_frames)))
 			{
 				continue;
 			}
@@ -116,6 +117,7 @@ namespace mtl
 			entry.free_spans.clear();
 			entry.largest_free = 0;
 			entry.empty_since = 0;
+			entry.purgeable = false;
 		}
 
 		if (m_residency)
@@ -151,6 +153,47 @@ namespace mtl
 	void heap_pool::set_residency(residency_manager* residency)
 	{
 		m_residency = residency;
+	}
+
+	void heap_pool::mark_purgeable(MTL::Heap* heap, bool& state)
+	{
+		if (!heap || state)
+		{
+			return;
+		}
+
+		// Only a completely empty heap reaches this path, so the OS may discard
+		// its backing store.  Drop it from the residency set as well: a resident
+		// heap is wired and cannot be reclaimed by the system.
+		heap->setPurgeableState(MTL::PurgeableStateVolatile);
+
+		if (m_residency)
+		{
+			m_residency->remove(heap);
+			m_residency->flush();
+		}
+
+		state = true;
+	}
+
+	void heap_pool::restore_purgeable(MTL::Heap* heap, bool& state)
+	{
+		if (!heap || !state)
+		{
+			return;
+		}
+
+		// Volatile heap contents are not preserved, but the heap is empty, so the
+		// suballocator's view stays valid.  Make it resident again before any new
+		// span is handed to a command buffer.
+		heap->setPurgeableState(MTL::PurgeableStateNonVolatile);
+
+		if (m_residency)
+		{
+			m_residency->make_persistent(heap);
+		}
+
+		state = false;
 	}
 
 	MTL::Heap* heap_pool::create_heap(u64 size)
@@ -216,6 +259,8 @@ namespace mtl
 				if (actual >= size && actual <= size * 2)
 				{
 					dedicated = *it;
+					bool volatile_state = true;
+					restore_purgeable(dedicated, volatile_state);
 					m_empty_heaps.erase(it);
 					break;
 				}
@@ -302,9 +347,11 @@ namespace mtl
 					entry.free_spans.erase(span);
 				}
 
-				offset = aligned;
+									offset = aligned;
 				block_index = static_cast<u32>(index);
 				entry.empty_since = 0;
+				restore_purgeable(entry.heap, entry.purgeable);
+
 
 				// The best span may have shrunk.  Recompute the block's
 				// maximum so the skip above stays exact.
@@ -345,6 +392,7 @@ namespace mtl
 		entry.dedicated = false;
 		entry.requested_size = 0;
 		entry.empty_since = 0;
+		entry.purgeable = false;
 
 		// The pooled path only takes requests up to half a block, so the
 		// tail is never empty; the guard keeps a future change to that rule from
@@ -408,10 +456,25 @@ namespace mtl
 		entry.largest_free = largest;
 
 		// A pooled block that is now one whole free span has been empty since
-		// this frame, and is released after the grace period.
+		// this frame, and is released after the grace period.  Mark it volatile
+		// while it waits so the OS can reclaim its backing store.
 		if (!entry.dedicated)
 		{
-			entry.empty_since = (entry.largest_free >= m_block_size) ? m_frame : 0;
+			const bool empty = entry.largest_free >= m_block_size;
+
+			if (empty)
+			{
+				if (!entry.empty_since)
+				{
+					entry.empty_since = std::max<u64>(m_frame, 1);
+				}
+
+				mark_purgeable(entry.heap, entry.purgeable);
+			}
+			else
+			{
+				entry.empty_since = 0;
+			}
 		}
 
 		// A dedicated heap holds one span, so a free that returns the whole heap
@@ -425,10 +488,14 @@ namespace mtl
 
 		if (entry.dedicated && spans.size() == 1 && spans[0].first == 0 && spans[0].second == expected)
 		{
-			m_empty_heaps.push_back(entry.heap);
+			MTL::Heap* const retired = entry.heap;
 			entry.heap = nullptr;
 			spans.clear();
 			entry.largest_free = 0;
+			m_empty_heaps.push_back(retired);
+
+			bool volatile_state = false;
+			mark_purgeable(retired, volatile_state);
 		}
 	}
 
@@ -1277,6 +1344,16 @@ namespace mtl
 		m_spans.emplace(allocation, allocation_span{ &pool, block, offset, size, type });
 	}
 
+	void resource_manager::release_idle(MTL::Allocation* allocation)
+	{
+		if (!allocation)
+		{
+			return;
+		}
+
+		retire(allocation);
+	}
+
 	void resource_manager::defer_release(MTL::Allocation* allocation, MTL::SharedEvent* event, u64 event_value)
 	{
 		if (!allocation)
@@ -1444,6 +1521,16 @@ namespace mtl
 		m_private.set_frame(m_frame_serial);
 		m_shared.garbage_collect();
 		m_private.garbage_collect();
+	}
+
+	void resource_manager::release_idle_heaps()
+	{
+		MTL_PERF_SCOPE(1, "resource/gc pressure");
+
+		m_shared.set_frame(m_frame_serial);
+		m_private.set_frame(m_frame_serial);
+		m_shared.garbage_collect(true);
+		m_private.garbage_collect(true);
 	}
 
 	void resource_manager::retire(MTL::Allocation* allocation)

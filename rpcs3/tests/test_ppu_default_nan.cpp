@@ -83,4 +83,24 @@ TEST(PpuDefaultNan, SignalingNanBecomesDefaultNan)
 	EXPECT_EQ(bits_of(snan + one), propagated);
 }
 
+TEST(PpuDefaultNan, NegatedArithmeticNanIsNotCanonicalizedByTheMode)
+{
+	const fpcr_restore restore;
+
+	// vnmsubfp computes -(a*c - b).  Under the default-NaN mode the fused
+	// multiply-add returns the canonical positive QNaN for inf*0, but the final
+	// negation is not an arithmetic operation: it flips the sign bit to
+	// 0xFFC00000.  The translator therefore keeps vnmsubfp out of the
+	// default-NaN scope so the explicit fixup after the negation canonicalizes it.
+	const volatile float inf = nan_with_bits(0x7F80'0000u);
+	const volatile float zero = 0.0f;
+
+	gv_set_default_nan();
+	const volatile float product = __builtin_fmaf(inf, zero, zero);
+	EXPECT_EQ(bits_of(product), 0x7FC0'0000u);
+	EXPECT_EQ(bits_of(-product), 0xFFC0'0000u);
+
+	gv_unset_default_nan();
+}
+
 #endif

@@ -27,10 +27,11 @@ namespace
 
 TEST_F(ledger_fixture, budget_is_95_percent_of_the_recommendation)
 {
+	EXPECT_EQ(mtl::memory_ledger::get().recommended(), 1000u);
 	EXPECT_EQ(mtl::memory_ledger::get().budget(), 950u);
 }
 
-TEST_F(ledger_fixture, bands_are_70_85_95)
+TEST_F(ledger_fixture, bands_are_70_85_95_of_the_recommendation)
 {
 	const auto level = [](u64 bytes)
 	{
@@ -38,12 +39,29 @@ TEST_F(ledger_fixture, bands_are_70_85_95)
 	};
 
 	EXPECT_EQ(level(0), mtl::pressure_level::normal);
-	EXPECT_EQ(level(664), mtl::pressure_level::normal);
-	EXPECT_EQ(level(665), mtl::pressure_level::trim);
-	EXPECT_EQ(level(807), mtl::pressure_level::trim);
-	EXPECT_EQ(level(808), mtl::pressure_level::reclaim);
-	EXPECT_EQ(level(902), mtl::pressure_level::reclaim);
-	EXPECT_EQ(level(903), mtl::pressure_level::refuse);
+	EXPECT_EQ(level(699), mtl::pressure_level::normal);
+	EXPECT_EQ(level(700), mtl::pressure_level::trim);
+	EXPECT_EQ(level(849), mtl::pressure_level::trim);
+	EXPECT_EQ(level(850), mtl::pressure_level::reclaim);
+	EXPECT_EQ(level(950), mtl::pressure_level::reclaim);
+	EXPECT_EQ(level(951), mtl::pressure_level::refuse);
+
+	// Refuse starts exactly where the budget ends, so level_for(bytes) == refuse
+	// is the same condition as !can_allocate(bytes) when the driver total is
+	// `bytes`.
+	EXPECT_EQ(level(mtl::memory_ledger::get().budget() + 1), mtl::pressure_level::refuse);
+}
+
+TEST_F(ledger_fixture, bands_round_the_same_way_as_the_budget)
+{
+	mtl::memory_ledger::get().set_limits(199, 0);
+
+	// 95% of 199 is 189.05, so the budget is 189; 190 must be refused.
+	EXPECT_EQ(mtl::memory_ledger::get().budget(), 189u);
+	EXPECT_EQ(mtl::memory_ledger::level_for(189), mtl::pressure_level::reclaim);
+	EXPECT_EQ(mtl::memory_ledger::level_for(190), mtl::pressure_level::refuse);
+	EXPECT_EQ(mtl::memory_ledger::level_for(199), mtl::pressure_level::refuse);
+	EXPECT_EQ(mtl::memory_ledger::level_for(200), mtl::pressure_level::refuse);
 }
 
 TEST_F(ledger_fixture, severity_maps_the_bands_onto_the_shared_scale)
@@ -82,4 +100,24 @@ TEST_F(ledger_fixture, live_level_uses_the_charged_total_until_a_sample)
 
 	ledger.set_driver_total(100);
 	EXPECT_EQ(ledger.level(), mtl::pressure_level::normal);
+}
+
+TEST_F(ledger_fixture, scratch_caps_shrink_with_pressure_bands)
+{
+	constexpr u64 base = 64u << 20;
+
+	EXPECT_EQ(mtl::memory_ledger::cache_budget_for(base, mtl::pressure_level::normal), base);
+	EXPECT_EQ(mtl::memory_ledger::cache_budget_for(base, mtl::pressure_level::trim), base / 2);
+	EXPECT_EQ(mtl::memory_ledger::cache_budget_for(base, mtl::pressure_level::reclaim), base / 4);
+	EXPECT_EQ(mtl::memory_ledger::cache_budget_for(base, mtl::pressure_level::refuse), 0u);
+}
+
+TEST_F(ledger_fixture, scratch_caps_follow_the_shared_severity_scale)
+{
+	constexpr u64 base = 32u << 20;
+
+	EXPECT_EQ(mtl::memory_ledger::cache_budget_for_severity(base, 0), base);
+	EXPECT_EQ(mtl::memory_ledger::cache_budget_for_severity(base, 1), base / 2);
+	EXPECT_EQ(mtl::memory_ledger::cache_budget_for_severity(base, 2), base / 4);
+	EXPECT_EQ(mtl::memory_ledger::cache_budget_for_severity(base, 3), 0u);
 }

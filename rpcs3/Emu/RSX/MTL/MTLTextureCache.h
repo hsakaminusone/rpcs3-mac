@@ -539,8 +539,33 @@ namespace mtl
 			m_temporary_surfaces.clear();
 			m_temporary_index.clear();
 			m_readback_buffer_pool.clear();
+			m_readback_helpers.clear();
 			m_readback_pool_bytes = 0;
 		}
+
+		u64 temporary_pool_bytes() const
+		{
+			u64 bytes = 0;
+
+			for (const auto& entry : m_temporary_surfaces)
+			{
+				if (entry)
+				{
+					bytes += entry->bytes;
+				}
+			}
+
+			return bytes;
+		}
+
+		// Evict unreferenced temporary images until the pool fits both limits.
+		// Returns whether any entry left.
+		bool trim_temporary_pool(u64 max_bytes, usz max_entries);
+
+		// Drop idle read-back buffers until the pool's bytes fit `max_bytes`.
+		// The buffers are owned by the pool while idle, so erasing them returns
+		// them through the resource timeline.  Returns whether any left.
+		bool trim_readback_pool(u64 max_bytes);
 
 		static u64 encode_properties(MTL::PixelFormat format, MTL::TextureType type, u16 width, u16 height, u16 depth, u8 mipmaps)
 		{
@@ -1282,59 +1307,47 @@ namespace mtl
 			// this pool, so trimming before the base releases them destroys images the
 			// shared cache still hands out.  Only unreferenced entries leave, so a
 			// temporary the current frame still samples survives the trim.
-			// The pool is bounded by bytes as well as count.  A 256-entry pool of
+			// The pool is bounded by bytes as well as count, and the ledger's
+			// pressure band scales both scratch caps together.  A 256-entry pool of
 			// full-resolution temporaries is hundreds of MB on an 8 GB machine, and
 			// the count alone never noticed.
-			const auto temporary_bytes = [this]
+			const auto level = memory_ledger::get().level();
+			const u64 cache_cap = memory_ledger::cache_budget_for(m_max_cached_image_bytes, level);
+			const u64 cached_bytes = temporary_pool_bytes();
+			bool released = false;
+
+			if (m_temporary_surfaces.size() > max_cached_image_pool_size || cached_bytes > cache_cap)
 			{
-				u64 bytes = 0;
-
-				for (const auto& entry : m_temporary_surfaces)
-				{
-					if (entry)
-					{
-						bytes += entry->bytes;
-					}
-				}
-
-				return bytes;
-			};
-
-			u64 cached_bytes = temporary_bytes();
-			const u64 before_cached_bytes = cached_bytes;
-
-			if (m_temporary_surfaces.size() > max_cached_image_pool_size || cached_bytes > m_max_cached_image_bytes)
-			{
-				for (auto it = m_temporary_surfaces.begin();
-					(m_temporary_surfaces.size() > max_cached_image_pool_size / 2 || cached_bytes > m_max_cached_image_bytes / 2) &&
-					it != m_temporary_surfaces.end();)
-				{
-					if (!(*it)->has_refs())
-					{
-						temporary_texture* entry = it->get();
-						const auto range = m_temporary_index.equal_range(entry->properties_encoding);
-
-						for (auto index = range.first; index != range.second; ++index)
-						{
-							if (index->second == entry)
-							{
-								m_temporary_index.erase(index);
-								break;
-							}
-						}
-
-						cached_bytes -= entry->bytes;
-
-						it = m_temporary_surfaces.erase(it);
-					}
-					else
-					{
-						++it;
-					}
-				}
+				released |= trim_temporary_pool(cache_cap / 2, max_cached_image_pool_size / 2);
 			}
 
-			return m_storage.memory_in_use() != before || cached_bytes != before_cached_bytes;
+			const u64 readback_cap = memory_ledger::cache_budget_for(m_max_readback_pool_bytes, level);
+			released |= trim_readback_pool(readback_cap);
+
+			return m_storage.memory_in_use() != before || released;
+		}
+
+		bool handle_memory_pressure(rsx::problem_severity severity) override
+		{
+			bool released = baseclass::handle_memory_pressure(severity);
+			const u8 level = static_cast<u8>(severity);
+			const u64 temp_cap = memory_ledger::cache_budget_for_severity(m_max_cached_image_bytes, level);
+			const usz temp_count = severity >= rsx::problem_severity::severe ? 0 : max_cached_image_pool_size / 2;
+			released |= trim_temporary_pool(temp_cap, temp_count);
+
+			const u64 readback_cap = memory_ledger::cache_budget_for_severity(m_max_readback_pool_bytes, level);
+			released |= trim_readback_pool(readback_cap);
+
+			if (severity >= rsx::problem_severity::severe && !m_readback_helpers.empty())
+			{
+				// Scaled read-back helpers are private scratch images; a severe
+				// or fatal reading rebuilds one on the next read-back instead of
+				// keeping four full-size images alive.
+				m_readback_helpers.clear();
+				released = true;
+			}
+
+			return released;
 		}
 
 		// Resolve one RSX texture unit to the Metal image of this draw.  `descriptor`

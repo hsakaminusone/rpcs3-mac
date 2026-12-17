@@ -67,7 +67,7 @@ PPUTranslator::PPUTranslator(LLVMContext& context, Module* _module, const ppu_mo
 		// for an initialisation that is not coming.
 		std::vector<std::string> faux_functions_list;
 
-		if (!Emu.IsStopped())
+		if (!Emu.IsStopped(true))
 		{
 			if (const auto* registry = g_fxo->try_get<ppu_patch_block_registry_t>())
 			{
@@ -242,7 +242,6 @@ Function* PPUTranslator::Translate(const ppu_function& info)
 				handler == &PPUTranslator::VMADDFP ||
 				handler == &PPUTranslator::VMAXFP ||
 				handler == &PPUTranslator::VMINFP ||
-				handler == &PPUTranslator::VNMSUBFP ||
 				handler == &PPUTranslator::VRFIM ||
 				handler == &PPUTranslator::VRFIN ||
 				handler == &PPUTranslator::VRFIP ||
