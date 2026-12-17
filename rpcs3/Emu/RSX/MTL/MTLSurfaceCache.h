@@ -60,6 +60,11 @@ namespace mtl
 		// Return whether anything was freed, so the caller invalidates the
 		// sampler registers only when a bound image may have gone away.
 		bool trim(command_recorder& cmd, rsx::problem_severity severity);
+
+		// Pressure response: release depth mirrors with a much shorter idle
+		// window (or immediately at fatal pressure), then run the base store's
+		// cleanup so dirty and invalidated resources are collapsed.
+		bool handle_memory_pressure(command_recorder& cmd, rsx::problem_severity severity) override;
 	};
 }
 

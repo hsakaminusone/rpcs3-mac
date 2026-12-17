@@ -973,6 +973,18 @@ public:
 	} prio{ this };
 };
 
+namespace spu
+{
+	namespace scheduler
+	{
+		// The automatic cap on concurrent SPU stages for a host with `performance`
+		// performance cores.  Zero means no cap: reserving three cores for the PPU,
+		// RSX and main threads only leaves a useful limit when at least four spare
+		// cores remain.
+		u32 auto_spu_concurrency_limit_for(u32 performance);
+	}
+}
+
 class spu_function_logger
 {
 	spu_thread& spu;

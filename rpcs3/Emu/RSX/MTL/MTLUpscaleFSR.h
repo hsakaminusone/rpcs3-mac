@@ -4,6 +4,8 @@
 
 #ifdef RSX_ENABLE_METAL4
 
+#include "MTLComputeBounds.h"
+
 #include <string>
 
 // The pure half of the Metal FSR 1 pass: the lane geometry of the shared
@@ -50,10 +52,11 @@ namespace mtl::fsr
 		{ 0u, 0u }, { 8u, 0u }, { 8u, 8u }, { 0u, 8u }
 	};
 
-	// Threadgroups needed to cover an image of `extent` texels.
+	// Threadgroups needed to cover an image of `extent` texels.  Overflow-safe
+	// near UINT32_MAX: rounding by division and remainder cannot wrap.
 	constexpr u32 group_count(u32 extent) noexcept
 	{
-		return (extent + tile_extent - 1u) / tile_extent;
+		return compute::tile_group_count(extent, tile_extent);
 	}
 
 	// FSR 1 is an enlargement filter: both axes must grow, or the caller keeps
@@ -69,7 +72,9 @@ namespace mtl::fsr
 	constexpr bool can_upscale(bool single_sample_2d, bool has_source, u32 input_width,
 		u32 input_height, u32 width, u32 height) noexcept
 	{
-		return single_sample_2d && has_source && input_width && input_height && width && height;
+		return single_sample_2d && has_source &&
+			compute::valid_extent(input_width, input_height) &&
+			compute::valid_extent(width, height);
 	}
 
 	// 0 is the sharpest with 2 being the chosen limit; each progressive unit

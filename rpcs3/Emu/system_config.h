@@ -189,6 +189,13 @@ struct cfg_root : cfg::node
 		// Safe, so an existing configuration keeps its meaning (C1).
 		cfg::_enum<metal_math_mode> metal_math_mode{ this, "Metal Shader Math Mode", metal_math_mode::relaxed };
 		cfg::_bool metal_pipeline_archive{ this, "Metal Pipeline Archive", true };
+		// Metal supports [[clip_distance]], but the SPIRV-Cross MSL path this
+		// backend builds against (MSL 2.3) and its pipeline do not route it.
+		// When on, the vertex stage exports the user clip planes as a varying
+		// and the fragment stage discards what falls outside them.  The
+		// fragment discard disables early-Z/HSR on Apple GPUs, so it costs
+		// fill rate.
+		cfg::_bool metal_clip_distance_emulation{ this, "Metal Emulate Clip Distances", false };
 		// MR1's narrow form is the only form.  A-5 deletes the A/B switch: the
 		// producer side of every edge is named, so a missed narrow edge would be a
 		// bug the overlap set cannot express, not a mode worth shipping.
@@ -300,6 +307,7 @@ struct cfg_root : cfg::node
 		cfg::_int<0, 100> time_stretching_threshold{ this, "Time Stretching Threshold", 75, true };
 		cfg::_enum<microphone_handler> microphone_type{ this, "Microphone Type", microphone_handler::null };
 		cfg::string microphone_devices{ this, "Microphone Devices", "@@@@@@@@@@@@" };
+		cfg::_int<0, 200> voice_chat_mic_volume{ this, "Voice Chat Microphone Volume", 100, true };
 		cfg::_enum<music_handler> music{ this, "Music Handler", music_handler::qt };
 	} audio{ this };
 
@@ -373,6 +381,7 @@ struct cfg_root : cfg::node
 		cfg::_enum<np_psn_status> psn_status{this, "PSN status", np_psn_status::disabled};
 		cfg::string country{this, "PSN Country", "us"};
 		cfg::_bool clans_enabled{this, "Clans Enabled", false};
+		cfg::_bool voice_chat_enabled{this, "Voice Chat Enabled", false, true};
 	} net{this};
 
 	struct node_savestate : cfg::node

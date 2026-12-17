@@ -320,13 +320,19 @@ target_sources(rpcs3_emu PRIVATE
     Cell/lv2/sys_uart.cpp
     Cell/lv2/sys_usbd.cpp
     Cell/lv2/sys_vm.cpp
+    Cell/Modules/BEISOBMFExportForUser.cpp
+    Cell/Modules/BEMP2SYSExportForUser.cpp
     Cell/Modules/cellAdec.cpp
+    Cell/Modules/cellAsfParser2AStd.cpp
     Cell/Modules/cellAtrac.cpp
     Cell/Modules/cellAtracMulti.cpp
     Cell/Modules/cellAtracXdec.cpp
     Cell/Modules/cellAudio.cpp
     Cell/Modules/cellAudioOut.cpp
     Cell/Modules/cellAuthDialog.cpp
+    Cell/Modules/cellAvcEnc.cpp
+    Cell/Modules/cellAvcEncSmall.cpp
+    Cell/Modules/cellAvchatJpgDec.cpp
     Cell/Modules/cellAvconfExt.cpp
     Cell/Modules/cellBgdl.cpp
     Cell/Modules/cellCamera.cpp
@@ -334,6 +340,7 @@ target_sources(rpcs3_emu PRIVATE
     Cell/Modules/cellCelpEnc.cpp
     Cell/Modules/cellCrossController.cpp
     Cell/Modules/cellDaisy.cpp
+    Cell/Modules/cellDecPsnvideoUtility.cpp
     Cell/Modules/cellDmux.cpp
     Cell/Modules/cellDmuxPamf.cpp
     Cell/Modules/cellDtcpIpUtility.cpp
@@ -356,6 +363,10 @@ target_sources(rpcs3_emu PRIVATE
     Cell/Modules/cellKey2char.cpp
     Cell/Modules/cellL10n.cpp
     Cell/Modules/cellLibprof.cpp
+    Cell/Modules/cellM2AACenc.cpp
+    Cell/Modules/cellM2AACenc_spurs.cpp
+    Cell/Modules/cellM4hdEnc.cpp
+    Cell/Modules/cellM4vEnc.cpp
     Cell/Modules/cellMic.cpp
     Cell/Modules/cellMouse.cpp
     Cell/Modules/cellMsgDialog.cpp
@@ -373,6 +384,8 @@ target_sources(rpcs3_emu PRIVATE
     Cell/Modules/cellPhotoDecode.cpp
     Cell/Modules/cellPhotoExport.cpp
     Cell/Modules/cellPhotoImport.cpp
+    Cell/Modules/cellPhotoNetSharingUtil.cpp
+    Cell/Modules/cellPhotoUtility2.cpp
     Cell/Modules/cellPngDec.cpp
     Cell/Modules/cellPngEnc.cpp
     Cell/Modules/cellPrint.cpp
@@ -383,6 +396,7 @@ target_sources(rpcs3_emu PRIVATE
     Cell/Modules/cellRtc.cpp
     Cell/Modules/cellRudp.cpp
     Cell/Modules/cellSail.cpp
+    Cell/Modules/cellSailAvi.cpp
     Cell/Modules/cellSailRec.cpp
     Cell/Modules/cellSaveData.cpp
     Cell/Modules/cellScreenshot.cpp
@@ -394,6 +408,7 @@ target_sources(rpcs3_emu PRIVATE
     Cell/Modules/cellSpursSpu.cpp
     Cell/Modules/cellSsl.cpp
     Cell/Modules/cellStorage.cpp
+    Cell/Modules/cellStorageData.cpp
     Cell/Modules/cellSubDisplay.cpp
     Cell/Modules/cellSync2.cpp
     Cell/Modules/cellSync.cpp
@@ -407,6 +422,7 @@ target_sources(rpcs3_emu PRIVATE
     Cell/Modules/cellSysutil.cpp
     Cell/Modules/cellSysutilMisc.cpp
     Cell/Modules/cellSysutilNpEula.cpp
+    Cell/Modules/cellSysutilSysChat.cpp
     Cell/Modules/cellUsbd.cpp
     Cell/Modules/cellUsbpspcm.cpp
     Cell/Modules/cellUserInfo.cpp
@@ -417,9 +433,11 @@ target_sources(rpcs3_emu PRIVATE
     Cell/Modules/cellVideoUpload.cpp
     Cell/Modules/cellVoice.cpp
     Cell/Modules/cellVpost.cpp
+    Cell/Modules/cellVpost2.cpp
     Cell/Modules/cellWebBrowser.cpp
     Cell/Modules/HLE_PATCHES.cpp
     Cell/Modules/libad_async.cpp
+    Cell/Modules/libad_billboard_util.cpp
     Cell/Modules/libad_core.cpp
     Cell/Modules/libavcdec.cpp
     Cell/Modules/libdivx311dec.cpp
@@ -607,6 +625,7 @@ target_sources(rpcs3_emu PRIVATE
     RSX/Overlays/HomeMenu/overlay_home_menu_settings.cpp
     RSX/Overlays/HomeMenu/overlay_home_menu_savestate.cpp
     RSX/Overlays/HomeMenu/overlay_home_menu_sidebar_page.cpp
+    RSX/Overlays/HomeMenu/overlay_home_menu_voice_chat.cpp
     RSX/Overlays/BigPicture/overlay_big_picture.cpp
     RSX/Overlays/BigPicture/overlay_big_picture_game_details.cpp
     RSX/Overlays/BigPicture/overlay_big_picture_game_grid.cpp
@@ -815,6 +834,7 @@ if(TARGET 3rdparty_metal)
         RSX/MTL/MTLBlit.cpp
         RSX/MTL/MTLPresenter.cpp
         RSX/MTL/MTLPresent.cpp
+        RSX/MTL/MTLUpscaleMetalFX.cpp
         RSX/MTL/MTLUpscaler.cpp
         RSX/MTL/MTLStats.cpp
         RSX/MTL/MTLOverlays.cpp

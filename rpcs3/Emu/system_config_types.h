@@ -365,7 +365,8 @@ enum class output_scaling_mode
 {
 	nearest,
 	bilinear,
-	fsr
+	fsr,
+	metalfx
 };
 
 // The MSL floating-point mode (review §10).  Relaxed keeps the reciprocal and

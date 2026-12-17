@@ -1242,18 +1242,11 @@ game_boot_result Emulator::Load(const std::string& title_id, bool is_disc_patch,
 
 #ifdef __APPLE__
 	// The performance/efficiency core split decides where compile and SPU
-	// worker defaults should sit; log it once per boot so a support report
+	// worker defaults sit; log it once per boot so a support report
 	// names the machine class without a separate probe.
+	if (const u32 perf_cores = ::utils::get_performance_core_count(), eff_cores = ::utils::get_efficiency_core_count(); perf_cores && eff_cores)
 	{
-		u32 perf_cores = 0;
-		u32 eff_cores = 0;
-		usz size = sizeof(perf_cores);
-
-		if (sysctlbyname("hw.perflevel0.physicalcpu", &perf_cores, &size, nullptr, 0) == 0 &&
-			sysctlbyname("hw.perflevel1.physicalcpu", &eff_cores, &size, nullptr, 0) == 0)
-		{
-			sys_log.notice("Apple silicon topology: %u performance cores, %u efficiency cores", perf_cores, eff_cores);
-		}
+		sys_log.notice("Apple silicon topology: %u performance cores, %u efficiency cores", perf_cores, eff_cores);
 	}
 #endif
 
@@ -1914,9 +1907,8 @@ game_boot_result Emulator::Load(const std::string& title_id, bool is_disc_patch,
 			// Initialize patch engine
 			g_fxo->need<patch_engine>();
 
-			// Load patches from different locations
-			g_fxo->get<patch_engine>().append_global_patches();
-			g_fxo->get<patch_engine>().append_title_patches(m_title_id);
+			// Load patches
+			g_fxo->get<patch_engine>().load_patches();
 		}
 
 		// Set bdvd_dir

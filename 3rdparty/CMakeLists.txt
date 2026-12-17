@@ -251,7 +251,7 @@ if(USE_METAL4)
 		add_library(3rdparty_metal INTERFACE)
 		target_compile_definitions(3rdparty_metal INTERFACE -DHAVE_METAL)
 		target_link_libraries(3rdparty_metal INTERFACE 3rdparty_metal_impl
-			"-framework Metal" "-framework QuartzCore" "-framework CoreFoundation" "-framework Foundation")
+			"-framework Metal" "-framework MetalFX" "-framework QuartzCore" "-framework CoreFoundation" "-framework Foundation")
 		set(METAL_TARGET 3rdparty_metal)
 	endif()
 endif()

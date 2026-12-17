@@ -56,6 +56,7 @@ public:
 		const QString vulkan_async_scheduler       = tr("Determines how to schedule GPU async compute jobs when using asynchronous streaming.\nUse 'Safe' mode for more spec compliant behavior at the cost of some CPU overhead. This setting works with all devices.\nUse 'Fast' to use a faster but hacky version. This option is internally disabled for NVIDIA GPUs due to causing GPU hangs.");
 		const QString disable_msl_fast_math        = tr("Disables Fast Math for MSL shaders, which may violate the IEEE 754 standard.\nDisabling it may fix some artifacts, especially on Apple GPUs, at the cost of performance.");
 		const QString metal_invariance = tr("Keeps shared triangle edges at the same position across draws, preventing cracks and z-fighting between adjacent geometry.\nDisabling it may improve performance slightly but can introduce seams.");
+		const QString metal_clip_distance_emulation = tr("Evaluates the guest's user clip planes in the fragment stage, because this backend does not route Metal's native clip distances.\nCosts fill rate on Apple GPUs; enable only for titles that need user clip planes.");
 		const QString metal_math_mode = tr("Selects the floating-point mode of the generated Metal shaders.\nRelaxed + Guards keeps fast reciprocal and rsqrt paths while integer guards preserve the NaN behaviour.\nFast lets the compiler assume finite values (it can drop geometry whose position is NaN), and Safe disables the fast-math substitutions outright.");
 		const QString metal_pipeline_archive = tr("Stores compiled Metal pipelines on disk so the next boot starts warm.\nDisabling it recompiles every pipeline each run.");
 		const QString metal_diagnostics = tr("Shows the Metal diagnostics overlay and writes the once-per-second statistics line.");
@@ -81,6 +82,7 @@ public:
 		const QString audio_format              = tr("Determines the sound format of the emulation.\nConfigure this setting if you want to switch between stereo and surround sound.\nChanging these values requires a restart of the game.\nThe manual setting will use your selected formats while the automatic setting will let the game choose from all available formats.");
 		const QString audio_channel_layout      = tr("Determines the sound format of RPCS3.\nUse 'Auto' to let RPCS3 decide the best format based on the audio device and the emulated audio format.");
 		const QString master_volume             = tr("Controls the overall volume of the emulation.\nValues above 100% might reduce the audio quality.");
+		const QString voice_chat_mic_volume     = tr("Controls the volume of your microphone as heard by other players in voice chat.\nValues above 100% might cause clipping.");
 		const QString enable_buffering          = tr("Enables audio buffering, which reduces crackle/stutter but increases audio latency.");
 		const QString audio_buffer_duration     = tr("Target buffer duration in milliseconds.\nHigher values make the buffering algorithm's job easier, but may introduce noticeable audio latency.");
 		const QString enable_time_stretching    = tr("Enables time stretching - requires buffering to be enabled.\nReduces crackle/stutter further, but may cause a very noticeable reduction in audio quality on slower CPUs.");
@@ -123,6 +125,7 @@ public:
 		const QString hook_static_functions        = tr("Allows to hook some functions like 'memcpy' replacing them with high-level implementations. May do nothing or break things. Experimental.");
 		const QString renderdoc_compatibility      = tr("Enables use of classic OpenGL buffers which allows capturing tools to work with RPCS3 e.g RenderDoc.\nAlso allows Vulkan to use debug markers for nicer Renderdoc captures.\nIf unsure, don't use this option.");
 		const QString force_high_pz                = tr("Only useful when debugging differences in GPU hardware.\nNot necessary for average users.\nIf unsure, don't use this option.");
+		const QString force_high_pz_metal          = tr("Metal always uses a 32-bit floating-point depth buffer with an 8-bit stencil, so this setting does nothing on the Metal renderer.");
 		const QString debug_output                 = tr("Enables the selected API's inbuilt debugging functionality.\nWill cause severe performance degradation especially with Vulkan.\nOnly useful to developers.\nIf unsure, don't use this option.");
 		const QString debug_overlay                = tr("Provides a graphical overlay of various debugging information.\nIf unsure, don't use this option.");
 		const QString debug_overlay_io             = tr("Provides a graphical overlay with pad input values for player 1.\nThis is only shown if the debug overlay is disabled.\nIf unsure, don't use this option.");
@@ -225,7 +228,7 @@ public:
 		const QString async_texture_streaming   = tr("Stream textures to GPU in parallel with 3D rendering using asynchronous compute.\nCan improve performance on more powerful GPUs that have spare headroom.\nOnly works with Vulkan renderer and greatly benefits from having MTRSX enabled if you have a capable CPU.");
 		const QString exclusive_fullscreen_mode = tr("Controls which fullscreen mode RPCS3 requests from drivers when using Vulkan renderer.\nAutomatic will let the driver choose an appropriate mode, while the other options will hint the drivers on whether they should use exclusive or borderless fullscreen.\nUsing Prefer borderless fullscreen option can help if you have issues with streaming RPCS3 gameplay or if your system incorrectly enables HDR mode when using fullscreen.");
 
-		const QString output_scaling_mode = tr("Final image filtering. Nearest applies no filtering, Bilinear smooths the image, and FidelityFX Super Resolution enhances upscaled images.\nIf the game is rendering at an internal resolution lower than your window resolution, FidelityFX will handle the upscale.\nFidelityFX can cause visual artifacts.\nFidelityFX does not work with stereo 3D output for now.");
+		const QString output_scaling_mode = tr("Final image filtering. Nearest applies no filtering, Bilinear smooths the image, FidelityFX Super Resolution and MetalFX Spatial enhance upscaled images.\nIf the game is rendering at an internal resolution lower than your window resolution, the selected upscaler will handle the upscale.\nFidelityFX and MetalFX can cause visual artifacts.\nFidelityFX and MetalFX do not work with stereo 3D output for now.\nMetalFX Spatial requires the Metal renderer on a supported Apple silicon Mac and falls back to Bilinear elsewhere.");
 		const QString fsr_rcas_strength   = tr("Control the sharpening strength applied by FidelityFX Super Resolution. Higher values will give sharper output but may introduce artifacts.");
 
 		const QString texture_lod_bias = tr("Changes Texture sampling accuracy. (Small changes have a big effect.)\nAvoid using values outside the range of -12 to +12 if you're unsure.\n-3 to +3 is plenty for most usecases");
@@ -286,6 +289,7 @@ public:
 		const QString derive_mac_from_psid = tr("Derive the MAC address from the PSID.");
 		const QString psn_country   = tr("Changes the RPCN country.");
 		const QString enable_clans  = tr("Enable connection to the Clans server.\nOnly affects games supporting the Clans feature.");
+		const QString enable_voice_chat = tr("Enable in-game voice chat with other players over RPCN.\nYour microphone is taken from the Audio tab. Without a microphone you can still hear other players.\nOnly affects games supporting voice chat. Players can be muted in the home menu.");
 
 		// system
 

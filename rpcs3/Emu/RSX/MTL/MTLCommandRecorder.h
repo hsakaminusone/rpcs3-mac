@@ -24,6 +24,11 @@
 #include <unordered_set>
 #include <vector>
 
+namespace MTL4FX
+{
+	class SpatialScaler;
+}
+
 namespace mtl
 {
 	class command_recorder;
@@ -247,6 +252,10 @@ namespace mtl
 		// within the bound.
 		bool await_confirmation(u64 value, const char* what);
 
+		// True once value's commit is signalled and its feedback processed.
+		// Drains pending feedback once; never waits.
+		bool poll_confirmation(u64 value);
+
 		// Note that the open commit writes the guest surface range.  Called on
 		// the recording thread when a pass opens on a surface or a blit/copy
 		// writes one.
@@ -282,6 +291,77 @@ namespace mtl
 			// Empty here is real: the dropped commits wrote no surface.
 			return out;
 		}
+
+		// What a dropped commit owes the ledger: nothing, a pin until recovery
+		// consumes it, or a full invalidation when its record was already pruned.
+		enum class drop_effect : u8 { none, pin, full_invalidation };
+
+		// Pure decision core of note_dropped: only a drop that lost surface
+		// writes has anything for recovery to undo.  A pruned record's writes
+		// are unknown, so it owes a full invalidation instead of a pin that
+		// would sit below the horizon and block every live record.
+		static drop_effect classify_drop(const std::deque<commit_record>& records, u64 horizon, u64 completion)
+		{
+			const auto found = std::find_if(records.begin(), records.end(),
+				[&](const commit_record& record) { return record.completion == completion; });
+
+			if (found == records.end())
+			{
+				return completion < horizon ? drop_effect::full_invalidation : drop_effect::none;
+			}
+
+			return found->writes.empty() ? drop_effect::none : drop_effect::pin;
+		}
+
+		// Pure core of prune_records: pop every confirmed record at or below the
+		// signalled value and below the pin.
+		static void prune_records_core(std::deque<commit_record>& records, u64& horizon, u64 signaled, u64 pin)
+		{
+			while (!records.empty() &&
+				records.front().confirmed &&
+				records.front().completion <= signaled &&
+				records.front().completion < pin)
+			{
+				horizon = records.front().completion + 1;
+				records.pop_front();
+			}
+		}
+
+		// A feedback record dropped because the ring was full.  The most severe
+		// fault is kept as the worst record; every other dropped fault keeps its
+		// completion so drain_feedback still classifies it as dropped, and the
+		// highest dropped success keeps the watermark confirmation is owed to.
+		struct overflow_record
+		{
+			bool present = false;
+			u32 fault = 0; // gpu_fault
+			u32 index = 0;
+			u32 epoch = 0;
+			u64 completion = 0;
+			s64 code = 0;
+			u64 success_completion = 0;
+
+			static constexpr u32 max_faults = 16;
+
+			struct dropped_fault
+			{
+				u64 completion = 0;
+				u32 epoch = 0;
+			};
+
+			std::array<dropped_fault, max_faults> faulted{};
+			u32 faulted_count = 0;
+			bool faulted_overflow = false;
+			u32 faulted_overflow_epoch = 0;
+		};
+
+		// Record a dropped fault without losing the worst one or the success
+		// watermark.  `replace` demotes the previous worst to the faulted list;
+		// a fault that is not severe enough is stored there directly.
+		static void overflow_note_fault(overflow_record& overflow, u32 fault, u32 index, u32 epoch, u64 completion, s64 code);
+
+		// Record a dropped success completion.  The watermark is monotone.
+		static void overflow_note_success(overflow_record& overflow, u64 completion);
 
 		// The label words of a dropped commit that the CPU must write, in
 		// staging order: every word of `completion`'s record whose address is
@@ -669,7 +749,14 @@ namespace mtl
 		// Average the mosaic over the guest grid into a pixel-sized image.  The
 		// present path uses it to keep the hardware-average look without a
 		// pixel-sized resolve target in the surface itself.
-		void average_mosaic(MTL::Texture* mosaic, MTL::Texture* output);
+		bool average_mosaic(MTL::Texture* mosaic, MTL::Texture* output);
+
+		// Encode a MetalFX spatial scaler into the open command buffer.  The open
+		// encoder is closed first, and queue barriers are placed around the
+		// scaler because its internal passes run between the recorder's own
+		// encoders.  Returns false when the command buffer is unavailable.
+		bool encode_spatial_scaler(MTL4FX::SpatialScaler* scaler, MTL::Texture* source,
+			MTL::Texture* output, u32 input_content_width, u32 input_content_height);
 
 		// End the open encoder, if any.  Every encoder ends with a producer-scope
 		// ALL->ALL barrier: Metal 4 tracks no hazards, so the encoder boundary is
@@ -982,6 +1069,9 @@ namespace mtl
 		std::vector<u64> m_unconsumed_drops;
 		std::deque<u64> m_drop_history;
 		static constexpr usz drop_history_capacity = 256;
+		// A drop whose record was already pruned: its writes are unknown, so the
+		// next hang recovery must invalidate everything instead of a range list.
+		bool m_full_invalidation_owed = false;
 
 		// Advance the completion event past a commit the GPU dropped, so a waiter
 		// on that value is released instead of waiting for ever.  Called from the
@@ -1076,29 +1166,12 @@ namespace mtl
 		std::atomic<u32> m_queue_epoch{ 0 };
 
 		// A record dropped because the ring was full is not lost silently: the
-		// most severe dropped fault is kept as one locked record, so
-		// drain_feedback classifies it as if its record had arrived and a
-		// dropped fault cannot strand a waiter until the long timeout.  The
-		// record is the whole state on purpose.  A separate "dropped" flag had
-		// to be cleared before the record was read, so an overflow landing in
-		// between left the flag set over an empty record and the next drain
-		// classified nothing.
-		struct overflow_record
-		{
-			bool present = false;
-			u32 fault = 0; // gpu_fault
-			u32 index = 0;
-			u32 epoch = 0;
-			u64 completion = 0;
-			s64 code = 0;
-			// The highest completion whose successful feedback was dropped
-			// with the record.  Successes carry no failure to classify, so a
-			// watermark confirms them after the ring has been drained; without
-			// it those commits would stay unconfirmed and the record queue would
-			// grow without bound.
-			u64 success_completion = 0;
-		};
-
+		// overflow record keeps the most severe dropped fault and every other
+		// dropped fault, so drain_feedback classifies each one as if its record
+		// had arrived.  The record is the whole state on purpose.  A separate
+		// "dropped" flag had to be cleared before the record was read, so an
+		// overflow landing in between left the flag set over an empty record
+		// and the next drain classified nothing.
 		std::mutex m_overflow_lock;
 		overflow_record m_overflow; // guarded by m_overflow_lock
 		// Overflow drops counted on the dispatch thread, where logging is

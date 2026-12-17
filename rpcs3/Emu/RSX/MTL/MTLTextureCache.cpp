@@ -1136,8 +1136,59 @@ namespace mtl
 		}
 
 		auto staging = std::make_unique<buffer>(&cmd.resources());
-		staging->assign(cmd.resources().new_buffer(bytes, MTL::StorageModeShared));
+		staging->assign(cmd.resources().new_buffer(bytes, MTL::StorageModeShared, mem_class::readback));
 		return staging;
+	}
+
+	bool texture_cache::trim_temporary_pool(u64 max_bytes, usz max_entries)
+	{
+		bool changed = false;
+		u64 cached_bytes = temporary_pool_bytes();
+
+		for (auto it = m_temporary_surfaces.begin();
+			(m_temporary_surfaces.size() > max_entries || cached_bytes > max_bytes) &&
+			it != m_temporary_surfaces.end();)
+		{
+			if ((*it)->has_refs())
+			{
+				++it;
+				continue;
+			}
+
+			temporary_texture* entry = it->get();
+			const auto range = m_temporary_index.equal_range(entry->properties_encoding);
+
+			for (auto index = range.first; index != range.second; ++index)
+			{
+				if (index->second == entry)
+				{
+					m_temporary_index.erase(index);
+					break;
+				}
+			}
+
+			cached_bytes = cached_bytes > entry->bytes ? cached_bytes - entry->bytes : 0;
+			it = m_temporary_surfaces.erase(it);
+			changed = true;
+		}
+
+		return changed;
+	}
+
+	bool texture_cache::trim_readback_pool(u64 max_bytes)
+	{
+		bool changed = false;
+
+		for (auto it = m_readback_buffer_pool.begin();
+			it != m_readback_buffer_pool.end() && m_readback_pool_bytes > max_bytes;)
+		{
+			const u64 length = *it && (*it)->value() ? (*it)->value()->length() : 0;
+			m_readback_pool_bytes = m_readback_pool_bytes > length ? m_readback_pool_bytes - length : 0;
+			it = m_readback_buffer_pool.erase(it);
+			changed = true;
+		}
+
+		return changed;
 	}
 
 	std::unique_ptr<buffer> texture_cache::acquire_readback_buffer(command_recorder& cmd, u64 bytes)
@@ -1162,7 +1213,7 @@ namespace mtl
 		}
 
 		auto result = std::make_unique<buffer>(&cmd.resources());
-		result->assign(cmd.resources().new_buffer(bytes, MTL::StorageModeShared));
+		result->assign(cmd.resources().new_buffer(bytes, MTL::StorageModeShared, mem_class::readback));
 		return result;
 	}
 
@@ -1174,8 +1225,9 @@ namespace mtl
 		}
 
 		const u64 length = staging->value()->length();
+		const u64 pool_cap = memory_ledger::cache_budget_for(m_max_readback_pool_bytes, memory_ledger::get().level());
 
-		if (m_readback_pool_bytes + length > m_max_readback_pool_bytes)
+		if (m_readback_pool_bytes + length > pool_cap)
 		{
 			// Past the cap the buffer is released here; its handle defers the
 			// GPU-visible release to the completion timeline.
