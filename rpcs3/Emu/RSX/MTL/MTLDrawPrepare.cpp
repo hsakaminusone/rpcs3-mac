@@ -2962,9 +2962,24 @@ u32 diagnostic_sampled_count = 0;
 
 		// The pre-pass resolved every guest range, so nothing inside the pass can
 		// have ended the encoder and forced a restart.  A non-zero delta means a
-		// range was missed.
-		AUDIT(mtl::stats::get().pass_restarts.load(std::memory_order_relaxed) == restarts_before,
-			"a guest read ended the open pass; the pre-pass missed a range");
+		// range was missed.  The measurement target is zero, so a restart fails
+		// the run in release as well as tripping the debug audit.
+		const u64 restarts_after = mtl::stats::get().pass_restarts.load(std::memory_order_relaxed);
+
+		if (restarts_after != restarts_before)
+		{
+			mtl::stats::get().pass_restart_failures.fetch_add(restarts_after - restarts_before, std::memory_order_relaxed);
+
+			static std::atomic<u32> reported{0};
+
+			if (reported.fetch_add(1, std::memory_order_relaxed) < 8)
+			{
+				rsx_log.error("Metal 4: a guest read ended the open pass; pass restart target 0 failed (%llu occurrence(s))",
+					static_cast<unsigned long long>(restarts_after - restarts_before));
+			}
+		}
+
+		AUDIT(restarts_after == restarts_before, "a guest read ended the open pass; the pre-pass missed a range");
 
 		// The post-draw instruments (tape, pixel probes, the first-draw dumps) read
 		// the attachment after the draw, so they need the pass closed.  They are the
