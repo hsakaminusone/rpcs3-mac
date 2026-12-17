@@ -28,6 +28,7 @@
 #include "util/logs.hpp"
 
 #include <algorithm>
+#include <dlfcn.h>
 #include <execinfo.h>
 #include <string>
 #include <vector>
@@ -575,15 +576,33 @@ namespace mtl
 
 				for (int i = 2; i < depth && i < 5; ++i)
 				{
-					rsx_log.notice("Metal 4:   fault frame %p", frames[i]);
+					Dl_info info{};
+
+					if (dladdr(frames[i], &info) && info.dli_sname)
+					{
+						const auto offset = static_cast<unsigned long long>(
+							reinterpret_cast<uintptr_t>(frames[i]) - reinterpret_cast<uintptr_t>(info.dli_saddr));
+						rsx_log.notice("Metal 4:   fault frame %s+0x%llx (%p)", info.dli_sname, offset, frames[i]);
+					}
+					else if (dladdr(frames[i], &info) && info.dli_fname)
+					{
+						const auto offset = static_cast<unsigned long long>(
+							reinterpret_cast<uintptr_t>(frames[i]) - reinterpret_cast<uintptr_t>(info.dli_fbase));
+						rsx_log.notice("Metal 4:   fault frame %s+0x%llx (%p)", info.dli_fname, offset, frames[i]);
+					}
+					else
+					{
+						rsx_log.notice("Metal 4:   fault frame %p", frames[i]);
+					}
 				}
 
 				for (const auto* section : result.sections_to_flush)
 				{
-					rsx_log.notice("Metal 4:   section 0x%x+0x%x context %u flushable %u locked %u",
+					rsx_log.notice("Metal 4:   section 0x%x+0x%x class %u context %u protection %u flushable %u locked %u",
 						section->get_section_base(), section->get_section_size(),
-						static_cast<u32>(section->get_context()), section->is_flushable() ? 1u : 0u,
-						section->is_locked() ? 1u : 0u);
+						static_cast<u32>(section->get_format_class()), static_cast<u32>(section->get_context()),
+						static_cast<u32>(section->get_protection()),
+						section->is_flushable() ? 1u : 0u, section->is_locked() ? 1u : 0u);
 				}
 			}
 		}

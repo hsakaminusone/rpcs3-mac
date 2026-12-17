@@ -1666,7 +1666,7 @@ namespace mtl
 				const f64 guest_fault_rate = fault_elapsed > 0.0 ? guest_faults / fault_elapsed : 0.0;
 
 				mtl::stats& counters = mtl::stats::get();
-				rsx_log.notice("Metal 4 stats: renders %llu, computes %llu, commits %llu, waits %llu (%llu us), restarts %llu, "
+				rsx_log.notice("Metal 4 stats: renders %llu, computes %llu, commits %llu, waits %llu (%llu us), restarts %llu (failed %llu), "
 							   "ring drops %llu, skipped compiling %llu, interpreter %llu/%llu, latched %llu, upload %llu B (tex %llu surf %llu clear %llu conv %llu), readback %llu B, "
 							   "pressure %llu evictions %llu, freed surfaces %llu, allocated %llu B, "
 							   "pool waits %llu, readback commits %llu, hint commits %llu, "
@@ -1677,6 +1677,7 @@ namespace mtl
 					static_cast<unsigned long long>(counters.gpu_waits.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.wait_microseconds.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.pass_restarts.load(std::memory_order_relaxed)),
+					static_cast<unsigned long long>(counters.pass_restart_failures.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.ring_drops.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.draws_skipped_compiling.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.interpreter_draws.load(std::memory_order_relaxed)),

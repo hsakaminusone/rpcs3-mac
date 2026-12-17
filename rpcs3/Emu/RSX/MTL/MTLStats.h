@@ -41,6 +41,9 @@ namespace mtl
 		std::atomic<u64> long_waits{0};
 		std::atomic<u64> wait_microseconds{0};
 		std::atomic<u64> pass_restarts{0};
+		// A measurement run has a target of zero pass restarts.  Any restart is
+		// counted here so the stats line names the failed run.
+		std::atomic<u64> pass_restart_failures{0};
 		std::atomic<u64> draws_skipped{0};
 		std::atomic<u64> ring_drops{0};
 		std::atomic<u64> draws_skipped_compiling{0};
@@ -81,7 +84,7 @@ namespace mtl
 		{
 			for (std::atomic<u64>* counter : {&render_encoders, &compute_encoders, &commits, &gpu_waits,
 					 &long_waits,
-					 &wait_microseconds, &pass_restarts, &draws_skipped, &ring_drops, &draws_skipped_compiling,
+					 &wait_microseconds, &pass_restarts, &pass_restart_failures, &draws_skipped, &ring_drops, &draws_skipped_compiling,
 					 &interpreter_draws, &interpreter_refusals, &latched_failures, &upload_bytes, &readback_bytes,
 					 &memory_pressure_events, &section_evictions, &surfaces_freed, &guest_import_evictions,
 					 &unknown_surface_formats, &unknown_texture_formats,
