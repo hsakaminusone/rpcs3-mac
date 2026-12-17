@@ -47,15 +47,12 @@ namespace rsx
 
 		void FIFO_control::sync_get() const
 		{
-			if (m_fifo_pos - m_cache_addr <= m_cache_size)
-			{
-				// Atomic FIFO only path
-				m_ctrl->get.release(m_cache_addr + m_cache_size);
-			}
-			else
-			{
-				m_ctrl->get.release(m_fifo_pos);
-			}
+			// GET is an acknowledgement of executed commands, not the end of the
+			// prefetched cache.  Publishing the cache end can name bytes the guest
+			// has not published yet (or bytes it may recycle while the parser still
+			// needs them); the cached copy lets the parser read ahead without
+			// claiming those bytes are consumed.
+			m_ctrl->get.release(m_fifo_pos);
 		}
 
 		void FIFO_control::restore_state(u32 cmd, u32 count, u32 position)

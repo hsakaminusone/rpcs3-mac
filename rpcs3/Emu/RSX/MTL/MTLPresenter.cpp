@@ -259,34 +259,89 @@ namespace mtl
 #if MTL_DEBUG_LOGS
 		const f64 debug_start = debug_now_seconds();
 #endif
+		// A missing, stale or texture-less drawable is retried within a small
+		// bound.  The display link hands over at most one drawable per refresh, so
+		// a resize or a pool that is briefly empty can lose the next tick; dropping
+		// the frame on that one miss would leave the window blank until a later
+		// flip.  The retries are capped so a real display outage still returns to
+		// the caller instead of stalling the RSX thread.
+		constexpr u32 max_drawable_attempts = 3;
 		CA::MetalDrawable* drawable = nullptr;
+		MTL::Texture* texture = nullptr;
 
-		// Ask the display link for a drawable only for the wait below.
-		m_acquire_request.store(true, std::memory_order_release);
-
+		for (u32 attempt = 0; attempt < max_drawable_attempts && !drawable; ++attempt)
 		{
-			// TODO(excise): level 1; block timer.
-			MTL_PERF_SCOPE(1, "present/acquire/take drawable");
+			// TODO(excise): level 1; running total.
+			if (attempt)
+			{
+				MTL_PERF_COUNT(1, "present/acquire/retry", 1);
+			}
 
-			// The display link delivers a drawable on the display's cadence,
-			// so this is a handover, not a wait. The bound is one refresh
-			// interval, not a fixed 2 ms, so a display-link tick that arrives late
-			// still gets its drawable and vsync applies back-pressure instead of
-			// dropping the frame.  The published interval falls back to 60 Hz.
-			std::unique_lock lock(m_acquire_mutex);
-			const f64 refresh_interval = metal_layer_refresh_interval(m_view);
-			const auto drawable_handover_timeout = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-				std::chrono::duration<f64>(refresh_interval > 0.0 ? refresh_interval : 1.0 / 60.0));
-			m_acquire_cv.wait_for(lock, drawable_handover_timeout, [this] { return m_acquired != nullptr; });
+			// Ask the display link for a drawable only for the wait below.
+			m_acquire_request.store(true, std::memory_order_release);
 
-			drawable = static_cast<CA::MetalDrawable*>(m_acquired);
-			m_acquired = nullptr;
-			lock.unlock();
+			CA::MetalDrawable* candidate = nullptr;
+			{
+				// TODO(excise): level 1; block timer.
+				MTL_PERF_SCOPE(1, "present/acquire/take drawable");
+
+				// The display link delivers a drawable on the display's cadence,
+				// so this is a handover, not a wait. The bound is one refresh
+				// interval, not a fixed 2 ms, so a display-link tick that arrives late
+				// still gets its drawable and vsync applies back-pressure instead of
+				// dropping the frame.  The published interval falls back to 60 Hz.
+				std::unique_lock lock(m_acquire_mutex);
+				const f64 refresh_interval = metal_layer_refresh_interval(m_view);
+				const auto drawable_handover_timeout = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+					std::chrono::duration<f64>(refresh_interval > 0.0 ? refresh_interval : 1.0 / 60.0));
+				m_acquire_cv.wait_for(lock, drawable_handover_timeout, [this] { return m_acquired != nullptr; });
+
+				candidate = static_cast<CA::MetalDrawable*>(m_acquired);
+				m_acquired = nullptr;
+				lock.unlock();
+			}
+
+			// A tick that arrived after the timeout is not a held drawable for the
+			// next frame; drop the request so it is released instead.
+			m_acquire_request.store(false, std::memory_order_release);
+
+			if (!candidate)
+			{
+				continue;
+			}
+
+			// The main thread applies drawableSize asynchronously, so the first
+			// drawable after a resize can still carry the previous extent.  Presenting it
+			// would scale the frame to the wrong size (and tear the resize); the drawable
+			// returns to the pool unshown and another tick's drawable is tried.
+			MTL::Texture* probed = candidate->texture();
+			u32 published_width = 0;
+			u32 published_height = 0;
+			const bool stale_size = probed && metal_layer_published_size(m_layer, published_width, published_height) &&
+				(static_cast<u32>(probed->width()) != published_width || static_cast<u32>(probed->height()) != published_height);
+
+			if (stale_size)
+			{
+				// TODO(excise): level 1; running total.
+				MTL_PERF_COUNT(1, "present/acquire/stale drawable", 1);
+				candidate->release();
+				continue;
+			}
+
+			if (!probed)
+			{
+				// The drawable carries no texture, so it cannot be drawn into or
+				// presented.  Release it before the queue has referenced it, so the
+				// layer gets it back, and wait for a usable drawable.
+				// TODO(excise): level 1; running total.
+				MTL_PERF_COUNT(1, "present/acquire/no texture", 1);
+				candidate->release();
+				continue;
+			}
+
+			drawable = candidate;
+			texture = probed;
 		}
-
-		// A tick that arrived after the timeout is not a held drawable for the
-		// next frame; drop the request so it is released instead.
-		m_acquire_request.store(false, std::memory_order_release);
 
 #if MTL_DEBUG_LOGS
 		const f64 acquire_ms = (debug_now_seconds() - debug_start) * 1000.0;
@@ -309,9 +364,10 @@ namespace mtl
 		}
 #endif // MTL_DEBUG_LOGS
 
-		if (!drawable)
+		if (!drawable || !texture)
 		{
-			// The drawable pool is empty.  The frame is dropped, not presented late.
+			// No usable drawable arrived within the bounded retries.  The frame is
+			// dropped rather than presented late, and the next flip re-acquires.
 			// TODO(excise): level 1; running total.
 			MTL_PERF_COUNT(1, "present/acquire/dropped", 1);
 			return false;
@@ -330,25 +386,6 @@ namespace mtl
 		}
 #endif // MTL_DIAGNOSTICS
 
-		// The main thread applies drawableSize asynchronously, so the first
-		// drawable after a resize can still carry the previous extent.  Presenting it
-		// would scale the frame to the wrong size (and tear the resize); the drawable
-		// returns to the pool unshown and the next frame presents the applied size.
-		{
-			MTL::Texture* probed = drawable->texture();
-			u32 published_width = 0;
-			u32 published_height = 0;
-
-			if (probed && metal_layer_published_size(m_layer, published_width, published_height) &&
-				(static_cast<u32>(probed->width()) != published_width || static_cast<u32>(probed->height()) != published_height))
-			{
-				// TODO(excise): level 1; running total.
-				MTL_PERF_COUNT(1, "present/acquire/stale drawable", 1);
-				drawable->release();
-				return false;
-			}
-		}
-
 		{
 			// TODO(excise): level 1; block timer.
 			MTL_PERF_SCOPE(1, "present/acquire/set drawable");
@@ -360,17 +397,7 @@ namespace mtl
 		}
 
 		m_drawable = drawable;
-		target = drawable->texture();
-
-		if (!target)
-		{
-			// The drawable carries no texture, so the frame cannot draw into it.  The
-			// drawable is still this frame's, and a drawable the queue signalled that
-			// never reaches the display leaves the pool for good, so the frame presents
-			// it empty.
-			return false;
-		}
-
+		target = texture;
 		return true;
 	}
 
