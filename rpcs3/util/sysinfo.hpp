@@ -114,6 +114,12 @@ namespace utils
 
 	u32 get_thread_count();
 
+	// Apple silicon exposes performance and efficiency core counts as separate
+	// topology levels.  Zero means the platform does not report the split.
+	u32 get_performance_core_count();
+
+	u32 get_efficiency_core_count();
+
 	u32 get_cpu_family();
 
 	u32 get_cpu_model();

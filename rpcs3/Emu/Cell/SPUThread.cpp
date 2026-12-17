@@ -623,7 +623,22 @@ namespace spu
 			concurrent_execution_watchdog(spu_thread& spu)
 				:pc(spu.pc)
 			{
-				if (const u32 max_concurrent_instructions = g_cfg.core.preferred_spu_threads)
+				u32 max_concurrent_instructions = g_cfg.core.preferred_spu_threads;
+
+#ifdef __APPLE__
+				// Auto (zero) leaves room on the performance cores for the PPU,
+				// SPU and RSX threads instead of letting every SPU stage run at
+				// once.  A user value still wins.
+				if (!max_concurrent_instructions)
+				{
+					if (const u32 perf_cores = utils::get_performance_core_count())
+					{
+						max_concurrent_instructions = std::min<u32>(6, std::max<u32>(1, perf_cores - 3));
+					}
+				}
+#endif
+
+				if (max_concurrent_instructions)
 				{
 					acquire_pc_address(spu, pc, g_cfg.core.spu_delay_penalty, max_concurrent_instructions);
 					active = true;

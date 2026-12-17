@@ -25,8 +25,27 @@ namespace rpcs3::utils
 	{
 		const u32 max_threads = static_cast<u32>(g_cfg.core.llvm_threads);
 		const u32 hw_threads = ::utils::get_thread_count();
-		const u32 thread_count = max_threads > 0 ? std::min(max_threads, hw_threads) : hw_threads;
-		return thread_count;
+
+		if (max_threads > 0)
+		{
+			return std::min(max_threads, hw_threads);
+		}
+
+		// Background compilation is latency-tolerant.  On a split-core machine
+		// keep its default workers off the performance cores, where the PPU,
+		// SPU and RSX threads run; fall back to half the performance cores when
+		// the topology reports no efficiency level.
+		if (const u32 eff_cores = ::utils::get_efficiency_core_count())
+		{
+			return std::min(eff_cores, hw_threads);
+		}
+
+		if (const u32 perf_cores = ::utils::get_performance_core_count())
+		{
+			return std::min(std::max<u32>(1, perf_cores / 2), hw_threads);
+		}
+
+		return hw_threads;
 	}
 
 	void configure_logs(bool force_enable)
