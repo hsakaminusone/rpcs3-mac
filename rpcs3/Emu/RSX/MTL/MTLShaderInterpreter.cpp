@@ -129,6 +129,24 @@ namespace mtl
 				out << "#define _ENABLE_INSTANCED_CONSTANTS\n\n";
 			}
 
+			if (options & interpreter_vertex_clip_distance)
+			{
+				out <<
+					"layout(location=" << interpreter_clip_distance_location_0 << ") out vec4 mtl_clip_distance0;\n"
+					"layout(location=" << interpreter_clip_distance_location_1 << ") out vec2 mtl_clip_distance1;\n"
+					"#define MTL_CLIP_DISTANCE 1\n"
+					"#define write_clip_distance(plane, mask_bit, test, value) do { \\\n"
+					"	const bool mtl_clip_enabled = (test) && attribute_enabled(1 << (mask_bit)); \\\n"
+					"	const float mtl_clip_value = mtl_clip_enabled ? (value) : 0.5f; \\\n"
+					"	if ((plane) == 0) mtl_clip_distance0.x = mtl_clip_value; \\\n"
+					"	else if ((plane) == 1) mtl_clip_distance0.y = mtl_clip_value; \\\n"
+					"	else if ((plane) == 2) mtl_clip_distance0.z = mtl_clip_value; \\\n"
+					"	else if ((plane) == 3) mtl_clip_distance0.w = mtl_clip_value; \\\n"
+					"	else if ((plane) == 4) mtl_clip_distance1.x = mtl_clip_value; \\\n"
+					"	else mtl_clip_distance1.y = mtl_clip_value; \\\n"
+					"} while (false)\n\n";
+			}
+
 			// The shared body selects its VULKAN paths through #ifdef VULKAN, which
 			// glslang supplies itself for the Vulkan rule set; defining it here would
 			// be a preprocessor error.  Metal follows the same 0..1 clip-space
@@ -185,6 +203,12 @@ namespace mtl
 			out << "#define _METAL_INTERPRETER 1\n\n";
 
 			out << "layout(location=16) in flat uvec4 draw_params_payload;\n\n";
+
+			if (key.controls & interpreter_clip_distance)
+			{
+				out << "layout(location=" << interpreter_clip_distance_location_0 << ") in vec4 mtl_clip_distance0;\n"
+					"layout(location=" << interpreter_clip_distance_location_1 << ") in vec2 mtl_clip_distance1;\n\n";
+			}
 
 			// Same accessors the Vulkan interpreter defines by hand.  They replace the
 			// prologue's fetch_fog_value()/get_wpos(), which reference the named
@@ -363,6 +387,11 @@ namespace mtl
 			if (key.controls & interpreter_depth_compare)
 			{
 				out << "#define MTL_DEPTH_COMPARE\n\n";
+			}
+
+			if (key.controls & interpreter_clip_distance)
+			{
+				out << "#define MTL_CLIP_DISTANCE\n\n";
 			}
 
 			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_GE) out << "#define ALPHA_TEST_GEQUAL\n";
@@ -840,6 +869,13 @@ namespace mtl
 			request.controls |= interpreter_sample_mask;
 		}
 
+		const bool emulate_clip = g_cfg.video.metal_clip_distance_emulation.get();
+
+		if (emulate_clip)
+		{
+			request.controls |= interpreter_clip_distance;
+		}
+
 		if (fragment.texture_state.shadow_textures ||
 			fragment.texture_state.redirected_textures ||
 			fragment.texture_state.multisampled_textures ||
@@ -919,7 +955,8 @@ namespace mtl
 			options |= COMPILER_OPT_ENABLE_TEXTURES;
 		}
 
-		request.vertex_options = options & COMPILER_OPT_ALL_VS_MASK;
+		request.vertex_options = (options & COMPILER_OPT_ALL_VS_MASK) |
+			(emulate_clip ? interpreter_vertex_clip_distance : 0);
 		request.fragment_options = options & COMPILER_OPT_ALL_FS_MASK;
 		request.mapping = mapping;
 		return true;
@@ -1116,11 +1153,16 @@ namespace mtl
 		// mappings, at the one-output key.  A draw whose variant is not covered
 		// compiles it on first use.  The compiles are asynchronous, so the init
 		// thread does not stall and there is no progress dialog.
-		submit_vertex_shader(0);
-		submit_vertex_shader(COMPILER_OPT_ENABLE_INSTANCING);
+		const bool emulate_clip = g_cfg.video.metal_clip_distance_emulation.get();
+		const u64 vertex_clip = emulate_clip ? interpreter_vertex_clip_distance : 0;
+		const u32 clip_control = emulate_clip ? interpreter_clip_distance : 0;
+
+		submit_vertex_shader(vertex_clip);
+		submit_vertex_shader(COMPILER_OPT_ENABLE_INSTANCING | vertex_clip);
 
 		interpreter_fragment_key fragment_key;
 		fragment_key.output_count = 1;
+		fragment_key.controls = clip_control;
 		submit_fragment_shader(fragment_key);
 
 		fragment_key.options |= COMPILER_OPT_ENABLE_TEXTURES;
@@ -1136,12 +1178,13 @@ namespace mtl
 		// The eight control combinations (depth compare, depth bounds,
 		// sample mask) are the remaining shape a first draw used to compile.  Link
 		// them all at init on the asynchronous compiler so a draw's first use only
-		// waits for the library it already has in flight.
+		// waits for the library it already has in flight.  With clip-distance
+		// emulation on, the same combinations carry that bit as well.
 		for (u32 controls = 0; controls < 8; ++controls)
 		{
 			interpreter_fragment_key control_key;
 			control_key.output_count = 1;
-			control_key.controls = controls;
+			control_key.controls = controls | clip_control;
 			submit_fragment_shader(control_key);
 		}
 	}

@@ -314,12 +314,14 @@ void write_output(const in int oid, const in int mask_bit)
 	}
 }
 
+#ifndef write_clip_distance
 // Cannot dynamically index into the gl_ClipDistance array without causing problems due to it's unknown size
 #define write_clip_distance(plane, mask_bit, test, value)\
 	if (test && attribute_enabled(1 << mask_bit))\
 		gl_ClipDistance[plane] = value;\
 	else\
-		gl_ClipDistance[plane] = 0.5f;\
+		gl_ClipDistance[plane] = 0.5f;
+#endif
 
 ivec4 read_addr_reg()
 {
@@ -431,6 +433,11 @@ vec4 read_src(const in int index)
 
 void main()
 {
+#ifdef MTL_CLIP_DISTANCE
+	mtl_clip_distance0 = vec4(0.5f);
+	mtl_clip_distance1 = vec2(0.5f);
+#endif
+
 #ifdef _METAL_INTERPRETER
 	// C-4: hardware conditional render.  The compiled vertex path tests the same
 	// word; an interpreted region has to respect it too, because declaring

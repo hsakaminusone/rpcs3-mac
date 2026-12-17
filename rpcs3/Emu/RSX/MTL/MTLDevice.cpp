@@ -99,18 +99,19 @@ namespace mtl
 	{
 		const u32 math = msl_math_mode_id();
 		const u32 invariance = g_cfg.video.metal_invariance.get() ? 1u : 0u;
+		const u32 clip = g_cfg.video.metal_clip_distance_emulation.get() ? 1u : 0u;
 
 #ifndef NDEBUG
 		// A development build changes its emitters between commits, so the
 		// commit is part of the key and every build starts cold.
-		return fmt::format("g%u-m%u-i%u-%s%s", MTL_GENERATOR_VERSION, math, invariance,
+		return fmt::format("g%u-m%u-i%u-c%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip,
 			rpcs3::get_commit_and_hash().second, RPCS3_CACHE_FLAVOUR);
 #else
 		// A release carries only the inputs a user can change, so an update that
 		// does not touch the generator keeps its warm cache.  The flavour tag
 		// keeps a dev archive out of a release cache.  The generator
 		// fingerprint changes whenever an emitter source changes.
-		return fmt::format("g%u-m%u-i%u-%s%s", MTL_GENERATOR_VERSION, math, invariance,
+		return fmt::format("g%u-m%u-i%u-c%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip,
 			MTL_GENERATOR_FP, RPCS3_CACHE_FLAVOUR);
 #endif
 	}

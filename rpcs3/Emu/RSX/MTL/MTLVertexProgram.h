@@ -22,6 +22,15 @@ namespace mtl
 	// and the fragment unit reuses it.
 	int varying_location(std::string_view name);
 
+	// Where the emulated user clip planes travel from the vertex stage to the
+	// fragment stage.  The regular pipeline leaves 16 and 18 free.  The
+	// interpreter keeps 16 for its draw payload, so its vertex stage uses 17
+	// for the first four planes; both share 18 for the last two.
+	constexpr int clip_distance_location_0 = 16;
+	constexpr int clip_distance_location_1 = 18;
+	constexpr int interpreter_clip_distance_location_0 = 17;
+	constexpr int interpreter_clip_distance_location_1 = 18;
+
 	// The texture unit index encoded in an RSX texture variable name ("tex3").
 	int texture_index(std::string_view name);
 

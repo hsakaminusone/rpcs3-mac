@@ -113,6 +113,7 @@ enum class emu_settings_type
 	AllowHostGPULabels,
 	DisableMSLFastMath,
 	MetalInvariance,
+	MetalClipDistanceEmulation,
 	MetalMathMode,
 	MetalPipelineArchive,
 	MetalDiagnostics,

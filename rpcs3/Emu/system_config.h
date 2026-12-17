@@ -189,6 +189,10 @@ struct cfg_root : cfg::node
 		// Safe, so an existing configuration keeps its meaning (C1).
 		cfg::_enum<metal_math_mode> metal_math_mode{ this, "Metal Shader Math Mode", metal_math_mode::relaxed };
 		cfg::_bool metal_pipeline_archive{ this, "Metal Pipeline Archive", true };
+		// Metal has no clip distances.  When on, the vertex stage exports the
+		// user clip planes as a varying and the fragment stage discards what
+		// falls outside them.
+		cfg::_bool metal_clip_distance_emulation{ this, "Metal Emulate Clip Distances", false };
 		// MR1's narrow form is the only form.  A-5 deletes the A/B switch: the
 		// producer side of every edge is named, so a missed narrow edge would be a
 		// bug the overlap set cannot express, not a mode worth shipping.
