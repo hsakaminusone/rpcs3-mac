@@ -111,6 +111,8 @@ protected:
 
 private:
 	void load_gui_settings();
+	void set_fullscreen(bool fullscreen);
+	bool is_fullscreen_window() const;
 	void hide_on_close();
 	void toggle_recording();
 	void toggle_mouselock();
