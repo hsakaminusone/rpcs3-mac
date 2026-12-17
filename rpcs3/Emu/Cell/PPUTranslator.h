@@ -79,8 +79,16 @@ class PPUTranslator final : public cpu_translator
 	// title; see g_cfg.core.ppu_subpage_guard.
 	bool m_subpage_guard = false;
 
+	// True while emitting a block whose vector results rely on the host's
+	// default-NaN mode replacing the explicit fixup.
+	bool m_use_default_nan_scope = false;
+
 	// Emit the check that catches a guest page unmapped inside a mapped host page.
 	void EmitSubpageGuard(llvm::Value* addr, u32 size, bool is_write);
+
+	// Save the host FPCR in the entry block, enable the default-NaN mode only
+	// around the translated body, and restore it around every call and exit.
+	void InsertDefaultNanScope();
 
 	// Write the bytes [off, 16) (upward) or [0, off) (downward) of `vec` to the
 	// 16-byte block at guest address `block`, as at most one naturally aligned

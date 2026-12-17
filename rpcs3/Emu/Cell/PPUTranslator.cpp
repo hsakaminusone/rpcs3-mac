@@ -208,6 +208,7 @@ Function* PPUTranslator::Translate(const ppu_function& info)
 	const u64 base = m_reloc ? m_reloc->addr : 0;
 	m_addr = info.addr - base;
 	m_attr = m_info.attr;
+	m_use_default_nan_scope = false;
 
 	m_function = m_module->getFunction(fmt::format("__0x%x", m_addr));
 
@@ -219,10 +220,39 @@ Function* PPUTranslator::Translate(const ppu_function& info)
 
 	// Don't emit check in small blocks without terminator
 	bool need_check = info.size >= 16;
+	bool has_scalar_fp = false;
+	bool has_vector_fp_result = false;
 
 	for (u64 addr = m_addr; addr < m_addr + info.size; addr += 4)
 	{
 		const u32 op = *ensure(m_info.get_ptr<u32>(::narrow<u32>(addr + base)));
+
+		const u32 primary = op >> 26;
+
+		if (primary == 59 || primary == 63)
+		{
+			// Scalar floating-point keeps explicit NaN propagation.
+			has_scalar_fp = true;
+		}
+		else if (!has_vector_fp_result && !has_scalar_fp)
+		{
+			const auto handler = s_ppu_decoder.decode(op);
+
+			if (handler == &PPUTranslator::VADDFP ||
+				handler == &PPUTranslator::VMADDFP ||
+				handler == &PPUTranslator::VMAXFP ||
+				handler == &PPUTranslator::VMINFP ||
+				handler == &PPUTranslator::VNMSUBFP ||
+				handler == &PPUTranslator::VRFIM ||
+				handler == &PPUTranslator::VRFIN ||
+				handler == &PPUTranslator::VRFIP ||
+				handler == &PPUTranslator::VRFIZ ||
+				handler == &PPUTranslator::VSUBFP ||
+				(!g_cfg.core.ppu_set_vest && (handler == &PPUTranslator::VREFP || handler == &PPUTranslator::VRSQRTEFP)))
+			{
+				has_vector_fp_result = true;
+			}
+		}
 
 		switch (g_ppu_itype.decode(op))
 		{
@@ -248,6 +278,8 @@ Function* PPUTranslator::Translate(const ppu_function& info)
 		}
 		}
 	}
+
+	m_use_default_nan_scope = gv_has_default_nan_mode && g_cfg.core.ppu_fix_vnan && has_vector_fp_result && !has_scalar_fp;
 
 	m_thread = m_function->getArg(1);
 	m_base = m_function->getArg(3);
@@ -326,6 +358,7 @@ Function* PPUTranslator::Translate(const ppu_function& info)
 			{
 				// This is very bad. m_rel is normally set to nullptr after a relocation is handled (so it wasn't)
 				ppu_log.error("LLVM: [0x%x] Unsupported relocation(%u) in '%s' (opcode=0x%x '%s'). Please report.", rel_found->first, m_rel->type, m_info.name, op, g_ppu_iname.decode(op));
+				m_use_default_nan_scope = false;
 				return nullptr;
 			}
 		}
@@ -338,12 +371,116 @@ Function* PPUTranslator::Translate(const ppu_function& info)
 		}
 	}
 
+	if (m_use_default_nan_scope)
+	{
+		InsertDefaultNanScope();
+	}
+
 	run_transforms(*m_function);
 	return m_function;
 }
 
+void PPUTranslator::InsertDefaultNanScope()
+{
+#ifdef ARCH_ARM64
+	struct call_site
+	{
+		CallInst* call;
+		bool tail;
+	};
+
+	std::vector<call_site> calls;
+	std::vector<ReturnInst*> returns;
+	std::unordered_set<const ReturnInst*> covered_returns;
+
+	for (auto& bb : *m_function)
+	{
+		for (auto& inst : bb)
+		{
+			if (auto ci = dyn_cast<CallInst>(&inst))
+			{
+				if (isa<InlineAsm>(ci->getCalledOperand()))
+				{
+					continue;
+				}
+
+				if (const auto callee = ci->getCalledFunction(); callee && callee->getName().starts_with("llvm."))
+				{
+					continue;
+				}
+
+				const auto next = ci->getNextNode();
+				const bool followed_by_return = next && isa<ReturnInst>(next);
+
+				calls.push_back({ci, ci->isTailCall() || followed_by_return});
+
+				if (followed_by_return)
+				{
+					covered_returns.insert(cast<ReturnInst>(next));
+				}
+			}
+			else if (auto ri = dyn_cast<ReturnInst>(&inst))
+			{
+				returns.push_back(ri);
+			}
+		}
+	}
+
+	const auto get_fpcr = llvm::Intrinsic::getOrInsertDeclaration(m_module, llvm::Intrinsic::aarch64_get_fpcr);
+	const auto set_fpcr = llvm::Intrinsic::getOrInsertDeclaration(m_module, llvm::Intrinsic::aarch64_set_fpcr);
+
+	auto& entry = m_function->getEntryBlock();
+	IRBuilder<> entry_irb(&entry, entry.getFirstInsertionPt());
+	const auto saved = entry_irb.CreateCall(get_fpcr);
+	const auto enabled = entry_irb.CreateOr(saved, entry_irb.getInt64(0x200'0000ull));
+
+	BasicBlock* body = nullptr;
+	for (auto& bb : *m_function)
+	{
+		if (bb.getName() == "__body")
+		{
+			body = &bb;
+			break;
+		}
+	}
+
+	ensure(body != nullptr);
+	IRBuilder<> body_irb(body, body->getFirstInsertionPt());
+	body_irb.CreateCall(set_fpcr, {enabled});
+
+	IRBuilder<> irb(m_context);
+
+	for (const auto& site : calls)
+	{
+		irb.SetInsertPoint(site.call);
+		irb.CreateCall(set_fpcr, {saved});
+
+		if (!site.tail)
+		{
+			if (auto next = site.call->getNextNode())
+			{
+				irb.SetInsertPoint(next);
+				irb.CreateCall(set_fpcr, {enabled});
+			}
+		}
+	}
+
+	for (auto* ret : returns)
+	{
+		if (covered_returns.contains(ret))
+		{
+			continue;
+		}
+
+		irb.SetInsertPoint(ret);
+		irb.CreateCall(set_fpcr, {saved});
+	}
+#endif
+}
+
 Function* PPUTranslator::GetSymbolResolver(const ppu_module<lv2_obj>& info)
 {
+	m_use_default_nan_scope = false;
 	ensure(m_module->getFunction("__resolve_symbols") == nullptr);
 	ensure(info.jit_bounds);
 
@@ -504,7 +641,13 @@ Value* PPUTranslator::VecHandleDenormal(Value* val)
 
 Value* PPUTranslator::VecHandleResult(Value* val, bool flush_denormals_manually)
 {
-	val = g_cfg.core.ppu_fix_vnan ? VecHandleNan(val) : val;
+	// In a vector-only block on a host with a default-NaN FP mode, the block
+	// enables the mode itself and the FP unit performs the NaN replacement.
+	if (!(gv_has_default_nan_mode && m_use_default_nan_scope))
+	{
+		val = g_cfg.core.ppu_fix_vnan ? VecHandleNan(val) : val;
+	}
+
 	val = flush_denormals_manually || !g_cfg.core.set_daz_and_ftz ? VecHandleDenormal(val) : val;
 	return val;
 }
@@ -5646,6 +5789,7 @@ MDNode* PPUTranslator::CheckBranchProbability(u32 bo)
 
 void PPUTranslator::build_interpreter()
 {
+	m_use_default_nan_scope = false;
 #define BUILD_VEC_INST(i) { \
 		m_function = llvm::cast<llvm::Function>(m_module->getOrInsertFunction("op_" #i, get_type<void>(), get_type<u8*>()).getCallee()); \
 		std::fill(std::begin(m_globals), std::end(m_globals), nullptr); \

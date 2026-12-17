@@ -598,6 +598,37 @@ inline void gv_unset_zeroing_denormals()
 #endif
 }
 
+// ARM64 can return the PowerPC default NaN directly from the FP unit while a
+// translated block that only computes vector results runs with the mode
+// enabled.  x86 has no equivalent control, so the explicit result fixup stays
+// there.
+inline constexpr bool gv_has_default_nan_mode =
+#if defined(ARCH_ARM64)
+	true;
+#else
+	false;
+#endif
+
+inline void gv_set_default_nan()
+{
+#if defined(ARCH_ARM64)
+	u64 cr;
+	__asm__ volatile("mrs %0, FPCR" : "=r"(cr));
+	cr |= 0x2000000ull;
+	__asm__ volatile("msr FPCR, %0" :: "r"(cr));
+#endif
+}
+
+inline void gv_unset_default_nan()
+{
+#if defined(ARCH_ARM64)
+	u64 cr;
+	__asm__ volatile("mrs %0, FPCR" : "=r"(cr));
+	cr &= ~0x2000000ull;
+	__asm__ volatile("msr FPCR, %0" :: "r"(cr));
+#endif
+}
+
 inline bool g_use_avx = utils::has_avx();
 
 inline void gv_zeroupper()

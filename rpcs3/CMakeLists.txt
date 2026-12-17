@@ -211,6 +211,7 @@ if(BUILD_RPCS3_TESTS)
             tests/test_iso_extent.cpp
             tests/test_jit_write_guard.cpp
             tests/test_pair.cpp
+            tests/test_ppu_default_nan.cpp
             tests/test_rsx_cfg.cpp
             tests/test_rsx_fp_asm.cpp
             tests/test_rsx_metal4_argument_binds.cpp
