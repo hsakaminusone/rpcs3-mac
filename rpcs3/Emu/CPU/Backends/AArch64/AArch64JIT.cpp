@@ -115,6 +115,13 @@ namespace aarch64
                         continue;
                     }
 
+                    if (is_inlined_call(ci))
+                    {
+                        // Intrinsics and always-inline calls are emitted in place;
+                        // they are not external calls and do not clobber LR.
+                        continue;
+                    }
+
                     result.num_external_calls++;
                     if (ci->isTailCall())
                     {
