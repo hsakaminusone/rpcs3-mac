@@ -1155,6 +1155,13 @@ void main()
 		discard;
 	}
 #endif
+
+#ifdef MTL_CLIP_DISTANCE
+	if (any(lessThan(mtl_clip_distance0, vec4(0.))) || any(lessThan(mtl_clip_distance1, vec2(0.))))
+	{
+		discard;
+	}
+#endif
 }
 
 )"

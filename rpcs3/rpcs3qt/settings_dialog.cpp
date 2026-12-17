@@ -1520,6 +1520,7 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 
 	EnhanceCheckBox(emu_settings_type::DisableMSLFastMath, ui->disableMslFastMath, tooltips.settings.disable_msl_fast_math);
 	EnhanceCheckBox(emu_settings_type::MetalInvariance, ui->metalInvariance, tooltips.settings.metal_invariance);
+	EnhanceCheckBox(emu_settings_type::MetalClipDistanceEmulation, ui->metalClipDistanceEmulation, tooltips.settings.metal_clip_distance_emulation);
 	EnhanceComboBox(emu_settings_type::MetalMathMode, ui->metalMathMode, tooltips.settings.metal_math_mode);
 
 	// Disabling fast math forces Safe at compile time, so the mode combo cannot
@@ -1539,6 +1540,7 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 #ifndef __APPLE__
 	ui->disableMslFastMath->setVisible(false);
 	ui->metalInvariance->setVisible(false);
+	ui->metalClipDistanceEmulation->setVisible(false);
 	ui->metalMathModeGroup->setVisible(false);
 	ui->metalPipelineGroup->setVisible(false);
 	ui->metalFramesInFlightGroup->setVisible(false);

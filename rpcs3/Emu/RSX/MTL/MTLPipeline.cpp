@@ -37,6 +37,7 @@ namespace mtl
 			&& a.sample_count == b.sample_count
 			&& a.alpha_to_coverage == b.alpha_to_coverage
 			&& a.alpha_to_one == b.alpha_to_one
+			&& a.emulate_clip_distances == b.emulate_clip_distances
 			&& a.raster_enabled == b.raster_enabled
 			&& same_blend_state(a.blend, b.blend)
 			&& a.write_mask == b.write_mask

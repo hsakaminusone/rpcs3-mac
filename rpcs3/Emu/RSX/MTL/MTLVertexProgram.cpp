@@ -220,6 +220,39 @@ namespace mtl
 		}
 	}
 
+	namespace
+	{
+		// The index of the user clip plane a reg_table name writes, or -1 for any
+		// other output.
+		int clip_distance_plane(std::string_view name)
+		{
+			constexpr std::string_view prefix = "gl_ClipDistance[";
+
+			if (name.size() != prefix.size() + 2 || !name.starts_with(prefix) || name.back() != ']')
+			{
+				return -1;
+			}
+
+			const char digit = name[prefix.size()];
+			return digit >= '0' && digit <= '5' ? digit - '0' : -1;
+		}
+
+		const char* clip_distance_varying(int plane)
+		{
+			static constexpr const char* targets[] =
+			{
+				"mtl_clip_distance0.x",
+				"mtl_clip_distance0.y",
+				"mtl_clip_distance0.z",
+				"mtl_clip_distance0.w",
+				"mtl_clip_distance1.x",
+				"mtl_clip_distance1.y",
+			};
+
+			return targets[plane];
+		}
+	}
+
 	static const vertex_reg_info reg_table[] =
 	{
 		{ "gl_Position", false, "dst_reg0", "", false },
@@ -272,6 +305,12 @@ namespace mtl
 		if (m_prog.ctrl & RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE)
 		{
 			OS << "layout(location=" << varying_location("depth_range") << ") out flat vec2 depth_range;\n";
+		}
+
+		if (g_cfg.video.metal_clip_distance_emulation)
+		{
+			OS << "layout(location=" << clip_distance_location_0 << ") out vec4 mtl_clip_distance0;\n";
+			OS << "layout(location=" << clip_distance_location_1 << ") out vec2 mtl_clip_distance1;\n";
 		}
 	}
 
@@ -407,8 +446,28 @@ namespace mtl
 		// FS payload
 		OS << "write_fs_payload();\n\n";
 
+		const bool emulate_clip = g_cfg.video.metal_clip_distance_emulation.get();
+
 		for (auto& i : reg_table)
 		{
+			if (emulate_clip)
+			{
+				if (const int plane = clip_distance_plane(i.name); plane >= 0)
+				{
+					if (i.test(m_prog.output_mask) && m_parr.HasParam(PF_PARAM_OUT, "vec4", i.src_reg))
+					{
+						OS << "	" << clip_distance_varying(plane) << " = (" << i.cond << ") ? "
+							<< i.src_reg << i.src_reg_mask << " : " << i.default_val << ";\n";
+					}
+					else
+					{
+						OS << "	" << clip_distance_varying(plane) << " = " << i.default_val << ";\n";
+					}
+
+					continue;
+				}
+			}
+
 			if (!i.check_mask || i.test(m_prog.output_mask))
 			{
 				if (m_parr.HasParam(PF_PARAM_OUT, "vec4", i.src_reg))

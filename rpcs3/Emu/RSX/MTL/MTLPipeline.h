@@ -19,7 +19,7 @@ namespace mtl
 	// Bumped for the packed-resolve pipelines and the interpreter block
 	// changes; an old list can name a pipeline state the current code no longer
 	// produces.
-	constexpr u32 MTL_PIPELINE_LIST_VERSION = 2;
+	constexpr u32 MTL_PIPELINE_LIST_VERSION = 3;
 
 	// The PSO-relevant state of one draw: the Metal backend's
 	// `backend_traits::pipeline_properties`.
@@ -45,6 +45,11 @@ namespace mtl
 		// on the descriptor, so they key the object.
 		bool alpha_to_coverage = false;
 		bool alpha_to_one = false;
+
+		// The shaders evaluate the guest's user clip planes themselves instead
+		// of exporting gl_ClipDistance, so the generated stages and their
+		// pipeline differ.
+		bool emulate_clip_distances = false;
 
 		// A triangle-class cull-both draw has no Metal cull mode, so the rasteriser is
 		// dropped for it (culls_both_faces(); ).  The RSX culls
@@ -94,6 +99,7 @@ namespace rpcs3
 		seed = hash64(seed, hash_struct(properties.sample_count));
 		seed = hash64(seed, hash_struct(properties.alpha_to_coverage));
 		seed = hash64(seed, hash_struct(properties.alpha_to_one));
+		seed = hash64(seed, hash_struct(properties.emulate_clip_distances));
 		seed = hash64(seed, hash_struct(properties.raster_enabled));
 
 		// Hash the canonical blend key, not the raw latched state.  The

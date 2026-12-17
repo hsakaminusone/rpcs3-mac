@@ -2979,6 +2979,13 @@
                    </widget>
                   </item>
                   <item>
+                   <widget class="QCheckBox" name="metalClipDistanceEmulation">
+                    <property name="text">
+                     <string>Emulate Clip Distances</string>
+                    </property>
+                   </widget>
+                  </item>
+                  <item>
                    <widget class="QGroupBox" name="metalMathModeGroup">
                     <property name="title">
                      <string>Metal Shader Math Mode</string>

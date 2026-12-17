@@ -87,7 +87,13 @@ namespace mtl
 		interpreter_depth_bounds = (1u << 0),
 		interpreter_sample_mask = (1u << 1),
 		interpreter_depth_compare = (1u << 2),
+		interpreter_clip_distance = (1u << 3),
 	};
+
+	// A bit outside the shared compiler-option range, carried in the vertex
+	// variant key so the clip-plane source only builds for requests that asked
+	// for it.
+	constexpr u64 interpreter_vertex_clip_distance = 1ull << 32;
 
 	struct interpreter_fragment_key
 	{
