@@ -836,6 +836,7 @@ if(TARGET 3rdparty_metal)
         RSX/MTL/MTLBlit.cpp
         RSX/MTL/MTLPresenter.cpp
         RSX/MTL/MTLPresent.cpp
+        RSX/MTL/MTLUpscaleMetalFX.cpp
         RSX/MTL/MTLUpscaler.cpp
         RSX/MTL/MTLStats.cpp
         RSX/MTL/MTLOverlays.cpp

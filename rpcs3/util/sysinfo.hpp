@@ -120,6 +120,11 @@ namespace utils
 
 	u32 get_efficiency_core_count();
 
+	// Number of host topology queries made while resolving the cached core
+	// split.  Exposed for diagnostics and tests; it is fixed after the first
+	// topology query.
+	u32 get_core_topology_query_count();
+
 	u32 get_cpu_family();
 
 	u32 get_cpu_model();

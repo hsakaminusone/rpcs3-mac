@@ -32,6 +32,7 @@ namespace mtl
 		m_resources = &resources;
 		m_device = &dev;
 		m_fsr_init_attempted = false;
+		m_metalfx_init_attempted = false;
 
 		// Named, not folded: a silent `false` out of a four-way chain cannot be
 		// attributed from a crash dump, and the pass that failed is the whole
@@ -70,6 +71,7 @@ namespace mtl
 	void frame_output::shutdown()
 	{
 		m_fsr.shutdown();
+		m_metalfx.shutdown();
 		m_ui.destroy();
 
 		if (m_capture_target)
@@ -95,11 +97,13 @@ namespace mtl
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "present/upscale");
 
-		// FSR is a pass of its own only in this mode, and it needs a first eye, a
-		// source rectangle and a destination to enlarge into.  A stereo frame keeps
-		// the plain filter: the two eyes share one pass in the other backends too
-		//
-		if (g_cfg.video.output_scaling != output_scaling_mode::fsr ||
+		const output_scaling_mode mode = g_cfg.video.output_scaling.get();
+
+		// Every upscaler is a pass of its own only in its mode, and it needs a
+		// first eye, a source rectangle and a destination to enlarge into.  A
+		// stereo frame keeps the plain filter: the two eyes share one pass in the
+		// other backends too.
+		if ((mode != output_scaling_mode::fsr && mode != output_scaling_mode::metalfx) ||
 			!source.image || source.image2 || !source.width || !source.height ||
 			!aspect.width() || !aspect.height())
 		{
@@ -108,30 +112,58 @@ namespace mtl
 			return source;
 		}
 
-		// FSR 1 is an enlargement filter.  When the frame is already at or above the
-		// output size the pass declines and the compose's own filter runs, which is
-		// the fallback the Vulkan pass takes for the same input.
-		if (!fsr::is_enlargement(source.width, source.height, static_cast<u32>(aspect.width()), static_cast<u32>(aspect.height())))
+		const u32 output_width = static_cast<u32>(aspect.width());
+		const u32 output_height = static_cast<u32>(aspect.height());
+
+		// Both upscalers are enlargement filters.  When the frame is already at
+		// or above the output size the pass declines and the compose's own filter
+		// runs, which is the fallback the Vulkan pass takes for the same input.
+		const bool enlargement = mode == output_scaling_mode::metalfx
+			? metalfx::is_enlargement(source.width, source.height, output_width, output_height)
+			: fsr::is_enlargement(source.width, source.height, output_width, output_height);
+
+		if (!enlargement)
 		{
 			// TODO(excise): level 2; the upscale that could not run (area B).
 			MTL_PROBE_LATCH(2, "present/upscale refused");
 			return source;
 		}
 
-		// Create on first use, as VK/GL do.  If compilation fails, run() returns
-		// null and the compose keeps its own filter; presentation is unaffected.
-		if (!m_fsr_init_attempted)
+		MTL::Texture* image = nullptr;
+
+		if (mode == output_scaling_mode::metalfx)
 		{
-			m_fsr_init_attempted = true;
-
-			if (m_device && m_resources && !m_fsr.init(*m_device, *m_resources))
+			// Create on first use.  An unsupported device or a failed scaler
+			// creation leaves the compose filter in place.
+			if (!m_metalfx_init_attempted)
 			{
-				rsx_log.error("Metal: output FSR pass initialization failed; using the compose filter");
-			}
-		}
+				m_metalfx_init_attempted = true;
 
-		MTL::Texture* image = m_fsr.run(recorder, constants, source.image, source.width, source.height,
-			static_cast<u32>(aspect.width()), static_cast<u32>(aspect.height()));
+				if (m_device && m_resources && !m_metalfx.init(*m_device, *m_resources))
+				{
+					rsx_log.error("Metal: output MetalFX spatial pass initialization failed; using the compose filter");
+				}
+			}
+
+			image = m_metalfx.run(recorder, source.image, source.width, source.height, output_width, output_height);
+		}
+		else
+		{
+			// Create on first use, as VK/GL do.  If compilation fails, run()
+			// returns null and the compose keeps its own filter; presentation is
+			// unaffected.
+			if (!m_fsr_init_attempted)
+			{
+				m_fsr_init_attempted = true;
+
+				if (m_device && m_resources && !m_fsr.init(*m_device, *m_resources))
+				{
+					rsx_log.error("Metal: output FSR pass initialization failed; using the compose filter");
+				}
+			}
+
+			image = m_fsr.run(recorder, constants, source.image, source.width, source.height, output_width, output_height);
+		}
 
 		if (!image)
 		{

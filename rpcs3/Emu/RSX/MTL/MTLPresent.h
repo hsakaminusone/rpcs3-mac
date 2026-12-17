@@ -7,6 +7,7 @@
 #include "../Common/simple_array.hpp"
 #include "Emu/RSX/RSXThread.h"
 #include "MTLOverlays.h"
+#include "MTLUpscaleMetalFX.h"
 #include "MTLUpscaler.h"
 
 #include <array>
@@ -119,10 +120,11 @@ namespace mtl
 			const present_source& source, const areau& aspect, const areau& display_area,
 			f32 gamma, bool limited_range, bool stereo, const overlay_list& overlays);
 
-		// Run the FSR 1 upscale when the user asked for it and return the source the
-		// compose should draw, or `source` unchanged.  The result is the aspect
-		// rectangle's own size, so the compose samples it one-to-one.  It encodes a
-		// compute pass, so it runs before the drawable's render pass opens
+		// Run the selected upscale (FSR 1 or MetalFX spatial) when the user asked
+		// for it and return the source the compose should draw, or `source`
+		// unchanged.  The result is the aspect rectangle's own size, so the compose
+		// samples it one-to-one.  It encodes compute work, so it runs before the
+		// drawable's render pass opens.
 		//
 		present_source upscale_source(command_recorder& recorder, constants_heap& constants,
 			const present_source& source, const areau& aspect);
@@ -176,6 +178,8 @@ namespace mtl
 		// in this optional pass cannot fail presentation.
 		bool m_fsr_init_attempted = false;
 		fsr_upscale_pass m_fsr;
+		bool m_metalfx_init_attempted = false;
+		metalfx_spatial_pass m_metalfx;
 	};
 }
 

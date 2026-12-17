@@ -50,9 +50,10 @@ namespace mtl
 		return "unknown";
 	}
 
-	// One pressure policy, in bands of the working-set budget.  The bands are
-	// decisions, not measurements: a caller reads the level once per frame and
-	// picks the row, instead of inventing a threshold at each allocation site.
+	// One pressure policy, in bands of the recommended working set.  The bands
+	// are decisions, not measurements: a caller reads the level once per frame
+	// and picks the row, instead of inventing a threshold at each allocation
+	// site.  The refuse band starts exactly where can_allocate() refuses.
 	enum class pressure_level : u8
 	{
 		normal,  // below 70%: nothing is reclaimed
@@ -118,12 +119,17 @@ namespace mtl
 			return m_driver_total.load(std::memory_order_relaxed);
 		}
 
+		u64 recommended() const
+		{
+			return m_recommended.load(std::memory_order_relaxed);
+		}
+
 		// 95% of the recommended working set: the hard cap growth is refused
 		// against.  Zero when the device has not been seen yet.
 		u64 budget() const
 		{
 			const u64 recommended = m_recommended.load(std::memory_order_relaxed);
-			return recommended ? recommended / 100 * 95 : 0;
+			return recommended ? recommended * 95 / 100 : 0;
 		}
 
 		// The single policy.  The numerator is the driver total when it has
@@ -136,30 +142,38 @@ namespace mtl
 
 		static pressure_level level_for(u64 bytes)
 		{
-			const u64 cap = get().budget();
+			const u64 recommended = get().recommended();
 
-			if (!cap)
+			if (!recommended)
 			{
 				return pressure_level::normal;
+			}
+
+			// Compare against the recommendation so the refuse band begins at
+			// the budget can_allocate() enforces (95% of it).  Anything above
+			// the recommendation is already past every band.
+			if (bytes > recommended)
+			{
+				return pressure_level::refuse;
 			}
 
 			// Compare the scaled numerator instead of a rounded percentage, so
-			// the boundary belongs to the upper band: exactly 70% is trim and
-			// exactly 95% is still reclaim.  The product fits u64 for any
-			// working set a Mac reports.
+			// the boundary belongs to the upper band: exactly 70% is trim,
+			// exactly 85% is reclaim and exactly 95% is still reclaim.  The
+			// product fits u64 for any working set a Mac reports.
 			const u64 scaled = bytes * 100;
 
-			if (scaled < cap * 70)
+			if (scaled < recommended * 70)
 			{
 				return pressure_level::normal;
 			}
 
-			if (scaled <= cap * 85)
+			if (scaled < recommended * 85)
 			{
 				return pressure_level::trim;
 			}
 
-			if (scaled <= cap * 95)
+			if (bytes <= recommended * 95 / 100)
 			{
 				return pressure_level::reclaim;
 			}
@@ -181,6 +195,36 @@ namespace mtl
 			}
 
 			return 0;
+		}
+
+		// The shared cache caps use the same bands as the allocation policy.
+		// A trim halves CPU-side scratch, reclaim keeps a quarter, and a refusal
+		// band stops idle scratch from being retained at all.  Active entries are
+		// never evicted by the budget; it only decides what an idle return may keep.
+		static constexpr u64 cache_budget_for(u64 base, pressure_level level)
+		{
+			switch (level)
+			{
+			case pressure_level::normal: return base;
+			case pressure_level::trim: return base / 2;
+			case pressure_level::reclaim: return base / 4;
+			case pressure_level::refuse: return 0;
+			}
+
+			return base;
+		}
+
+		// The same table for the shared cache interfaces, whose severity scale is
+		// the four values returned by severity_for().
+		static constexpr u64 cache_budget_for_severity(u64 base, u8 severity)
+		{
+			switch (severity)
+			{
+			case 0: return base;
+			case 1: return base / 2;
+			case 2: return base / 4;
+			default: return 0;
+			}
 		}
 
 		void reset()

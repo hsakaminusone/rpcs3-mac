@@ -53,7 +53,7 @@
 LOG_CHANNEL(screenshot_log, "SCREENSHOT");
 LOG_CHANNEL(mark_log, "MARK");
 #ifdef __APPLE__
-extern "C" bool rpcs3_gs_frame_toggle_fullscreen(void* view);
+extern "C" int rpcs3_gs_frame_set_fullscreen(void* view, bool fullscreen);
 extern "C" bool rpcs3_gs_frame_is_fullscreen(void* view);
 #endif
 
@@ -454,6 +454,11 @@ void gs_frame::handle_shortcut(gui::shortcuts::shortcut shortcut_key, const QKey
 bool gs_frame::is_fullscreen_window() const
 {
 #ifdef __APPLE__
+	if (m_native_fullscreen_target)
+	{
+		return *m_native_fullscreen_target;
+	}
+
 	if (rpcs3_gs_frame_is_fullscreen(reinterpret_cast<void*>(const_cast<gs_frame*>(this)->winId())))
 	{
 		return true;
@@ -466,9 +471,22 @@ bool gs_frame::is_fullscreen_window() const
 void gs_frame::set_fullscreen(bool fullscreen)
 {
 #ifdef __APPLE__
-	if (rpcs3_gs_frame_toggle_fullscreen(reinterpret_cast<void*>(winId())))
+	if (m_native_fullscreen_target)
 	{
+		// A transition is running; apply the latest request when it ends.
+		m_native_fullscreen_target = fullscreen;
 		return;
+	}
+
+	switch (rpcs3_gs_frame_set_fullscreen(reinterpret_cast<void*>(winId()), fullscreen))
+	{
+	case 1:
+		m_native_fullscreen_target = fullscreen;
+		return;
+	case 0:
+		return;
+	default:
+		break; // not visible yet: fall through to Qt
 	}
 #endif
 
@@ -767,7 +785,10 @@ void gs_frame::show()
 		if (g_cfg.misc.start_fullscreen || m_start_games_fullscreen)
 		{
 			m_last_visibility = Windowed;
-			set_fullscreen(true);
+			// Let the native window be ordered in first, so the request takes
+			// the native fullscreen path (and Game Mode) instead of falling back
+			// to Qt's in-window fullscreen.
+			QTimer::singleShot(0, this, [this]() { set_fullscreen(true); });
 		}
 		else if (const QVariant var = m_gui_settings->GetValue(gui::gs_visibility); var.canConvert<QString>() && !m_gui_settings->GetValue(gui::gs_resize).toBool())
 		{
@@ -1297,6 +1318,22 @@ bool gs_frame::event(QEvent* ev)
 			// Do not propagate the close event. It will be closed by the rsx_thread.
 			return true;
 		}
+	}
+	else if (ev->type() == QEvent::WindowStateChange)
+	{
+#ifdef __APPLE__
+		if (m_native_fullscreen_target)
+		{
+			const bool target = *m_native_fullscreen_target;
+			m_native_fullscreen_target.reset();
+
+			if (((windowState() & Qt::WindowFullScreen) != 0) != target)
+			{
+				// A request arrived while the transition was running.
+				set_fullscreen(target);
+			}
+		}
+#endif
 	}
 	else if (ev->type() == QEvent::MouseMove && (!m_show_mouse || m_mousehide_timer.isActive()))
 	{

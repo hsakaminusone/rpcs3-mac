@@ -334,10 +334,15 @@ namespace mtl
 			return false;
 		}
 
-		// The completion event is the timeline.  The counters were encoded
-		// before the open commit, so that commit's value covers them, and the event
-		// proves it without waiting for a feedback delivery.
-		return entry.end_value && m_recorder && m_recorder->signaled_value() >= entry.end_value;
+		if (!entry.end_value || !m_recorder)
+		{
+			return false;
+		}
+
+		// Ready means the commit ran and its feedback was processed: a signalled
+		// value alone can belong to a commit that faulted.  This is the RSX
+		// thread, which owns the feedback ring, so the non-blocking drain is legal.
+		return m_recorder->poll_confirmation(entry.end_value);
 	}
 
 	bool zcull::check_occlusion_query_status(rsx::reports::occlusion_query_info* query)

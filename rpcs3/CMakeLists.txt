@@ -220,6 +220,7 @@ if(BUILD_RPCS3_TESTS)
             tests/test_rsx_metal4_draw_stages.cpp
             tests/test_rsx_metal4_format_roundtrip.cpp
             tests/test_rsx_metal4_fsr.cpp
+            tests/test_rsx_metal4_metalfx.cpp
             tests/test_rsx_metal4_index_convert.cpp
             tests/test_rsx_metal4_interpreter.cpp
             tests/test_rsx_metal4_mapping.cpp
@@ -233,7 +234,9 @@ if(BUILD_RPCS3_TESTS)
             tests/test_rsx_mm_queue.cpp
             tests/test_simple_array.cpp
             tests/test_spu_analyser.cpp
+            tests/test_spu_concurrency.cpp
             tests/test_sys_fs.cpp
+            tests/test_sysinfo_topology.cpp
             tests/test_tuple.cpp
             tests/test_types_util.cpp
             tests/test_vk_driver_selection.cpp

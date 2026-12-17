@@ -60,9 +60,10 @@ namespace mtl
 		MTL::Heap* allocate(u64 size, u64 alignment, u64& offset, u32& block_index);
 		void free(u32 block_index, u64 offset, u64 size);
 
-		// Release the dedicated heaps that became empty.  Called at a point where
-		// the GPU can no longer reference them.
-		void garbage_collect();
+		// Release the dedicated heaps that became empty, and pooled blocks that
+		// have been empty for the idle grace period.  `release_idle` drops every
+		// empty pooled block immediately, for pressure-driven reclaim.
+		void garbage_collect(bool release_idle = false);
 
 		// The renderer's frame serial, so a pooled block empty for long enough
 		// can be released.  Called once per frame on the RSX thread.
@@ -111,9 +112,15 @@ namespace mtl
 			// Zero means it is not empty.  A block empty for 120 frames is released
 			// so the heap reservation (and currentAllocatedSize) can fall.
 			u64 empty_since = 0;
+			// Whether the empty heap is marked volatile and removed from the
+			// residency set.  A volatile heap's contents may be discarded by the
+			// OS, so it must be made non-volatile and resident again before reuse.
+			bool purgeable = false;
 		};
 
 		MTL::Heap* create_heap(u64 size);
+		void mark_purgeable(MTL::Heap* heap, bool& state);
+		void restore_purgeable(MTL::Heap* heap, bool& state);
 
 		MTL::Device* m_device = nullptr;
 		const device* m_owner_device = nullptr;
@@ -329,6 +336,13 @@ namespace mtl
 		u64 open_commit_value() const { return m_open_commit_value; }
 		bool rsx_complete(u64 value) const;
 
+		// Release an allocation that no in-flight command can reference.  The
+		// caller guarantees it is idle (its last commit has signalled); the
+		// allocation is freed now instead of being deferred to the timeline.
+		// Used when memory is scarce and the new allocation must not coexist
+		// with the old one.
+		void release_idle(MTL::Allocation* allocation);
+
 		// Deferred release.  A Metal 4 command buffer holds no strong
 		// reference, so an object must survive until every commit that can reference
 		// it has signalled.  The release is stamped with the value of the commit
@@ -380,6 +394,12 @@ namespace mtl
 		void collect_releases(u64 signaled_value);
 
 		void garbage_collect();
+
+		// Pressure path: release every idle pooled block and empty dedicated heap
+		// now instead of waiting for the idle grace period.  Must run on the
+		// owning thread at a point where the timeline has already passed the
+		// releases that emptied the heaps.
+		void release_idle_heaps();
 
 		// Live span bytes across both pools: dedicated heaps included, the
 		// no-copy guest window (never pooled) excluded.  This is the number

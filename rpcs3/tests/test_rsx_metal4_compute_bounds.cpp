@@ -35,18 +35,25 @@ TEST(MTLComputeBounds, ValidExtentRequiresNonZeroAndU32Area)
 
 TEST(MTLComputeBounds, ValidPlaneChecksPitchAndByteSpan)
 {
-	EXPECT_TRUE(mtl::compute::valid_plane(1280, 720, 1280));
-	EXPECT_TRUE(mtl::compute::valid_plane(1280, 720, 1312));
+	EXPECT_TRUE(mtl::compute::valid_plane(1280, 720, 1280, 1));
+	EXPECT_TRUE(mtl::compute::valid_plane(1280, 720, 1312, 1));
 
 	// A pitch narrower than the row would wrap.
-	EXPECT_FALSE(mtl::compute::valid_plane(1281, 720, 1280));
+	EXPECT_FALSE(mtl::compute::valid_plane(1281, 720, 1280, 1));
+
+	// A 4-byte texel needs a row of 4 * width bytes.  stride == width is a
+	// texel count, not a valid byte pitch for this format.
+	EXPECT_TRUE(mtl::compute::valid_plane(1280, 720, 5120, 4));
+	EXPECT_FALSE(mtl::compute::valid_plane(1280, 720, 1280, 4));
+	EXPECT_FALSE(mtl::compute::valid_plane(1280, 720, 5116, 4));
 
 	// The row-major offset is formed in u32 inside the kernel.
-	EXPECT_FALSE(mtl::compute::valid_plane(std::numeric_limits<u32>::max(), 2, std::numeric_limits<u32>::max()));
+	EXPECT_FALSE(mtl::compute::valid_plane(std::numeric_limits<u32>::max(), 2, std::numeric_limits<u32>::max(), 1));
 
-	// Zero extents have no valid plane.
-	EXPECT_FALSE(mtl::compute::valid_plane(0, 720, 1280));
-	EXPECT_FALSE(mtl::compute::valid_plane(1280, 0, 1280));
+	// Zero extents and a zero texel size have no valid plane.
+	EXPECT_FALSE(mtl::compute::valid_plane(0, 720, 1280, 1));
+	EXPECT_FALSE(mtl::compute::valid_plane(1280, 0, 1280, 1));
+	EXPECT_FALSE(mtl::compute::valid_plane(1280, 720, 1280, 0));
 }
 
 TEST(MTLComputeBounds, ElementCountFitsTheKernelParameter)
