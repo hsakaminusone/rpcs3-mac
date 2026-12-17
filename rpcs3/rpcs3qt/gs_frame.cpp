@@ -52,6 +52,11 @@
 
 LOG_CHANNEL(screenshot_log, "SCREENSHOT");
 LOG_CHANNEL(mark_log, "MARK");
+#ifdef __APPLE__
+extern "C" bool rpcs3_gs_frame_toggle_fullscreen(void* view);
+extern "C" bool rpcs3_gs_frame_is_fullscreen(void* view);
+#endif
+
 LOG_CHANNEL(gui_log, "GUI");
 
 extern atomic_t<bool> g_user_asked_for_fullscreen;
@@ -281,7 +286,7 @@ void gs_frame::handle_shortcut(gui::shortcuts::shortcut shortcut_key, const QKey
 	}
 	case gui::shortcuts::shortcut::gw_exit_fullscreen:
 	{
-		if (visibility() == FullScreen)
+		if (is_fullscreen_window())
 		{
 			toggle_fullscreen();
 		}
@@ -446,25 +451,56 @@ void gs_frame::handle_shortcut(gui::shortcuts::shortcut shortcut_key, const QKey
 	}
 }
 
+bool gs_frame::is_fullscreen_window() const
+{
+#ifdef __APPLE__
+	if (rpcs3_gs_frame_is_fullscreen(reinterpret_cast<void*>(const_cast<gs_frame*>(this)->winId())))
+	{
+		return true;
+	}
+#endif
+
+	return visibility() == FullScreen;
+}
+
+void gs_frame::set_fullscreen(bool fullscreen)
+{
+#ifdef __APPLE__
+	if (rpcs3_gs_frame_toggle_fullscreen(reinterpret_cast<void*>(winId())))
+	{
+		return;
+	}
+#endif
+
+	if (fullscreen)
+	{
+		setVisibility(FullScreen);
+	}
+	else
+	{
+		// Change to the last recorded visibility. Sanitize it just in case.
+		if (m_last_visibility != Visibility::Maximized && m_last_visibility != Visibility::Windowed)
+		{
+			m_last_visibility = Visibility::Windowed;
+		}
+		setVisibility(m_last_visibility);
+	}
+}
+
 void gs_frame::toggle_fullscreen()
 {
 	Emu.CallFromMainThread([this]()
 	{
-		if (visibility() == FullScreen)
+		if (is_fullscreen_window())
 		{
-			// Change to the last recorded visibility. Sanitize it just in case.
-			if (m_last_visibility != Visibility::Maximized && m_last_visibility != Visibility::Windowed)
-			{
-				m_last_visibility = Visibility::Windowed;
-			}
-			setVisibility(m_last_visibility);
+			set_fullscreen(false);
 		}
 		else
 		{
 			// Backup visibility for exiting fullscreen mode later. Don't do this in the visibilityChanged slot,
 			// since entering fullscreen from maximized will first change the visibility to windowed.
 			m_last_visibility = visibility();
-			setVisibility(FullScreen);
+			set_fullscreen(true);
 		}
 	});
 }
@@ -730,7 +766,8 @@ void gs_frame::show()
 
 		if (g_cfg.misc.start_fullscreen || m_start_games_fullscreen)
 		{
-			setVisibility(FullScreen);
+			m_last_visibility = Windowed;
+			set_fullscreen(true);
 		}
 		else if (const QVariant var = m_gui_settings->GetValue(gui::gs_visibility); var.canConvert<QString>() && !m_gui_settings->GetValue(gui::gs_resize).toBool())
 		{
@@ -1218,7 +1255,7 @@ bool gs_frame::event(QEvent* ev)
 	{
 		if (m_gui_settings->GetValue(gui::ib_confirm_exit).toBool())
 		{
-			if (visibility() == FullScreen)
+			if (is_fullscreen_window())
 			{
 				toggle_fullscreen();
 			}

@@ -195,6 +195,10 @@ if(TARGET 3rdparty_openxr)
     target_sources(rpcs3_ui PRIVATE ../Input/openxr_handler.cpp)
 endif()
 
+if(APPLE)
+    target_sources(rpcs3_ui PRIVATE gs_frame_mac.mm)
+endif()
+
 if(WIN32)
     target_sources(rpcs3_ui PRIVATE "../windows.qrc")
     set_source_files_properties("../windows.qrc" PROPERTIES 
