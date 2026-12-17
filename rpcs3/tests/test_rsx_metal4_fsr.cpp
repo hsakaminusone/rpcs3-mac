@@ -14,6 +14,7 @@
 #ifdef RSX_ENABLE_METAL4
 
 #include <array>
+#include <limits>
 #include <set>
 #include <string>
 #include <utility>
@@ -124,6 +125,12 @@ TEST(MTLFsr, GroupCountRoundsUpAndHandlesZero)
 	EXPECT_EQ(mtl::fsr::group_count(720), 45u);
 	EXPECT_EQ(mtl::fsr::group_count(1920), 120u);
 	EXPECT_EQ(mtl::fsr::group_count(1080), 68u);
+
+	// Near UINT32_MAX the rounded-up group count must not wrap to zero.
+	EXPECT_EQ(mtl::fsr::group_count(std::numeric_limits<u32>::max() - 15u),
+		(std::numeric_limits<u32>::max() - 15u) / mtl::fsr::tile_extent);
+	EXPECT_EQ(mtl::fsr::group_count(std::numeric_limits<u32>::max()),
+		(std::numeric_limits<u32>::max() / mtl::fsr::tile_extent) + 1u);
 }
 
 TEST(MTLFsr, IsEnlargementRequiresBothAxesToGrow)
@@ -167,6 +174,11 @@ TEST(MTLFsr, CanUpscaleNeedsAPlainSourceAndSixNonZeroExtents)
 	// Equal sizes are still encodable; the enlargement gate is the caller's
 	// (fsr::is_enlargement), not this predicate's.
 	EXPECT_TRUE(mtl::fsr::can_upscale(true, true, 1920, 1080, 1920, 1080));
+
+	// An extent whose u32 area overflows the kernel's coordinate domain is
+	// refused rather than wrapped into a smaller dispatch.
+	EXPECT_FALSE(mtl::fsr::can_upscale(true, true, 1, 1, std::numeric_limits<u32>::max(), 2));
+	EXPECT_FALSE(mtl::fsr::can_upscale(true, true, std::numeric_limits<u32>::max(), 2, 1, 1));
 }
 
 TEST(MTLFsr, RcasAttenuationHalvesPerUnitAndSpansTheFullRange)

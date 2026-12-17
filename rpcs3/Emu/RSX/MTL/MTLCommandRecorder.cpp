@@ -1,6 +1,7 @@
 #include "MTLCommandRecorder.h"
 #include "MTLDrawSubmission.h"
 #include "MTLComputeKernels.h"
+#include "MTLComputeBounds.h"
 
 #ifdef RSX_ENABLE_METAL4
 
@@ -370,7 +371,7 @@ namespace mtl
 		const u32 element_size = shuffle_element_size(op);
 		const u64 elements = size / element_size;
 
-		if (!state || !elements)
+		if (!state || !compute::valid_element_count(elements))
 		{
 			return;
 		}
@@ -605,7 +606,7 @@ namespace mtl
 
 	bool command_recorder::convert_indices(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* dst, const index_conversion& request)
 	{
-		if (!encoder || !dst || !m_index_convert || !request.count)
+		if (!encoder || !dst || !m_index_convert || !compute::valid_element_count(request.count))
 		{
 			return false;
 		}
@@ -1325,6 +1326,23 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return false;
 		}
 
+		// The sample mapping divides the two texture extents into a grid, and
+		// the resolve shaders derive the same grid from the bound textures.  Cap
+		// it on the host so neither the compute scatter nor the render fallback
+		// is dispatched with an unbounded region count.
+		const u32 mosaic_width = static_cast<u32>(mosaic->width());
+		const u32 mosaic_height = static_cast<u32>(mosaic->height());
+		const compute::region_grid grid = compute::region_grid_for(mosaic_width, mosaic_height,
+			static_cast<u32>(multisampled->width()), static_cast<u32>(multisampled->height()));
+
+		if (!grid.valid)
+		{
+			rsx_log.error("Metal 4: the MSAA colour resolve grid for %ux%u over %lux%lu exceeds the bounded dispatch contract",
+				mosaic_width, mosaic_height,
+				static_cast<unsigned long>(multisampled->width()), static_cast<unsigned long>(multisampled->height()));
+			return false;
+		}
+
 		// A packed 16-bit colour texture is a render target (confirmed on this
 		// device under API validation) but not a shader-writeable texture, so the
 		// compute resolve below cannot write its mosaic.  The render pass writes the
@@ -1347,8 +1365,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			}
 
 			auto* params = static_cast<resolve_params*>(block.contents);
-			params->grid_x = std::max<u32>(static_cast<u32>(mosaic->width() / multisampled->width()), 1);
-			params->grid_y = std::max<u32>(static_cast<u32>(mosaic->height() / multisampled->height()), 1);
+			params->grid_x = grid.x;
+			params->grid_y = grid.y;
 			params->pad0 = 0;
 			params->pad1 = 0;
 
@@ -1403,7 +1421,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		encoder->setComputePipelineState(m_resolve_color_state);
 		encoder->setArgumentTable(blit_table());
 		encoder->dispatchThreads(
-			MTL::Size::Make(static_cast<NS::UInteger>(mosaic->width()), static_cast<NS::UInteger>(mosaic->height()), 1),
+			MTL::Size::Make(static_cast<NS::UInteger>(mosaic_width), static_cast<NS::UInteger>(mosaic_height), 1),
 			MTL::Size::Make(8, 8, 1));
 
 		emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false});
@@ -1419,25 +1437,25 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		}
 
 		// The kernel loops over the sample grid, so the loop count is bounded
-		// here from the two extents the host validated.  A grid this large is not
+		// here from the two validated texture extents.  A grid this large is not
 		// a packed-MSAA mosaic; refuse and let the caller present it as stored
 		// rather than dispatch an unbounded loop.
-		constexpr u64 max_grid_loops = 64;
-		const u64 output_w = std::max<u64>(output->width(), 1);
-		const u64 output_h = std::max<u64>(output->height(), 1);
-		const u64 grid_x = std::max<u64>(mosaic->width() / output_w, 1);
-		const u64 grid_y = std::max<u64>(mosaic->height() / output_h, 1);
+		const u32 output_width = static_cast<u32>(output->width());
+		const u32 output_height = static_cast<u32>(output->height());
+		const compute::region_grid grid = compute::region_grid_for(
+			static_cast<u32>(mosaic->width()), static_cast<u32>(mosaic->height()),
+			output_width, output_height);
 
-		if (grid_x > max_grid_loops || grid_y > max_grid_loops || grid_x * grid_y > max_grid_loops)
+		if (!grid.valid)
 		{
 			static bool reported = false;
 
 			if (!reported)
 			{
 				reported = true;
-				rsx_log.error("Metal 4: the packed present mosaic is %llux%llu over %llux%llu, past the bounded average grid; presenting it as stored",
-					static_cast<unsigned long long>(mosaic->width()), static_cast<unsigned long long>(mosaic->height()),
-					static_cast<unsigned long long>(output_w), static_cast<unsigned long long>(output_h));
+				rsx_log.error("Metal 4: the packed present mosaic is %lux%lu over %ux%u, past the bounded average grid; presenting it as stored",
+					static_cast<unsigned long>(mosaic->width()), static_cast<unsigned long>(mosaic->height()),
+					output_width, output_height);
 			}
 
 			return false;
@@ -1456,7 +1474,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		encoder->setComputePipelineState(m_present_average_state);
 		encoder->setArgumentTable(blit_table());
 		encoder->dispatchThreads(
-			MTL::Size::Make(static_cast<NS::UInteger>(output->width()), static_cast<NS::UInteger>(output->height()), 1),
+			MTL::Size::Make(static_cast<NS::UInteger>(output_width), static_cast<NS::UInteger>(output_height), 1),
 			MTL::Size::Make(8, 8, 1));
 
 		emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false});
@@ -1925,6 +1943,14 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		const u64 pack_bytes = static_cast<u64>(pack_row) * height;
 		const u64 stencil_bytes = stencil ? static_cast<u64>(stencil_row) * height : 0;
 
+		if (!compute::valid_plane(width, height, depth_row) ||
+			!compute::valid_plane(width, height, pack_row) ||
+			(stencil && !compute::valid_plane(width, height, stencil_row)))
+		{
+			rsx_log.error("Metal 4: a typeless copy extent %ux%u exceeds the bounded compute plane", width, height);
+			return false;
+		}
+
 		// The conversion's working set comes from the slot's upload ring.
 		const upload_allocation depth_block = cmd.alloc_upload(depth_bytes, 256);
 		const upload_allocation pack_block = cmd.alloc_upload(pack_bytes, 256);
@@ -2059,6 +2085,21 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return false;
 		}
 
+		const u64 depth_bytes = static_cast<u64>(depth_stride) * height;
+		const u64 pack_bytes = static_cast<u64>(pack_stride) * height;
+		const u64 stencil_bytes = stencil_plane ? static_cast<u64>(stencil_stride) * height : 0;
+
+		if (!compute::valid_plane(width, height, depth_stride) ||
+			!compute::valid_plane(width, height, pack_stride) ||
+			(stencil_plane && !compute::valid_plane(width, height, stencil_stride)) ||
+			!compute::span_fits(packed->length(), packed_offset, pack_bytes) ||
+			!compute::span_fits(depth_plane->length(), depth_offset, depth_bytes) ||
+			(stencil_plane && !compute::span_fits(stencil_plane->length(), stencil_offset, stencil_bytes)))
+		{
+			rsx_log.error("Metal 4: the depth decode dispatch %ux%u does not fit its bounded planes", width, height);
+			return false;
+		}
+
 		const upload_allocation params_block = alloc_upload(sizeof(convert_params), 16);
 
 		if (!params_block.data)
@@ -2103,6 +2144,21 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		if (mode == UINT32_MAX || !m_depth_to_pack || !encoder || !depth_plane || !packed)
 		{
+			return false;
+		}
+
+		const u64 depth_bytes = static_cast<u64>(depth_stride) * height;
+		const u64 pack_bytes = static_cast<u64>(pack_stride) * height;
+		const u64 stencil_bytes = stencil_plane ? static_cast<u64>(stencil_stride) * height : 0;
+
+		if (!compute::valid_plane(width, height, depth_stride) ||
+			!compute::valid_plane(width, height, pack_stride) ||
+			(stencil_plane && !compute::valid_plane(width, height, stencil_stride)) ||
+			!compute::span_fits(depth_plane->length(), depth_offset, depth_bytes) ||
+			!compute::span_fits(packed->length(), packed_offset, pack_bytes) ||
+			(stencil_plane && !compute::span_fits(stencil_plane->length(), stencil_offset, stencil_bytes)))
+		{
+			rsx_log.error("Metal 4: the depth read-back dispatch %ux%u does not fit its bounded planes", width, height);
 			return false;
 		}
 
