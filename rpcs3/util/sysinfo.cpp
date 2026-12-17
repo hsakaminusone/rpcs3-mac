@@ -32,6 +32,7 @@ DYNAMIC_IMPORT("ntdll.dll", RtlGetVersion, NTSTATUS(OSVERSIONINFOW* lpVersionInf
 #endif
 
 #include <thread>
+#include <cstring>
 #include <fstream>
 
 #include "util/asm.hpp"
@@ -1172,6 +1173,60 @@ u32 utils::get_thread_count()
 	}();
 
 	return g_count;
+}
+
+u32 utils::get_performance_core_count()
+{
+#ifdef __APPLE__
+	u32 perf = 0;
+	u32 eff = 0;
+	usz size = sizeof(perf);
+
+	if (sysctlbyname("hw.perflevel0.physicalcpu", &perf, &size, nullptr, 0) != 0 ||
+		sysctlbyname("hw.perflevel1.physicalcpu", &eff, &size, nullptr, 0) != 0)
+	{
+		return 0;
+	}
+
+	char name[64]{};
+	usz name_size = sizeof(name);
+
+	if (sysctlbyname("hw.perflevel0.name", name, &name_size, nullptr, 0) == 0 && std::strcmp(name, "Efficiency") == 0)
+	{
+		return eff;
+	}
+
+	return perf;
+#else
+	return 0;
+#endif
+}
+
+u32 utils::get_efficiency_core_count()
+{
+#ifdef __APPLE__
+	u32 perf = 0;
+	u32 eff = 0;
+	usz size = sizeof(perf);
+
+	if (sysctlbyname("hw.perflevel0.physicalcpu", &perf, &size, nullptr, 0) != 0 ||
+		sysctlbyname("hw.perflevel1.physicalcpu", &eff, &size, nullptr, 0) != 0)
+	{
+		return 0;
+	}
+
+	char name[64]{};
+	usz name_size = sizeof(name);
+
+	if (sysctlbyname("hw.perflevel0.name", name, &name_size, nullptr, 0) == 0 && std::strcmp(name, "Efficiency") == 0)
+	{
+		return perf;
+	}
+
+	return eff;
+#else
+	return 0;
+#endif
 }
 
 u32 utils::get_cpu_family()
