@@ -8,6 +8,7 @@ static_assert(sizeof(MTL_GENERATOR_FP) == 13, "MTL_GENERATOR_FP must be twelve h
 static_assert((MTL_GENERATOR_FP[0] >= '0' && MTL_GENERATOR_FP[0] <= '9') ||
 	(MTL_GENERATOR_FP[0] >= 'a' && MTL_GENERATOR_FP[0] <= 'f'), "MTL_GENERATOR_FP is not a digest");
 
+#include "MTLMemoryLedger.h"
 #include "Emu/CacheFlavour.h"
 
 #include "Emu/Memory/vm.h"
@@ -97,18 +98,19 @@ namespace mtl
 	{
 		const u32 math = msl_math_mode_id();
 		const u32 invariance = g_cfg.video.metal_invariance.get() ? 1u : 0u;
+		const u32 clip = g_cfg.video.metal_clip_distance_emulation.get() ? 1u : 0u;
 
 #ifndef NDEBUG
 		// A development build changes its emitters between commits, so the
 		// commit is part of the key and every build starts cold.
-		return fmt::format("g%u-m%u-i%u-%s%s", MTL_GENERATOR_VERSION, math, invariance,
+		return fmt::format("g%u-m%u-i%u-c%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip,
 			rpcs3::get_commit_and_hash().second, RPCS3_CACHE_FLAVOUR);
 #else
 		// A release carries only the inputs a user can change, so an update that
 		// does not touch the generator keeps its warm cache.  The flavour tag
 		// keeps a dev archive out of a release cache.  The generator
 		// fingerprint changes whenever an emitter source changes.
-		return fmt::format("g%u-m%u-i%u-%s%s", MTL_GENERATOR_VERSION, math, invariance,
+		return fmt::format("g%u-m%u-i%u-c%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip,
 			MTL_GENERATOR_FP, RPCS3_CACHE_FLAVOUR);
 #endif
 	}
@@ -303,7 +305,12 @@ namespace mtl
 		m_generations.clear();
 
 		release(m_window.buffer);
+		if (m_window.length)
+		{
+			memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(m_window.length));
+		}
 		m_window.gpu_address = 0;
+		m_window.length = 0;
 		m_window_counted = 0;
 
 		// A replaced queue is released only here, so a feedback block that
@@ -392,6 +399,17 @@ namespace mtl
 		}
 
 		m_tier_multiplier = ::mtl::memory_tier_multiplier(m_device->recommendedMaxWorkingSetSize());
+
+		// One account for every charged byte.  The budget is the configured cap
+		// when there is one, the device recommendation otherwise; the ledger
+		// keeps 95% of it as the hard growth cap, so the two decisions agree.
+		{
+			const u64 recommended = m_device->recommendedMaxWorkingSetSize();
+			const u64 configured = static_cast<u64>(g_cfg.video.metal_memory_budget_mb.get()) * 0x100000;
+			const u64 effective = configured ? (recommended ? std::min(configured, recommended) : configured) : recommended;
+			memory_ledger::get().reset();
+			memory_ledger::get().set_limits(effective, m_device->currentAllocatedSize());
+		}
 
 		// The operating system's own pressure reading, beside the device
 		// totals: the budget ratio alone cannot tell a steady scene that
@@ -1056,6 +1074,7 @@ namespace mtl
 		m_window.base = local_base;
 		m_window.length = local_size;
 		m_window.gpu_address = m_window.buffer->gpuAddress();
+		memory_ledger::get().charge(mem_class::guest_import, static_cast<s64>(local_size));
 		return true;
 	}
 
@@ -1066,63 +1085,16 @@ namespace mtl
 
 	rsx::problem_severity device::memory_load_severity(u64 live_bytes) const
 	{
-		// A user budget of zero means "auto", which is the device's own
-		// recommendation; a non-zero budget caps it, so a title can be kept below
-		// the size that starts paging.
-		const u64 recommended = m_device->recommendedMaxWorkingSetSize();
-		const u64 configured = static_cast<u64>(g_cfg.video.metal_memory_budget_mb.get()) * 0x100000;
-		const u64 budget = configured ? (recommended ? std::min(configured, recommended) : configured) : recommended;
-		// The live spans when the caller has them: the driver total also
-		// counts idle heap reservations (which a trim just emptied but the
-		// 120-frame release has not taken yet), so the ratio would never fall
-		// on those alone.  The import stays in both numbers: it is part of
-		// the driver's total and of its working-set limit, and comparing a
-		// backend-only numerator against the whole budget would understate
-		// the pressure by the full 4 GiB the import accounts for.
+		// The one pressure policy: 70/85/95% of the working-set budget.  The
+		// numerator is the live spans when the caller has them, because the
+		// driver total also counts idle heap reservations that a trim has
+		// emptied but not yet released.  The import stays in both numbers: it
+		// is part of the driver's total and of its working-set limit.
 		const u64 allocated = live_bytes ? live_bytes + m_window_counted : m_device->currentAllocatedSize();
+		memory_ledger::get().set_driver_total(allocated);
 
-		if (!budget || !allocated)
-		{
-			return rsx::problem_severity::low;
-		}
-
-		const u64 percentage = (allocated * 100) / budget;
-
-		if (percentage <= 75)
-		{
-			return rsx::problem_severity::low;
-		}
-
-		rsx::problem_severity severity = rsx::problem_severity::moderate;
-
-		if (percentage > 95)
-		{
-			severity = rsx::problem_severity::fatal;
-		}
-		else if (percentage > 90)
-		{
-			severity = rsx::problem_severity::severe;
-		}
-
-		// The ratio alone is not the whole answer: enough headroom for the next
-		// scale's surfaces means there is no pressure, and a little headroom keeps
-		// the basic resources.
-		const f32 res_scale = rsx::get_current_renderer()->resolution_scaling_config.scale_factor();
-		constexpr u64 _1M = 0x100000;
-		const u64 threshold_1 = static_cast<u64>(256 * res_scale * res_scale) * _1M;
-		const u64 threshold_2 = static_cast<u64>(64 * res_scale * res_scale) * _1M;
-		const u64 remaining = allocated < budget ? budget - allocated : 0;
-
-		if (allocated < budget / 2 || remaining > threshold_1)
-		{
-			severity = rsx::problem_severity::low;
-		}
-		else if (remaining > threshold_2)
-		{
-			severity = rsx::problem_severity::moderate;
-		}
-
-		return severity;
+		const pressure_level level = memory_ledger::level_for(allocated);
+		return static_cast<rsx::problem_severity>(memory_ledger::severity_for(level));
 	}
 
 	bool device::can_allocate(u64 bytes) const
@@ -1141,8 +1113,10 @@ namespace mtl
 		// counted in full (4294967296 bytes), leaving about a gigabyte under
 		// the cap for everything else.  Counting it is correct; importing
 		// only the ranges RSX can reach is the remaining lever.
-		return allocation_fits_working_set(m_device->currentAllocatedSize(),
-			m_device->recommendedMaxWorkingSetSize(), bytes);
+		const u64 allocated = m_device->currentAllocatedSize();
+		memory_ledger::get().set_driver_total(allocated);
+		const u64 cap = memory_ledger::get().budget();
+		return cap && allocated <= cap && bytes <= cap - allocated;
 	}
 
 	void device::fill_backend_config(rsx::backend_configuration& cfg) const

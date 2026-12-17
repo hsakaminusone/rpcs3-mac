@@ -396,6 +396,8 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 		m_emu_settings->GetLocalizedSetting(QString("Null"), emu_settings_type::Renderer, static_cast<int>(video_renderer::null), true)
 	});
 
+	const QString metal_renderer_name = m_emu_settings->GetLocalizedSetting(QString("Metal"), emu_settings_type::Renderer, static_cast<int>(video_renderer::metal), true);
+
 	// Comboboxes
 	EnhanceComboBox(emu_settings_type::Renderer, ui->renderBox, tooltips.settings.renderer, ui->gb_renderer,
 		false, false, 0, false, true, mtl::metal4_available(QSysInfo::productVersion().section('.', 0, 0).toInt()) ? QStringList{} : QStringList{QStringLiteral("Metal")});
@@ -887,12 +889,20 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 	connect(ui->graphicsAdapterBox, &QComboBox::currentTextChanged, set_adapter);
 	connect(ui->renderBox, &QComboBox::currentTextChanged, set_renderer);
 
-	const auto apply_renderer_specific_options = [r_creator, this](const QString& text)
+	const auto apply_renderer_specific_options = [r_creator, this, metal_renderer_name,
+		force_high_pz_tip = tooltips.settings.force_high_pz,
+		force_high_pz_metal_tip = tooltips.settings.force_high_pz_metal](const QString& text)
 	{
 		// Vulkan-only
 		const bool is_vulkan = (text == r_creator->Vulkan.name);
 		ui->asyncTextureStreaming->setEnabled(is_vulkan);
 		ui->vulkansched->setEnabled(is_vulkan);
+
+		// Metal always allocates a D32F_S8 depth buffer, so the setting has no
+		// effect there.  Grey it out and say why rather than let it look active.
+		const bool is_metal = (text == metal_renderer_name);
+		ui->forceHighpZ->setEnabled(!is_metal);
+		ui->forceHighpZ->setToolTip(is_metal ? force_high_pz_metal_tip : force_high_pz_tip);
 #ifdef __APPLE__
 		ui->gb_vulkanDriver->setVisible(is_vulkan);
 #endif
@@ -1510,6 +1520,7 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 
 	EnhanceCheckBox(emu_settings_type::DisableMSLFastMath, ui->disableMslFastMath, tooltips.settings.disable_msl_fast_math);
 	EnhanceCheckBox(emu_settings_type::MetalInvariance, ui->metalInvariance, tooltips.settings.metal_invariance);
+	EnhanceCheckBox(emu_settings_type::MetalClipDistanceEmulation, ui->metalClipDistanceEmulation, tooltips.settings.metal_clip_distance_emulation);
 	EnhanceComboBox(emu_settings_type::MetalMathMode, ui->metalMathMode, tooltips.settings.metal_math_mode);
 
 	// Disabling fast math forces Safe at compile time, so the mode combo cannot
@@ -1529,6 +1540,7 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 #ifndef __APPLE__
 	ui->disableMslFastMath->setVisible(false);
 	ui->metalInvariance->setVisible(false);
+	ui->metalClipDistanceEmulation->setVisible(false);
 	ui->metalMathModeGroup->setVisible(false);
 	ui->metalPipelineGroup->setVisible(false);
 	ui->metalFramesInFlightGroup->setVisible(false);

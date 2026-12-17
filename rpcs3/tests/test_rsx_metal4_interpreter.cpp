@@ -376,6 +376,28 @@ TEST(MTLInterpreter, VertexSourceCompiles)
 	EXPECT_NE(msl.find("main0"), std::string::npos);
 }
 
+TEST(MTLInterpreter, ClipDistanceSourcesCompile)
+{
+	const std::string vertex_glsl =
+		mtl::interpreter_cache::build_vertex_source(mtl::interpreter_vertex_clip_distance);
+	EXPECT_NE(vertex_glsl.find("mtl_clip_distance0"), std::string::npos);
+
+	const std::string vertex_msl = compile_to_msl(vertex_glsl, true);
+	EXPECT_NE(vertex_msl.find("main0"), std::string::npos);
+
+	mtl::interpreter_fragment_key key;
+	key.options = program_common::interpreter::COMPILER_OPT_ENABLE_TEXTURES;
+	key.output_count = 1;
+	key.controls = mtl::interpreter_clip_distance;
+	key.mapping = mtl::interpreter_texture_mapping::from_mask(0x0001, 0x1);
+
+	const std::string fragment_glsl = mtl::interpreter_cache::build_fragment_source(key);
+	EXPECT_NE(fragment_glsl.find("mtl_clip_distance0"), std::string::npos);
+
+	const std::string fragment_msl = compile_to_msl(fragment_glsl, false);
+	EXPECT_NE(fragment_msl.find("main0"), std::string::npos);
+}
+
 TEST(MTLInterpreter, SingleTypeFragmentSourceCompiles)
 {
 	mtl::interpreter_fragment_key key;
@@ -523,7 +545,7 @@ TEST(MTLInterpreter, GeneratorOutputHashPinsTheGeneratorVersion)
 	// generator's output changes without a bump, stale archived shaders are
 	// served silently, so the combined output of the generators is pinned
 	// here: a mismatch means the output changed and the version must move.
-	constexpr u64 kExpectedGeneratorHash = 3304567243098625086ull;
+	constexpr u64 kExpectedGeneratorHash = 12023434579513261636ull;
 
 	const auto fnv1a = [](u64 hash, std::string_view text)
 	{

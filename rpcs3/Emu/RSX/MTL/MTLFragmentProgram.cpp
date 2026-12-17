@@ -238,6 +238,12 @@ namespace mtl
 				.two_sided_specular = !!(properties.in_register_mask & in_spec_color)
 			},
 			varying_location);
+
+		if (g_cfg.video.metal_clip_distance_emulation)
+		{
+			OS << "layout(location=" << clip_distance_location_0 << ") in vec4 mtl_clip_distance0;\n";
+			OS << "layout(location=" << clip_distance_location_1 << ") in vec2 mtl_clip_distance1;\n";
+		}
 	}
 
 	void MTLFragmentDecompilerThread::insertOutputs(std::stringstream& OS)
@@ -524,6 +530,15 @@ namespace mtl
 		glsl::insert_rop_init(OS, m_prog.mrt_buffers_count);
 
 		OS << "\n" << "	fs_main();\n\n";
+
+		if (g_cfg.video.metal_clip_distance_emulation)
+		{
+			OS <<
+				"	if (any(lessThan(mtl_clip_distance0, vec4(0.))) || any(lessThan(mtl_clip_distance1, vec2(0.))))\n"
+				"	{\n"
+				"		discard;\n"
+				"	}\n\n";
+		}
 
 		if (m_prog.ctrl & RSX_SHADER_CONTROL_DISABLE_EARLY_Z)
 		{

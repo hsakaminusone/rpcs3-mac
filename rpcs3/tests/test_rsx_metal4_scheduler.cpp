@@ -2834,4 +2834,97 @@ TEST(MTLTimeline, CallbackAndDeadlineCoexist)
 	EXPECT_EQ(runs, 1u);
 }
 
+TEST(MTLTimeline, DropPinsOnlyWhenSurfaceWritesWereLost)
+{
+	using record = mtl::command_recorder::commit_record;
+	using effect = mtl::command_recorder::drop_effect;
+
+	std::deque<record> entries{
+		record{ 10, { utils::address_range32::start_length(0x1000, 0x100) }, {} },
+		record{ 11, {}, {} },
+	};
+
+	// A commit that wrote a surface is pinned until recovery consumes it.
+	EXPECT_EQ(mtl::command_recorder::classify_drop(entries, 1, 10), effect::pin);
+	// A commit with no surface writes has nothing for recovery to undo, so it
+	// must not keep later records alive on a recorder whose drops are never
+	// consumed (the present recorder).
+	EXPECT_EQ(mtl::command_recorder::classify_drop(entries, 1, 11), effect::none);
+	// A record already pruned below the horizon owes a full invalidation
+	// instead of a pin that would sit below it and block every live record.
+	EXPECT_EQ(mtl::command_recorder::classify_drop(entries, 12, 9), effect::full_invalidation);
+	// An unknown completion above the horizon is not a pruned record.
+	EXPECT_EQ(mtl::command_recorder::classify_drop(entries, 12, 13), effect::none);
+}
+
+TEST(MTLTimeline, UnpinnedRecordsStayBounded)
+{
+	using record = mtl::command_recorder::commit_record;
+
+	std::deque<record> records;
+
+	for (u64 completion = 1; completion <= 1000; ++completion)
+	{
+		record entry;
+		entry.completion = completion;
+		entry.confirmed = true;
+		records.push_back(entry);
+	}
+
+	u64 horizon = 1;
+	mtl::command_recorder::prune_records_core(records, horizon, 1000, ~0ull);
+
+	EXPECT_TRUE(records.empty());
+	EXPECT_EQ(horizon, 1001u);
+
+	// A pin holds the records at or above it, and releases them once consumed.
+	records = { record{ 1, {}, {} }, record{ 2, {}, {} }, record{ 3, {}, {} } };
+
+	for (auto& entry : records)
+	{
+		entry.confirmed = true;
+	}
+
+	horizon = 1;
+	mtl::command_recorder::prune_records_core(records, horizon, 3, 2);
+	ASSERT_EQ(records.size(), 2u);
+	EXPECT_EQ(records.front().completion, 2u);
+	EXPECT_EQ(horizon, 2u);
+}
+
+TEST(MTLTimeline, OverflowKeepsEveryFaultAndTheSuccessWatermark)
+{
+	// gpu_fault ordering: other = 1, hang = 3 (see classify_gpu_fault).
+	constexpr u32 fault_other = 1;
+	constexpr u32 fault_hang = 3;
+
+	mtl::command_recorder::overflow_record overflow;
+
+	// Fault A, success S, then a worse fault B replaces the stored worst.
+	mtl::command_recorder::overflow_note_fault(overflow, fault_other, 0, 1, 10, 0);
+	mtl::command_recorder::overflow_note_success(overflow, 20);
+	mtl::command_recorder::overflow_note_fault(overflow, fault_hang, 0, 1, 30, 0);
+
+	EXPECT_TRUE(overflow.present);
+	EXPECT_EQ(overflow.fault, fault_hang);
+	EXPECT_EQ(overflow.completion, 30u);
+	EXPECT_EQ(overflow.success_completion, 20u);
+	ASSERT_EQ(overflow.faulted_count, 1u);
+	EXPECT_EQ(overflow.faulted[0].completion, 10u);
+	EXPECT_EQ(overflow.faulted[0].epoch, 1u);
+
+	// More faults than the bounded list holds force recovery, without losing
+	// the success watermark.
+	for (u32 i = 0; i < mtl::command_recorder::overflow_record::max_faults; ++i)
+	{
+		mtl::command_recorder::overflow_note_fault(overflow, fault_other, 0, 1, 40 + i, 0);
+	}
+
+	EXPECT_EQ(overflow.faulted_count, mtl::command_recorder::overflow_record::max_faults);
+	EXPECT_TRUE(overflow.faulted_overflow);
+	EXPECT_EQ(overflow.faulted_overflow_epoch, 1u);
+	EXPECT_EQ(overflow.success_completion, 20u);
+	EXPECT_EQ(overflow.completion, 30u);
+}
+
 #endif // RSX_ENABLE_METAL4

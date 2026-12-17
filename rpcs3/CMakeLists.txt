@@ -211,16 +211,20 @@ if(BUILD_RPCS3_TESTS)
             tests/test_iso_extent.cpp
             tests/test_jit_write_guard.cpp
             tests/test_pair.cpp
+            tests/test_ppu_default_nan.cpp
             tests/test_rsx_cfg.cpp
             tests/test_rsx_fp_asm.cpp
             tests/test_rsx_metal4_argument_binds.cpp
+            tests/test_rsx_metal4_compute_bounds.cpp
             tests/test_rsx_metal4_device_lifecycle.cpp
             tests/test_rsx_metal4_draw_stages.cpp
             tests/test_rsx_metal4_format_roundtrip.cpp
             tests/test_rsx_metal4_fsr.cpp
+            tests/test_rsx_metal4_metalfx.cpp
             tests/test_rsx_metal4_index_convert.cpp
             tests/test_rsx_metal4_interpreter.cpp
             tests/test_rsx_metal4_mapping.cpp
+            tests/test_rsx_metal4_memory_ledger.cpp
             tests/test_rsx_metal4_pass_graph.cpp
             tests/test_rsx_metal4_pass_batch.cpp
             tests/test_rsx_metal4_pipeline_prune.cpp
@@ -230,7 +234,9 @@ if(BUILD_RPCS3_TESTS)
             tests/test_rsx_mm_queue.cpp
             tests/test_simple_array.cpp
             tests/test_spu_analyser.cpp
+            tests/test_spu_concurrency.cpp
             tests/test_sys_fs.cpp
+            tests/test_sysinfo_topology.cpp
             tests/test_tuple.cpp
             tests/test_types_util.cpp
             tests/test_vk_driver_selection.cpp

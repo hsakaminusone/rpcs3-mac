@@ -25,6 +25,7 @@
 #include "util/logs.hpp"
 
 #include <algorithm>
+#include <dlfcn.h>
 #include <execinfo.h>
 #include <string>
 #include <vector>

@@ -189,6 +189,13 @@ struct cfg_root : cfg::node
 		// Safe, so an existing configuration keeps its meaning (C1).
 		cfg::_enum<metal_math_mode> metal_math_mode{ this, "Metal Shader Math Mode", metal_math_mode::relaxed };
 		cfg::_bool metal_pipeline_archive{ this, "Metal Pipeline Archive", true };
+		// Metal supports [[clip_distance]], but the SPIRV-Cross MSL path this
+		// backend builds against (MSL 2.3) and its pipeline do not route it.
+		// When on, the vertex stage exports the user clip planes as a varying
+		// and the fragment stage discards what falls outside them.  The
+		// fragment discard disables early-Z/HSR on Apple GPUs, so it costs
+		// fill rate.
+		cfg::_bool metal_clip_distance_emulation{ this, "Metal Emulate Clip Distances", false };
 		// MR1's narrow form is the only form.  A-5 deletes the A/B switch: the
 		// producer side of every edge is named, so a missed narrow edge would be a
 		// bug the overlap set cannot express, not a mode worth shipping.

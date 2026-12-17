@@ -31,7 +31,9 @@ DYNAMIC_IMPORT("ntdll.dll", RtlGetVersion, NTSTATUS(OSVERSIONINFOW* lpVersionInf
 #endif
 #endif
 
+#include <atomic>
 #include <thread>
+#include <cstring>
 #include <fstream>
 
 #include "util/asm.hpp"
@@ -1172,6 +1174,83 @@ u32 utils::get_thread_count()
 	}();
 
 	return g_count;
+}
+
+namespace
+{
+	struct core_topology
+	{
+		u32 performance = 0;
+		u32 efficiency = 0;
+	};
+
+	std::atomic<u32> g_topology_sysctl_calls{0};
+
+	int topology_sysctl(const char* name, void* value, usz* size)
+	{
+		g_topology_sysctl_calls.fetch_add(1, std::memory_order_relaxed);
+#ifdef __APPLE__
+		return sysctlbyname(name, value, size, nullptr, 0);
+#else
+		return -1;
+#endif
+	}
+
+	const core_topology& get_core_topology()
+	{
+		static const core_topology s_topology = []
+		{
+			core_topology result{};
+#ifdef __APPLE__
+			u32 levels = 0;
+			usz size = sizeof(levels);
+
+			if (topology_sysctl("hw.nperflevels", &levels, &size) != 0 || levels < 2)
+			{
+				return result;
+			}
+
+			size = sizeof(result.performance);
+			if (topology_sysctl("hw.perflevel0.physicalcpu", &result.performance, &size) != 0)
+			{
+				return core_topology{};
+			}
+
+			size = sizeof(result.efficiency);
+			if (topology_sysctl("hw.perflevel1.physicalcpu", &result.efficiency, &size) != 0)
+			{
+				return core_topology{};
+			}
+
+			char name[64]{};
+			usz name_size = sizeof(name);
+
+			if (topology_sysctl("hw.perflevel0.name", name, &name_size) == 0 && std::strcmp(name, "Efficiency") == 0)
+			{
+				std::swap(result.performance, result.efficiency);
+			}
+#endif
+			return result;
+		}();
+
+		return s_topology;
+	}
+}
+
+u32 utils::get_performance_core_count()
+{
+	return get_core_topology().performance;
+}
+
+u32 utils::get_efficiency_core_count()
+{
+	return get_core_topology().efficiency;
+}
+
+u32 utils::get_core_topology_query_count()
+{
+	(void)get_core_topology();
+	return g_topology_sysctl_calls.load(std::memory_order_relaxed);
 }
 
 u32 utils::get_cpu_family()

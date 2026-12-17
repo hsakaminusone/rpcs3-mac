@@ -364,7 +364,10 @@ namespace mtl
 		// the surface itself and its contents stay.
 		for (auto it = m_depth_stencil_storage.begin_range(utils::address_range32::start_end(0, 0xFFFFFFFFu)); it != m_depth_stencil_storage.end(); ++it)
 		{
-			it->second->release_unused_mirror(current_frame, mirror_idle_age);
+			if (it->second->release_unused_mirror(current_frame, mirror_idle_age))
+			{
+				++freed;
+			}
 		}
 
 		for (auto it = invalidated_resources.begin(); it != invalidated_resources.end();)
@@ -390,6 +393,27 @@ namespace mtl
 		run_cleanup_internal(cmd, severity, 300, [](command_recorder&) {});
 
 		return freed != 0;
+	}
+
+	bool surface_cache::handle_memory_pressure(command_recorder& cmd, rsx::problem_severity severity)
+	{
+		ensure(severity >= rsx::problem_severity::moderate);
+
+		const u64 current_frame = cmd.resources().frame_serial();
+		const u64 mirror_idle_age = severity >= rsx::problem_severity::fatal ? 0 :
+			(severity >= rsx::problem_severity::severe ? 2 : 16);
+		u64 released = 0;
+
+		for (auto it = m_depth_stencil_storage.begin_range(utils::address_range32::start_end(0, 0xFFFFFFFFu)); it != m_depth_stencil_storage.end(); ++it)
+		{
+			if (it->second->release_unused_mirror(current_frame, mirror_idle_age))
+			{
+				++released;
+			}
+		}
+
+		const bool base_released = rsx::surface_store<surface_cache_traits>::handle_memory_pressure(cmd, severity);
+		return released != 0 || base_released;
 	}
 }
 
