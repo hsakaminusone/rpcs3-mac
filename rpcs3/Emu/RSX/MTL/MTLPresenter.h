@@ -4,8 +4,11 @@
 
 #ifdef RSX_ENABLE_METAL4
 
+#include "MTLPresentPacer.h"
+
 #include <atomic>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -94,6 +97,14 @@ namespace mtl
 		bool m_sync_enabled = true;
 		bool m_sync_applied = false;
 		f64 m_present_interval = 0.0;
+		// The presentation controller shared with the drawable's presented
+		// handler.  The handler runs on the display's thread after this presenter
+		// may have been destroyed, so it holds its own reference.
+		std::shared_ptr<present_pacer> m_pacer = std::make_shared<present_pacer>();
+		// The guest flip rate the display link should tick at.  Updated by the
+		// present thread and read by the acquire thread's run loop, which owns the
+		// link's configuration.
+		std::atomic<f64> m_target_rate{60.0};
 		// The vsync mailbox.  Set on the RSX thread, drained by the present
 		// thread under the presenter lock it already holds.
 		std::atomic<bool> m_vsync_update_requested{true};

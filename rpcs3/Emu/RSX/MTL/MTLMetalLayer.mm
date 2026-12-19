@@ -468,7 +468,7 @@ namespace mtl
 	}
 
 	void metal_display_link_run(void* layer, void (*deliver)(void* ctx, void* drawable), void* ctx,
-		std::atomic<bool>* stop, double guest_hz)
+		std::atomic<bool>* stop, const std::atomic<f64>* target_hz)
 	{
 		if (!layer || !deliver || !stop)
 		{
@@ -498,11 +498,21 @@ namespace mtl
 				// a preferred range it ticks at the panel's maximum (120 Hz on
 				// ProMotion) while the guest produces 60 or 50.  Match the guest's
 				// rate so the two pacing sources agree and the fanless machine is
-				// not woken twice per frame.
-				if (guest_hz >= 1.0)
+				// not woken twice per frame.  A runtime rate change is picked up on
+				// this thread, which owns the link and its run loop.
+				f64 applied_hz = 0.0;
+				const auto apply_target_rate = [&]()
 				{
-					link.preferredFrameRateRange = CAFrameRateRangeMake(guest_hz, guest_hz, guest_hz);
-				}
+					const f64 hz = target_hz ? target_hz->load(std::memory_order_acquire) : 0.0;
+
+					if (hz >= 1.0 && hz != applied_hz)
+					{
+						link.preferredFrameRateRange = CAFrameRateRangeMake(hz, hz, hz);
+						applied_hz = hz;
+					}
+				};
+
+				apply_target_rate();
 
 				[link addToRunLoop:[NSRunLoop currentRunLoop] forMode:NSRunLoopCommonModes];
 
@@ -513,6 +523,8 @@ namespace mtl
 						[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
 							beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
 					}
+
+					apply_target_rate();
 				}
 
 				[link invalidate];
