@@ -1965,11 +1965,21 @@ u32 diagnostic_sampled_count = 0;
 				allow_async,
 				true,
 				shader_context{m_device->compiler(), m_device->pipeline_task_options(), &frame.jobs,
-					msl_entry_point, msl_entry_point, true, &m_device->lost_flag()});
+					msl_entry_point, msl_entry_point, true, &m_device->lost_flag(), &frame.flexible_pipelines});
 
 			program = std::get<0>(data);
 			compiled_vertex = std::get<1>(data);
 			compiled_fragment = std::get<2>(data);
+
+			// Count the distinct body and output keys this frame requests.  The
+			// two counts expose how much pipeline churn the flexible path can
+			// collapse into body reuse.
+			if (compiled_vertex && compiled_fragment)
+			{
+				frame.pipeline_keys.observe(
+					make_pipeline_body_key(static_cast<u32>(compiled_vertex->id), compiled_fragment->id, properties),
+					make_pipeline_output_key(properties));
+			}
 
 			// A miss is the compile the user is about to wait on, so the HUD hint is
 			// raised here, exactly as the Vulkan path does it.

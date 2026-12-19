@@ -459,6 +459,7 @@ namespace mtl
 		// guest window joins the persistent residency set and the ring is sized once
 		//
 		m_frame_resources = std::make_unique<frame_resources>();
+		m_frame_resources->flexible_pipelines.set_enabled(m_device->f().supports_flexible_pipelines);
 		m_frame_resources->vertex_cache.set_full_range_hash(m_config.supports_full_range_vertex_fingerprint);
 		m_flush_queue = std::make_unique<flush_queue>();
 		// Published only once the caches the guest fault path needs exist.
@@ -623,7 +624,8 @@ namespace mtl
 		m_frame_resources->shaders = std::make_unique<shader_cache>(m_frame_resources->programs, "metal",
 			fmt::format("v%u", mtl::MTL_PIPELINE_LIST_VERSION));
 		const shader_context context{ m_device->compiler(), m_device->pipeline_task_options(),
-			&m_frame_resources->jobs, msl_entry_point, msl_entry_point, false, &m_device->lost_flag() };
+			&m_frame_resources->jobs, msl_entry_point, msl_entry_point, false, &m_device->lost_flag(),
+			&m_frame_resources->flexible_pipelines };
 		m_frame_resources->programs.set_preload_jobs(&m_frame_resources->jobs);
 		m_frame_resources->interpreter.init(m_device->compiler(), m_device->pipeline_task_options(),
 			&m_frame_resources->jobs, &m_device->lost_flag());
@@ -1194,6 +1196,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 		m_frame_resources->interpreter_binder.reset();
 		m_frame_resources->binder_generation = m_frame_resources->recorder.table_generation();
 		m_frame_resources->interpreter.begin_frame();
+		m_frame_resources->pipeline_keys.reset();
 		m_frame_resources->interpreter_active = false;
 		m_frame_resources->interpreter_vertex_key = {};
 		m_frame_resources->interpreter_fragment_key = {};
