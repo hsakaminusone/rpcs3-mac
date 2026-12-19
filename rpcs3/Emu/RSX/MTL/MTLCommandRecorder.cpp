@@ -1845,8 +1845,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// The conversion writes `dst` and reads `src`.  The read keeps the
 		// edge when an earlier command in this encoder wrote `src` (a resolve
 		// chain), so a same-encoder copy never runs ahead of the write it needs.
-		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(root_texture_resource(dst.image), 0, ~0ull,
-			root_texture_resource(src.image));
+		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(dst.image, 0, ~0ull, src.image);
 		if (!encoder)
 		{
 			return false;
@@ -4491,14 +4490,31 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		return open_copy_encoder(nullptr, 0, 0);
 	}
 
-	MTL4::ComputeCommandEncoder* command_recorder::open_compute(const void* target, u64 offset, u64 size,
-		const void* read)
+	MTL4::ComputeCommandEncoder* command_recorder::open_compute(const MTL::Texture* target)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "recorder/open compute");
 
+		if (!target)
+		{
+			return open_copy_encoder(nullptr, 0, 0);
+		}
+
 		// Labels stay batched for the commit.
-		return open_copy_encoder(target, offset, size, read);
+		return open_copy_encoder(root_texture_resource(target), 0, ~0ull);
+	}
+
+	MTL4::ComputeCommandEncoder* command_recorder::open_compute(const MTL::Texture* target, u64 offset, u64 size,
+		const MTL::Texture* read)
+	{
+		// TODO(excise): level 1; block timer.
+		MTL_PERF_SCOPE(1, "recorder/open compute");
+
+		ensure(target && read, "Metal 4: a copy with a declared read must name both textures");
+
+		// Labels stay batched for the commit.  Both sides are keyed on the
+		// owning texture so a view and its base share one access identity.
+		return open_copy_encoder(root_texture_resource(target), offset, size, root_texture_resource(read));
 	}
 
 	bool command_recorder::copy_writes_overlap(const void* resource, u64 offset, u64 size) const

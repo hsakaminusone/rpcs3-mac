@@ -38,8 +38,10 @@ namespace mtl
 	// An access set must name the resource a view aliases.  A stencil or
 	// format view is a separate MTL::Texture object, so its raw pointer never
 	// matches the image the other command touched; parentTexture() names the
-	// owning image for both. RootResource() is the storage owner (a heap
-	// for a heap-allocated texture), which would merge every image in one heap.
+	// owning image for both.  Walk to the outermost parent so a view of a view
+	// still matches the storage texture.  RootResource() is the storage owner (a
+	// heap for a heap-allocated texture), which would merge every image in one
+	// heap.
 	inline const void* root_texture_resource(const MTL::Texture* texture)
 	{
 		if (!texture)
@@ -47,12 +49,19 @@ namespace mtl
 			return nullptr;
 		}
 
-		if (MTL::Texture* parent = texture->parentTexture())
+		const MTL::Texture* root = texture;
+
+		while (MTL::Texture* parent = root->parentTexture())
 		{
-			return parent;
+			if (parent == root)
+			{
+				break;
+			}
+
+			root = parent;
 		}
 
-		return texture;
+		return root;
 	}
 
 	// The commit feedback blocks outlive the recorder: Metal keeps a block until
@@ -560,18 +569,22 @@ namespace mtl
 		MTL4::RenderCommandEncoder* open_pass(const MTL4::RenderPassDescriptor* descriptor, MTL4::RenderEncoderOptions options = MTL4::RenderEncoderOptionNone);
 		MTL4::ComputeCommandEncoder* open_compute();
 
-		// The same encoder, for a copy that writes `target`.  Commands inside
-		// one compute encoder may run concurrently, so a reused encoder needs an
-		// ordering edge only when the new write can overlap an earlier one.  The
-		// recorder keeps the write set of the open encoder; a disjoint target
-		// skips the Blit|Dispatch -> Blit|Dispatch barrier, an overlap (or an
-		// unknown target, via the no-argument overload) keeps it.
-		//
-		// `read` is a resource the same command reads.  It keeps the edge when an
-		// earlier command in this encoder wrote it: a read is never reordered
-		// against a write it depends on, even when the write offsets are disjoint.
-		MTL4::ComputeCommandEncoder* open_compute(const void* target, u64 offset = 0, u64 size = ~0ull,
-			const void* read = nullptr);
+		// The same encoder, for a copy that writes `target` and reads nothing the
+		// recorder tracks.  Commands inside one compute encoder may run
+		// concurrently, so a reused encoder needs an ordering edge only when the
+		// new write can overlap an earlier access.  The recorder keeps the write
+		// and read sets of the open encoder keyed on the owning texture, so a
+		// disjoint target skips the Blit|Dispatch -> Blit|Dispatch barrier and an
+		// overlap (or an unknown target, via the no-argument overload) keeps it.
+		MTL4::ComputeCommandEncoder* open_compute(const MTL::Texture* target);
+
+		// The same encoder for a command that writes `target` and reads `read`.
+		// Both resources are required: a null texture here would silently lose
+		// the access identity and let a later overlapping command skip its edge.
+		// It keeps the edge when an earlier command in this encoder wrote either
+		// side, and when the new write overlaps an earlier read.
+		MTL4::ComputeCommandEncoder* open_compute(const MTL::Texture* target, u64 offset, u64 size,
+			const MTL::Texture* read);
 
 		// Carve `size` bytes of CPU-written staging from the slot's upload
 		// ring.  The block stays valid until the slot is recycled, so it may be

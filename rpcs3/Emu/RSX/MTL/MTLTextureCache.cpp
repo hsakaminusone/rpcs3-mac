@@ -153,7 +153,7 @@ namespace mtl
 
 		// This command writes only `dst`, so a batch of uploads to different
 		// textures does not need the intra-encoder edge between them.
-		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(root_texture_resource(dst->value()));
+		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(dst->value());
 		if (!encoder)
 		{
 			return;
@@ -670,7 +670,7 @@ namespace mtl
 
 		// The clear writes only `image`; consecutive clears of different
 		// images are disjoint.
-		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(root_texture_resource(image->value()));
+		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(image->value());
 		if (!encoder)
 		{
 			return;
@@ -710,6 +710,10 @@ namespace mtl
 			if (fill_word == 0)
 			{
 				encoder->fillBuffer(staging.buffer, NS::Range::Make(staging.offset, size), 0);
+				// The copy below reads what the fill just wrote, and commands in
+				// one compute encoder may run concurrently, so the blit needs an
+				// intra-encoder edge before it consumes the staging block.
+				emit_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false });
 			}
 			else
 			{
