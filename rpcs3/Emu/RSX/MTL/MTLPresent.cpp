@@ -175,7 +175,15 @@ namespace mtl
 		const present_source& source, const areau& aspect, const areau& display_area,
 		f32 gamma, bool limited_range, bool stereo, const overlay_list& overlays)
 	{
-		if (!encoder || !target || !aspect.width() || !aspect.height())
+		if (!encoder)
+		{
+			return;
+		}
+		if (!target)
+		{
+			return;
+		}
+		if (!aspect.width() || !aspect.height())
 		{
 			return;
 		}

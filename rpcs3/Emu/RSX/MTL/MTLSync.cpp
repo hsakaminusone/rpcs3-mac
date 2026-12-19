@@ -40,6 +40,21 @@ namespace mtl
 	// committed.
 	void MTLGSRender::on_semaphore_acquire_wait()
 	{
+		// This hook is called on every guest spin entry waiting for the FIFO or a
+		// semaphore, millions of times a session, and almost every call has no work
+		// to do.  Test the pending conditions before any instrumentation: the
+		// no-work path must stay a handful of loads and a return.
+		const bool commit_labels = m_frame_open && m_frame_resources &&
+			(m_frame_resources->recorder.label_writes_pending() || m_frame_resources->recorder.commit_requested());
+		const bool local_work =
+			(m_flush_queue && m_flush_queue->pending_count.load() != 0) ||
+			RSX(m_ctx)->display_ctrl().has_flip_request(rsx::thread::flip_request::emu_requested);
+
+		if (!commit_labels && !local_work)
+		{
+			return;
+		}
+
 
 		// This path is a guest spin, so it fires millions of times a session.  It is
 		// counted and classified and it never prints a line: a trace line here
@@ -48,18 +63,16 @@ namespace mtl
 		// A guest waiting on a label waits on a write that is still being recorded, so
 		// the frame commits here.  The commit does not wait: the guest's own wait is
 		// the wait, and the slot comes back on the next encoder.
-		if (m_frame_open && (m_frame_resources->recorder.label_writes_pending() || m_frame_resources->recorder.commit_requested()))
+		if (commit_labels)
 		{
 			m_frame_resources->recorder.commit_pending_labels();
 		}
 
 		// A pending flush request, or an emu flip the guest is waiting on, runs the
-		// local task here.  The
-		// wait does not submit or close the frame: the frame stays open until its
-		// flip presents it, because a flip that finds the frame closed is a frozen
-		// image.
-		if ((m_flush_queue && !m_flush_queue->pending.empty()) ||
-			RSX(m_ctx)->display_ctrl().has_flip_request(rsx::thread::flip_request::emu_requested))
+		// local task here.  The wait does not submit or close the frame: the frame
+		// stays open until its flip presents it, because a flip that finds the frame
+		// closed is a frozen image.
+		if (local_work)
 		{
 			RSX(m_ctx)->do_local_task(rsx::FIFO::state::lock_wait);
 		}
@@ -204,7 +217,15 @@ namespace mtl
 			// RSX thread has serviced it.  A request with no flush work is never
 			// waited on, so its `received` is set at the post; the `processed` term
 			// keeps it until the loop below has applied its sampler flags.
+			const usz before = m_flush_queue->pending.size();
 			m_flush_queue->pending.remove_if([](const flush_queue::request& q) { return q.received.load() && q.processed.load(); });
+			const usz removed = before - m_flush_queue->pending.size();
+
+			if (removed)
+			{
+				m_flush_queue->pending_count.fetch_sub(static_cast<u32>(removed));
+			}
+
 
 			for (flush_queue::request& request : m_flush_queue->pending)
 			{
@@ -425,6 +446,7 @@ namespace mtl
 			queued.invalidate_samplers = should_invalidate_samplers;
 			queued.received.store(!flush_pending);
 			request = &queued;
+			m_flush_queue->pending_count.fetch_add(1);
 
 		}
 
