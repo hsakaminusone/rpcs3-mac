@@ -73,7 +73,7 @@ namespace mtl
 	// layer that cannot carry a display link falls back to nextDrawable on the same
 	// thread, so acquisition still works without the display's pacing.
 	void metal_display_link_run(void* layer, void (*deliver)(void* ctx, void* drawable), void* ctx,
-		std::atomic<bool>* stop, double guest_hz);
+		std::atomic<bool>* stop, const std::atomic<f64>* target_hz);
 
 
 }
