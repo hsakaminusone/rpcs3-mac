@@ -9,6 +9,8 @@ static_assert((MTL_GENERATOR_FP[0] >= '0' && MTL_GENERATOR_FP[0] <= '9') ||
 	(MTL_GENERATOR_FP[0] >= 'a' && MTL_GENERATOR_FP[0] <= 'f'), "MTL_GENERATOR_FP is not a digest");
 
 #include "MTLMemoryLedger.h"
+#include "MTLPipeline.h"
+#include "MTLShader.h"
 #include "Emu/CacheFlavour.h"
 
 #include "Emu/Memory/vm.h"
@@ -113,6 +115,129 @@ namespace mtl
 		return fmt::format("g%u-m%u-i%u-c%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip,
 			MTL_GENERATOR_FP, RPCS3_CACHE_FLAVOUR);
 #endif
+	}
+
+	// Probe the flexible-pipeline path with a serializer-free compiler before the
+	// persistent compiler exists, so the probe pipelines never enter the archive.
+	// A transient compiler is released before the device's compiler is created.
+	static bool probe_flexible_pipelines(MTL::Device* device)
+	{
+		if (!device)
+		{
+			return false;
+		}
+
+		MTL4::CompilerDescriptor* compiler_descriptor = MTL4::CompilerDescriptor::alloc()->init();
+		MTL4::Compiler* compiler = device->newCompiler(compiler_descriptor, nullptr);
+		compiler_descriptor->release();
+
+		if (!compiler)
+		{
+			return false;
+		}
+
+		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+
+		static const char* probe_msl = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct ProbeVaryings { float4 position [[position]]; };
+vertex ProbeVaryings probe_vertex(uint id [[vertex_id]])
+{
+	ProbeVaryings out;
+	out.position = float4(float(id & 1), float((id >> 1) & 1), 0.0, 1.0);
+	return out;
+}
+fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
+{
+	return float4(1.0, 0.0, 0.0, 1.0);
+}
+)";
+
+		MTL::Library* library = nullptr;
+		MTL4::LibraryFunctionDescriptor* vertex_function = nullptr;
+		MTL4::LibraryFunctionDescriptor* fragment_function = nullptr;
+		MTL::RenderPipelineState* body = nullptr;
+		MTL::RenderPipelineState* specialized = nullptr;
+		bool supported = false;
+
+		do
+		{
+			NS::Error* error = nullptr;
+			library = compile_msl(compiler, probe_msl, &error);
+
+			if (!library)
+			{
+				break;
+			}
+
+			vertex_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
+			vertex_function->setLibrary(library);
+			vertex_function->setName(NS::String::string("probe_vertex", NS::UTF8StringEncoding));
+
+			fragment_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
+			fragment_function->setLibrary(library);
+			fragment_function->setName(NS::String::string("probe_fragment", NS::UTF8StringEncoding));
+
+			pipeline_properties properties;
+			properties.color_format = rsx::surface_color_format::a8r8g8b8;
+			properties.attachment_count = 1;
+			properties.sample_count = 1;
+			properties.blend.enable_mask = 1;
+			properties.write_mask[0] = MTL::ColorWriteMaskAll;
+			properties.input_primitive_topology = MTL::PrimitiveTopologyClassTriangle;
+
+			MTL4::RenderPipelineDescriptor* body_descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+			body_descriptor->setVertexFunctionDescriptor(vertex_function);
+			body_descriptor->setFragmentFunctionDescriptor(fragment_function);
+			apply_unspecialized_pipeline_properties(body_descriptor, properties);
+
+			error = nullptr;
+			body = compiler->newRenderPipelineState(body_descriptor, nullptr, &error);
+			body_descriptor->release();
+
+			if (!body)
+			{
+				break;
+			}
+
+			MTL4::RenderPipelineDescriptor* output_descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+			apply_pipeline_output_properties(output_descriptor, properties);
+
+			error = nullptr;
+			specialized = compiler->newRenderPipelineStateBySpecialization(output_descriptor, body, &error);
+			output_descriptor->release();
+			supported = specialized != nullptr;
+		} while (false);
+
+		if (specialized)
+		{
+			specialized->release();
+		}
+
+		if (body)
+		{
+			body->release();
+		}
+
+		if (fragment_function)
+		{
+			fragment_function->release();
+		}
+
+		if (vertex_function)
+		{
+			vertex_function->release();
+		}
+
+		if (library)
+		{
+			library->release();
+		}
+
+		pool->release();
+		compiler->release();
+		return supported;
 	}
 
 	// The text of a framework error, with the domain and code, because a failure
@@ -516,6 +641,8 @@ namespace mtl
 			m_rotation_enabled = macos_major() >= 27;
 		}
 
+		const bool supports_flexible_pipelines = probe_flexible_pipelines(m_device);
+
 		MTL4::CompilerDescriptor* descriptor = MTL4::CompilerDescriptor::alloc()->init();
 
 		// The serializer is what records the compiled pipelines.  It is created on
@@ -560,6 +687,7 @@ namespace mtl
 
 		m_features.metal4_family = true;
 		m_features.compiler_ok = true;
+		m_features.supports_flexible_pipelines = supports_flexible_pipelines;
 		m_features.native_depth_bounds = m_device->supportsFamily(MTL::GPUFamily::GPUFamilyApple10);
 
 		if (!import_guest_window())

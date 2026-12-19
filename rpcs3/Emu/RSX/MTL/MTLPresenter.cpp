@@ -71,6 +71,8 @@ namespace mtl
 
 		// The window state is read on the main thread from here on.
 		metal_layer_request_state_refresh(m_view, m_layer);
+		m_target_rate.store(std::max<f64>(1.0, static_cast<f64>(g_cfg.video.vblank_rate.get())),
+			std::memory_order_release);
 
 		// The drawable fetch moves off the RSX thread before the first
 		// present, so no flip can wait on the display.  The display link drives
@@ -113,8 +115,7 @@ namespace mtl
 		pthread_setname_np("Metal Acquire");
 		pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
-		metal_display_link_run(m_layer, &presenter::deliver_drawable, this, &m_acquire_stop,
-			std::max<f64>(1.0, static_cast<f64>(g_cfg.video.vblank_rate.get())));
+		metal_display_link_run(m_layer, &presenter::deliver_drawable, this, &m_acquire_stop, &m_target_rate);
 	}
 
 	void presenter::deliver_drawable(void* ctx, void* drawable)
@@ -342,7 +343,15 @@ namespace mtl
 		// The other two modes present as soon as the drawable is ready, and adaptive
 		// paces the present to one refresh interval, which is the closest available
 		// behaviour to a sync that yields when a frame is late.
-		m_present_interval = (mode == vsync_mode::adaptive) ? metal_layer_refresh_interval(m_view) : 0.0;
+		const f64 refresh_interval = metal_layer_refresh_interval(m_view);
+		m_present_interval = (mode == vsync_mode::adaptive) ? refresh_interval : 0.0;
+
+		// The pacer owns the hold duration for the display link's guest-rate
+		// cadence.  Off means the drawable presents as soon as it is ready.
+		const f64 target_hz = std::max<f64>(1.0, static_cast<f64>(g_cfg.video.vblank_rate.get()));
+		const f64 refresh_hz = refresh_interval > 0.0 ? 1.0 / refresh_interval : 60.0;
+		m_target_rate.store(target_hz, std::memory_order_release);
+		m_pacer->configure(target_hz, refresh_hz, mode != vsync_mode::off);
 
 		if (m_sync_applied && sync == m_sync_enabled)
 		{
@@ -379,11 +388,28 @@ namespace mtl
 		{
 
 
-			// The display link now carries the guest rate with its
-			// preferredFrameRateRange, so it is the one pacing source.  A second
-			// paced present on top of it woke the machine twice per frame; the
-			// drawable presents as soon as it is ready.
-			drawable->present();
+			// The display link supplies drawables at the guest flip rate; the pacer
+			// holds each drawable for the target period and closes the loop on the
+			// presented timestamp.  The handler keeps its own pacer reference because
+			// the display may call it after this presenter is gone.
+			const f64 hold_duration = m_pacer->minimum_duration();
+
+			if (hold_duration > 0.0)
+			{
+				const std::shared_ptr<present_pacer> pacer = m_pacer;
+				drawable->addPresentedHandler([pacer](MTL::Drawable* presented)
+				{
+					if (presented)
+					{
+						pacer->observe_presented(presented->presentedTime());
+					}
+				});
+				drawable->presentAfterMinimumDuration(hold_duration);
+			}
+			else
+			{
+				drawable->present();
+			}
 
 		}
 

@@ -75,6 +75,47 @@ namespace mtl
 
 	bool operator==(const pipeline_properties& a, const pipeline_properties& b);
 
+	// The shader-body half of the key: the program pair and the descriptor
+	// fields Metal 4 cannot specialize late.  The sample count, alpha-to-coverage,
+	// alpha-to-one, rasterisation and primitive topology are fixed when the body
+	// is built: the SDK exposes unspecialized values for the colour attachment
+	// format, write mask and blend state only.  Colour formats, attachment count,
+	// blend state and write masks are the output half; two draws that share a
+	// body reuse one unspecialized pipeline and specialize only that output.
+	//
+	// The program ids already identify the generated MSL, including the vertex
+	// input layout and any interpreter option that changes the body.  The
+	// interpreter keeps its own option-keyed cache, so it never shares a body
+	// with a program whose generated code differs.
+	struct pipeline_body_key
+	{
+		u32 vertex_id = 0;
+		u32 fragment_id = 0;
+		u8 sample_count = 1;
+		bool alpha_to_coverage = false;
+		bool alpha_to_one = false;
+		bool emulate_clip_distances = false;
+		bool raster_enabled = true;
+		MTL::PrimitiveTopologyClass input_primitive_topology = MTL::PrimitiveTopologyClassUnspecified;
+	};
+
+	// The output-stage half of the key.  Every field here has an unspecialized
+	// Metal value, so a specialized pipeline can supply it without recompiling
+	// the body.
+	struct pipeline_output_key
+	{
+		rsx::surface_color_format color_format{};
+		u8 attachment_count = 0;
+		blend_state blend{};
+		std::array<MTL::ColorWriteMask, 4> write_mask{};
+	};
+
+	bool operator==(const pipeline_body_key& a, const pipeline_body_key& b);
+	bool operator==(const pipeline_output_key& a, const pipeline_output_key& b);
+
+	pipeline_body_key make_pipeline_body_key(u32 vertex_id, u32 fragment_id, const pipeline_properties& properties);
+	pipeline_output_key make_pipeline_output_key(const pipeline_properties& properties);
+
 	// The RSX primitive family -> MTL::PrimitiveTopologyClass.  Point,
 	// line and triangle cover every `rsx::primitive_type`.
 	MTL::PrimitiveTopologyClass get_primitive_topology_class(rsx::primitive_type mode);
@@ -83,6 +124,13 @@ namespace mtl
 	// the pixel format and the write mask are set here because
 	// `apply_blend_state` does not.
 	void apply_pipeline_properties(MTL4::RenderPipelineDescriptor* descriptor, const pipeline_properties& properties);
+
+	// The body and output halves, for the flexible-pipeline path: the base
+	// marks the attachment fields unspecialized, and the specialization
+	// descriptor supplies only those attachment fields.
+	void apply_pipeline_body_properties(MTL4::RenderPipelineDescriptor* descriptor, const pipeline_properties& properties);
+	void apply_pipeline_output_properties(MTL4::RenderPipelineDescriptor* descriptor, const pipeline_properties& properties);
+	void apply_unspecialized_pipeline_properties(MTL4::RenderPipelineDescriptor* descriptor, const pipeline_properties& properties);
 }
 
 namespace rpcs3
@@ -119,6 +167,59 @@ namespace rpcs3
 		seed = hash64(seed, hash_struct(properties.input_primitive_topology));
 		return hash_base(seed);
 	}
+
+	template <>
+	inline usz hash_struct<mtl::pipeline_body_key>(const mtl::pipeline_body_key& key)
+	{
+		usz seed = hash_struct(key.vertex_id);
+		seed = hash64(seed, hash_struct(key.fragment_id));
+		seed = hash64(seed, hash_struct(key.sample_count));
+		seed = hash64(seed, hash_struct(key.alpha_to_coverage));
+		seed = hash64(seed, hash_struct(key.alpha_to_one));
+		seed = hash64(seed, hash_struct(key.emulate_clip_distances));
+		seed = hash64(seed, hash_struct(key.raster_enabled));
+		seed = hash64(seed, hash_struct(key.input_primitive_topology));
+		return hash_base(seed);
+	}
+
+	template <>
+	inline usz hash_struct<mtl::pipeline_output_key>(const mtl::pipeline_output_key& key)
+	{
+		usz seed = hash_struct(key.color_format);
+		seed = hash64(seed, hash_struct(key.attachment_count));
+
+		const mtl::blend_key blend = mtl::make_blend_key(key.blend);
+		seed = hash64(seed, hash_struct(blend.enable_mask));
+		seed = hash64(seed, hash_struct(blend.source_rgb));
+		seed = hash64(seed, hash_struct(blend.source_a));
+		seed = hash64(seed, hash_struct(blend.destination_rgb));
+		seed = hash64(seed, hash_struct(blend.destination_a));
+		seed = hash64(seed, hash_struct(blend.equation_rgb));
+		seed = hash64(seed, hash_struct(blend.equation_a));
+		seed = hash64(seed, hash_struct(blend.logic_op_enabled));
+
+		seed = hash64(seed, hash_struct(key.write_mask));
+		return hash_base(seed);
+	}
+}
+
+namespace mtl
+{
+	struct pipeline_body_key_hash
+	{
+		usz operator()(const pipeline_body_key& key) const noexcept
+		{
+			return rpcs3::hash_struct(key);
+		}
+	};
+
+	struct pipeline_output_key_hash
+	{
+		usz operator()(const pipeline_output_key& key) const noexcept
+		{
+			return rpcs3::hash_struct(key);
+		}
+	};
 }
 
 #endif // RSX_ENABLE_METAL4

@@ -219,6 +219,7 @@ if(BUILD_RPCS3_TESTS)
             tests/test_rsx_metal4_device_lifecycle.cpp
             tests/test_rsx_metal4_draw_stages.cpp
             tests/test_rsx_metal4_format_roundtrip.cpp
+            tests/test_rsx_metal4_flexible_pipeline.cpp
             tests/test_rsx_metal4_fsr.cpp
             tests/test_rsx_metal4_metalfx.cpp
             tests/test_rsx_metal4_index_convert.cpp
@@ -228,6 +229,7 @@ if(BUILD_RPCS3_TESTS)
             tests/test_rsx_metal4_pass_graph.cpp
             tests/test_rsx_metal4_pass_batch.cpp
             tests/test_rsx_metal4_pipeline_prune.cpp
+            tests/test_rsx_metal4_present_pacer.cpp
             tests/test_rsx_metal4_scheduler.cpp
             tests/test_rsx_metal4_state.cpp
             tests/test_rsx_metal4_texture_types.cpp

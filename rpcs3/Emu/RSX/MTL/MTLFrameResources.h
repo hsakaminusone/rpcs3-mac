@@ -31,8 +31,34 @@
 #include "MTLTextureCache.h"
 #include "MTLZCULL.h"
 
+#include <unordered_set>
+
 namespace mtl
 {
+	// The distinct pipeline keys a frame requests.  The body count against the
+	// output count measures how much of the pipeline churn is output-only state
+	// that the flexible path can specialize late.
+	struct pipeline_key_census
+	{
+		std::unordered_set<pipeline_body_key, pipeline_body_key_hash> bodies;
+		std::unordered_set<pipeline_output_key, pipeline_output_key_hash> outputs;
+
+		void reset()
+		{
+			bodies.clear();
+			outputs.clear();
+		}
+
+		void observe(const pipeline_body_key& body, const pipeline_output_key& output)
+		{
+			bodies.insert(body);
+			outputs.insert(output);
+		}
+
+		u32 body_count() const { return static_cast<u32>(bodies.size()); }
+		u32 output_count() const { return static_cast<u32>(outputs.size()); }
+	};
+
 	// The backend objects of one renderer instance.  They are built in
 	// on_init_thread and torn down in on_exit, in reverse order.
 	// The present thread's backend objects.  The output path encodes the
@@ -102,6 +128,13 @@ namespace mtl
 		depth_stencil_cache depth_cache;
 		sampler_cache samplers;
 		texture_cache textures;
+
+		// The body cache for flexible pipelines.  It is declared before the program
+		// cache and the job registry so jobs release their references first and
+		// the specialized states are released before the unspecialized bodies
+		// they came from at teardown.
+		flexible_pipeline_cache flexible_pipelines;
+		pipeline_key_census pipeline_keys;
 		program_cache programs;
 
 		// The asynchronous shader registry.  It is declared after the program
