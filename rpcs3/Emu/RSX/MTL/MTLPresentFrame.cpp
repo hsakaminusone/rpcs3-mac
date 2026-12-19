@@ -2158,9 +2158,18 @@ namespace mtl
 		const u32 present_width = static_cast<u32>(drawable->width());
 		const u32 present_height = static_cast<u32>(drawable->height());
 		const areau display_area{ 0, 0, present_width, present_height };
-		const areau aspect = (g_cfg.video.stretch_to_display_area.get() || !source.width || !source.height)
+		areau aspect = (g_cfg.video.stretch_to_display_area.get() || !source.width || !source.height)
 			? display_area
 			: avconfig.aspect_convert_region({ source.width, source.height }, { present_width, present_height });
+
+		// The converter can collapse a rectangle to zero width or height for an
+		// extreme or degenerate aspect ratio, and a zero rectangle makes the compose
+		// refuse the frame and leave the drawable black.  The whole drawable is the
+		// safe fallback: the source is still drawn, just without a letterbox.
+		if (!aspect.width() || !aspect.height())
+		{
+			aspect = display_area;
+		}
 
 		// FSR enlarges the guest image to the aspect rectangle before the output
 		// pass, exactly as VK and GL run it before calibration or the blit

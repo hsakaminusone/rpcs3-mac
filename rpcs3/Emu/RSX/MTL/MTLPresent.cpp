@@ -186,10 +186,22 @@ namespace mtl
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "present/compose");
-		if (!encoder || !target || !aspect.width() || !aspect.height())
+		if (!encoder)
 		{
-			// TODO(excise): level 2; the compose that could not run (area A, area B).
-			MTL_PROBE_LATCH(2, "present/compose refused");
+			// TODO(excise): level 2; the compose that had no encoder.
+			MTL_PROBE_LATCH(2, "present/compose refused encoder");
+			return;
+		}
+		if (!target)
+		{
+			// TODO(excise): level 2; the compose that had no drawable.
+			MTL_PROBE_LATCH(2, "present/compose refused target");
+			return;
+		}
+		if (!aspect.width() || !aspect.height())
+		{
+			// TODO(excise): level 2; the compose whose aspect rectangle collapsed.
+			MTL_PROBE_LATCH(2, "present/compose refused aspect");
 			return;
 		}
 

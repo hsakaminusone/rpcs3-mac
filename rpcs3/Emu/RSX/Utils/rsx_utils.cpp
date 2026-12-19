@@ -197,9 +197,18 @@ namespace rsx
 			return {};
 		}
 
-		// Fit the input image into the virtual display 'window'
+		// Fit the input image into the virtual display 'window'.  A virtual frame with
+		// no extent (an AV configuration that has not been filled in, or a stereo
+		// height that collapsed) has no region to fit into; returning zero lets the
+		// caller fall back instead of producing infinities and NaNs below.
 		const auto source_aspect = 1. * image_dimensions.width / image_dimensions.height;
 		const auto virtual_output = video_frame_size();
+
+		if (!virtual_output.width || !virtual_output.height)
+		{
+			return {};
+		}
+
 		const auto area1 = convert_aspect_ratio_impl(virtual_output, source_aspect);
 
 		// Fit the virtual display into the physical display
