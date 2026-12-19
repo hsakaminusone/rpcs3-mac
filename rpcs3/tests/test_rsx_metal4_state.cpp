@@ -2106,6 +2106,16 @@ TEST(MTLAvconfAspect, ZeroInputCollapsesToAnEmptyRegion)
 	// A zero output dimension also collapses.
 	EXPECT_EQ(conf.aspect_convert_region(size2u(640, 480), size2u(0, 720)), areau());
 	EXPECT_EQ(conf.aspect_convert_region(size2u(640, 480), size2u(1280, 0)), areau());
+
+	// A zero virtual frame (unconfigured AV output, or a stereo height that
+	// collapsed) has no region to fit into and must not produce NaNs.
+	rsx::avconf unset;
+	configure_aspect(unset, CELL_VIDEO_OUT_ASPECT_16_9, 0, 0, false, 0);
+	EXPECT_EQ(unset.aspect_convert_region(size2u(640, 480), size2u(1280, 720)), areau());
+
+	rsx::avconf collapsed_stereo;
+	configure_aspect(collapsed_stereo, CELL_VIDEO_OUT_ASPECT_16_9, 1280, 30, true, 1);
+	EXPECT_EQ(collapsed_stereo.aspect_convert_region(size2u(640, 480), size2u(1280, 720)), areau());
 }
 
 TEST(MTLAvconfAspect, RegionFitsInsideTheOutput)
