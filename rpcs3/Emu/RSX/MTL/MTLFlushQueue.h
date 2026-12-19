@@ -151,6 +151,9 @@ namespace mtl
 		};
 
 		std::list<request> pending;
+		// Mirrors pending.size() so the wait spin can test for work without taking
+		// the queue lock on every iteration.
+		atomic_t<u32> pending_count{ 0 };
 		std::mutex guard;
 	};
 }
