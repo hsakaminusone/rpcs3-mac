@@ -219,6 +219,11 @@ namespace mtl
 	{
 		u32 id = 0;
 
+		// Packing instructions read or reinterpret the colour output format, so
+		// the generated body is tied to the attached format and cannot use the
+		// unspecialized body path.  Such programs always take a full compile.
+		bool has_pack_instructions = false;
+
 		// The guest program the translation reads; see vertex_program::pending.
 		mutable std::optional<RSXFragmentProgram> pending;
 
@@ -251,6 +256,74 @@ namespace mtl
 		pipeline& operator=(const pipeline&) = delete;
 	};
 
+	// The body-level half of the flexible pipeline cache.  One
+	// unspecialized MTL::RenderPipelineState is built per pipeline_body_key and
+	// reused by every output combination; the shared program cache keeps the
+	// specialized states keyed by the full pipeline_properties.  A body build
+	// runs once even when several link workers ask for it together.
+	class flexible_pipeline_cache
+	{
+	public:
+		struct stats
+		{
+			u64 unspecialized_builds = 0;
+			u64 specializations = 0;
+			u64 full_compiles = 0;
+			u64 fallbacks = 0;
+		};
+
+		flexible_pipeline_cache() = default;
+		~flexible_pipeline_cache();
+		flexible_pipeline_cache(const flexible_pipeline_cache&) = delete;
+		flexible_pipeline_cache& operator=(const flexible_pipeline_cache&) = delete;
+
+		// The device gates the flexible path on its init probe.  A disabled cache
+		// counts full compiles but never builds or caches a body.
+		void set_enabled(bool enabled) noexcept { m_enabled.store(enabled, std::memory_order_release); }
+		bool enabled() const noexcept { return m_enabled.load(std::memory_order_acquire); }
+
+		// Return the body for `key`, compiling it through `build` only once.
+		// The returned state is owned by this cache and stays valid for its
+		// lifetime.  Null means the body could not be built (or its compile
+		// already failed), so the caller must fall back to a full pipeline.
+		MTL::RenderPipelineState* get_or_build(const pipeline_body_key& key,
+			const std::function<MTL::RenderPipelineState*()>& build);
+
+		void note_specialization_failure(const pipeline_body_key& key, const char* message);
+		void note_specialized() noexcept { m_specializations.fetch_add(1, std::memory_order_relaxed); }
+		void note_full_compile() noexcept { m_full_compiles.fetch_add(1, std::memory_order_relaxed); }
+		void note_fallback() noexcept { m_fallbacks.fetch_add(1, std::memory_order_relaxed); }
+
+		stats snapshot() const noexcept;
+
+	private:
+		struct entry
+		{
+			std::mutex mutex;
+			std::condition_variable ready;
+			bool building = false;
+			bool failed = false;
+			MTL::RenderPipelineState* state = nullptr;
+		};
+
+		std::atomic<bool> m_enabled{false};
+		std::mutex m_mutex;
+		std::unordered_map<pipeline_body_key, std::shared_ptr<entry>, pipeline_body_key_hash> m_entries;
+		std::unordered_map<pipeline_body_key, std::array<char, 256>, pipeline_body_key_hash> m_failure_messages;
+		std::atomic<u64> m_unspecialized_builds{0};
+		std::atomic<u64> m_specializations{0};
+		std::atomic<u64> m_full_compiles{0};
+		std::atomic<u64> m_fallbacks{0};
+	};
+
+	// Whether a link may use the body/output split.  A disabled cache (the
+	// device probe failed) and a fragment program whose packing reads the output
+	// format both keep the full compile path.
+	inline bool uses_flexible_pipeline(const fragment_program& fragment, const flexible_pipeline_cache* cache) noexcept
+	{
+		return cache && cache->enabled() && !fragment.has_pack_instructions;
+	}
+
 	class pipeline_jobs;
 
 	// The extra argument the shared cache forwards to build_pipeline.  The header
@@ -276,6 +349,10 @@ namespace mtl
 
 		// The device-loss observer flag.  A lost device never submits new work.
 		const std::atomic<bool>* device_lost = nullptr;
+
+		// The body cache for flexible pipelines.  Null keeps the full compile
+		// path (test contexts and preload without a renderer cache).
+		flexible_pipeline_cache* flexible = nullptr;
 	};
 
 	// The Metal-side registry of asynchronous shader jobs.  It owns the two

@@ -258,22 +258,28 @@ namespace mtl
 			return !is_transient_compile_error(error);
 		}
 
-		// The link worker serializes the descriptor on its own thread.  Keep every
-		// descriptor alive until the synchronous compiler call has returned.
+		// The link worker serializes its options snapshot on its own thread.  Keep
+		// the options alive until the synchronous compiler call has returned.
 		struct link_compile_owner
 		{
-			MTL4::LibraryFunctionDescriptor* vertex_function = nullptr;
-			MTL4::LibraryFunctionDescriptor* fragment_function = nullptr;
-			MTL4::RenderPipelineDescriptor* descriptor = nullptr;
 			MTL4::CompilerTaskOptions* options = nullptr;
 
 			~link_compile_owner()
 			{
-				if (descriptor)
+				if (options)
 				{
-					descriptor->release();
+					options->release();
 				}
+			}
+		};
 
+		struct function_descriptor_owner
+		{
+			MTL4::LibraryFunctionDescriptor* vertex_function = nullptr;
+			MTL4::LibraryFunctionDescriptor* fragment_function = nullptr;
+
+			~function_descriptor_owner()
+			{
 				if (vertex_function)
 				{
 					vertex_function->release();
@@ -283,13 +289,192 @@ namespace mtl
 				{
 					fragment_function->release();
 				}
-
-				if (options)
-				{
-					options->release();
-				}
 			}
 		};
+
+		// One pipeline state from the body/output split.  The unspecialized body is
+		// cached per pipeline_body_key; the output stage is specialized per full
+		// pipeline_properties.  A body or specialization failure falls back to a
+		// full compile so a driver limitation cannot drop geometry.
+		MTL::RenderPipelineState* build_render_pipeline_state(
+			MTL4::Compiler* compiler,
+			MTL4::CompilerTaskOptions* options,
+			const vertex_program& vertex,
+			const fragment_program& fragment,
+			const pipeline_properties& properties,
+			const std::string& vertex_entry,
+			const std::string& fragment_entry,
+			flexible_pipeline_cache* flexible,
+			NS::Error** error)
+		{
+			if (!compiler || !vertex.library() || !fragment.library())
+			{
+				return nullptr;
+			}
+
+			function_descriptor_owner functions;
+			functions.vertex_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
+			functions.vertex_function->setLibrary(vertex.library());
+			functions.vertex_function->setName(NS::String::string(vertex_entry.c_str(), NS::UTF8StringEncoding));
+
+			functions.fragment_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
+			functions.fragment_function->setLibrary(fragment.library());
+			functions.fragment_function->setName(NS::String::string(fragment_entry.c_str(), NS::UTF8StringEncoding));
+
+			const auto compile_full = [&]() -> MTL::RenderPipelineState*
+			{
+				MTL4::RenderPipelineDescriptor* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+				descriptor->setVertexFunctionDescriptor(functions.vertex_function);
+				descriptor->setFragmentFunctionDescriptor(functions.fragment_function);
+				apply_pipeline_properties(descriptor, properties);
+
+				MTL::RenderPipelineState* state = compiler->newRenderPipelineState(descriptor, options, error);
+				descriptor->release();
+
+				if (flexible)
+				{
+					flexible->note_full_compile();
+				}
+
+				return state;
+			};
+
+			if (!uses_flexible_pipeline(fragment, flexible))
+			{
+				return compile_full();
+			}
+
+			const pipeline_body_key key = make_pipeline_body_key(vertex.id, fragment.id, properties);
+			MTL::RenderPipelineState* body = flexible->get_or_build(key, [&]() -> MTL::RenderPipelineState*
+			{
+				NS::Error* body_error = nullptr;
+				MTL4::RenderPipelineDescriptor* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+				descriptor->setVertexFunctionDescriptor(functions.vertex_function);
+				descriptor->setFragmentFunctionDescriptor(functions.fragment_function);
+				apply_unspecialized_pipeline_properties(descriptor, properties);
+
+				MTL::RenderPipelineState* state = compiler->newRenderPipelineState(descriptor, options, &body_error);
+				descriptor->release();
+
+				if (!state)
+				{
+					const char* message = (body_error && body_error->localizedDescription())
+						? body_error->localizedDescription()->utf8String() : "unknown";
+					rsx_log.error("Metal: flexible pipeline body creation failed (vp %u, fp %u): %s",
+						vertex.id, fragment.id, message);
+				}
+
+				return state;
+			});
+
+			if (body)
+			{
+				MTL4::RenderPipelineDescriptor* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+				apply_pipeline_output_properties(descriptor, properties);
+
+				NS::Error* specialization_error = nullptr;
+				MTL::RenderPipelineState* state = compiler->newRenderPipelineStateBySpecialization(
+					descriptor, body, &specialization_error);
+				descriptor->release();
+
+				if (state)
+				{
+					flexible->note_specialized();
+					return state;
+				}
+
+				const char* message = (specialization_error && specialization_error->localizedDescription())
+					? specialization_error->localizedDescription()->utf8String() : "unknown";
+				flexible->note_specialization_failure(key, message);
+			}
+
+			flexible->note_fallback();
+			return compile_full();
+		}
+	}
+
+	flexible_pipeline_cache::~flexible_pipeline_cache()
+	{
+		std::lock_guard lock(m_mutex);
+
+		for (auto& [key, entry] : m_entries)
+		{
+			if (entry && entry->state)
+			{
+				entry->state->release();
+				entry->state = nullptr;
+			}
+		}
+	}
+
+	MTL::RenderPipelineState* flexible_pipeline_cache::get_or_build(const pipeline_body_key& key,
+		const std::function<MTL::RenderPipelineState*()>& build)
+	{
+		std::shared_ptr<entry> body_entry;
+		{
+			std::lock_guard lock(m_mutex);
+			auto& slot = m_entries[key];
+
+			if (!slot)
+			{
+				slot = std::make_shared<entry>();
+			}
+
+			body_entry = slot;
+		}
+
+		std::unique_lock lock(body_entry->mutex);
+		body_entry->ready.wait(lock, [&] { return !body_entry->building; });
+
+		if (body_entry->failed)
+		{
+			return nullptr;
+		}
+
+		if (body_entry->state)
+		{
+			return body_entry->state;
+		}
+
+		body_entry->building = true;
+		lock.unlock();
+
+		m_unspecialized_builds.fetch_add(1, std::memory_order_relaxed);
+		MTL::RenderPipelineState* state = build ? build() : nullptr;
+
+		lock.lock();
+		body_entry->state = state;
+		body_entry->failed = state == nullptr;
+		body_entry->building = false;
+		body_entry->ready.notify_all();
+		return body_entry->state;
+	}
+
+	void flexible_pipeline_cache::note_specialization_failure(const pipeline_body_key& key, const char* message)
+	{
+		std::lock_guard lock(m_mutex);
+
+		if (m_failure_messages.find(key) != m_failure_messages.end())
+		{
+			return;
+		}
+
+		std::array<char, 256> text{};
+		std::strncpy(text.data(), message ? message : "unknown", text.size() - 1);
+		m_failure_messages.emplace(key, text);
+
+		rsx_log.error("Metal: pipeline specialization failed (vp %u, fp %u): %s; falling back to a full compile",
+			key.vertex_id, key.fragment_id, text.data());
+	}
+
+	flexible_pipeline_cache::stats flexible_pipeline_cache::snapshot() const noexcept
+	{
+		stats result;
+		result.unspecialized_builds = m_unspecialized_builds.load(std::memory_order_relaxed);
+		result.specializations = m_specializations.load(std::memory_order_relaxed);
+		result.full_compiles = m_full_compiles.load(std::memory_order_relaxed);
+		result.fallbacks = m_fallbacks.load(std::memory_order_relaxed);
+		return result;
 	}
 
 	library_slot::~library_slot()
@@ -1003,17 +1188,18 @@ namespace mtl
 
 		auto owner = std::make_shared<link_compile_owner>();
 
-		owner->vertex_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
-		owner->vertex_function->setLibrary(vertex.library());
-		owner->vertex_function->setName(NS::String::string(work->context.vertex_entry.c_str(), NS::UTF8StringEncoding));
-
-		owner->fragment_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
-		owner->fragment_function->setLibrary(fragment.library());
-		owner->fragment_function->setName(NS::String::string(work->context.fragment_entry.c_str(), NS::UTF8StringEncoding));
-
-		owner->descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
-		owner->descriptor->setVertexFunctionDescriptor(owner->vertex_function);
-		owner->descriptor->setFragmentFunctionDescriptor(owner->fragment_function);
+		if (work->context.options)
+		{
+			// Task options are mutable, non-Sendable objects.  The compiler can
+			// serialize a task after the call returns, so sharing the device's one
+			// options object across links is a data race.  Give every link its own
+			// snapshot and keep it alive until the compiler call has returned.
+			owner->options = MTL4::CompilerTaskOptions::alloc()->init();
+			if (NS::Array* archives = work->context.options->lookupArchives())
+			{
+				owner->options->setLookupArchives(archives);
+			}
+		}
 
 		// The translation has finished by now, so the descriptor can drop the
 		// write masks of attachments the fragment program never writes.  The
@@ -1028,31 +1214,16 @@ namespace mtl
 			}
 		}
 
-		apply_pipeline_properties(owner->descriptor, effective);
-
-		owner->options = nullptr;
-		if (work->context.options)
-		{
-			// Task options are mutable, non-Sendable objects.  The compiler can
-			// serialize a task after the call returns, so sharing the device's one
-			// options object across links is a data race.  Give every link its own
-			// snapshot and keep it alive until the compiler call has returned.
-			owner->options = MTL4::CompilerTaskOptions::alloc()->init();
-			if (NS::Array* archives = work->context.options->lookupArchives())
-			{
-				owner->options->setLookupArchives(archives);
-			}
-		}
-
 		pool->release();
 
-		const bool queued = enqueue_link([this, work, owner]
+		const bool queued = enqueue_link([this, work, owner, effective]
 		{
 			NS::AutoreleasePool* compile_pool = NS::AutoreleasePool::alloc()->init();
 
 			NS::Error* error = nullptr;
-			MTL::RenderPipelineState* state = work->context.compiler->newRenderPipelineState(
-				owner->descriptor, owner->options, &error);
+			MTL::RenderPipelineState* state = build_render_pipeline_state(
+				work->context.compiler, owner->options, *work->vertex, *work->fragment, effective,
+				work->context.vertex_entry, work->context.fragment_entry, work->context.flexible, &error);
 
 			// The synchronous call returns +1.  finish_link retains the state for
 			// the pipeline; drop the compiler's reference afterwards.
@@ -1531,6 +1702,8 @@ namespace mtl
 		data.msl.clear();
 		data.color_output_mask = 0;
 		data.constant_offsets.clear();
+		data.has_pack_instructions = program.get_data() &&
+			program_hash_util::fragment_program_utils::analyse_fragment_program(program.get_data()).has_pack_instructions;
 
 		// The cache miss only copies the guest program; see the vertex sibling.
 		data.pending = RSXFragmentProgram::clone(program);
@@ -1746,18 +1919,6 @@ namespace mtl
 			return nullptr;
 		}
 
-		MTL4::LibraryFunctionDescriptor* vertex_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
-		vertex_function->setLibrary(vertex.library());
-		vertex_function->setName(NS::String::string(extra.vertex_entry.c_str(), NS::UTF8StringEncoding));
-
-		MTL4::LibraryFunctionDescriptor* fragment_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
-		fragment_function->setLibrary(fragment.library());
-		fragment_function->setName(NS::String::string(extra.fragment_entry.c_str(), NS::UTF8StringEncoding));
-
-		MTL4::RenderPipelineDescriptor* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
-		descriptor->setVertexFunctionDescriptor(vertex_function);
-		descriptor->setFragmentFunctionDescriptor(fragment_function);
-
 		// The synchronous build translated the fragment above, so its
 		// reflection is available to trim the attachments it never writes.
 		pipeline_properties effective = properties;
@@ -1769,15 +1930,10 @@ namespace mtl
 			}
 		}
 
-		// The landed state applier fills the PSO-relevant subset.
-		apply_pipeline_properties(descriptor, effective);
-
 		NS::Error* error = nullptr;
-		MTL::RenderPipelineState* state = extra.compiler->newRenderPipelineState(descriptor, extra.options, &error);
-
-		vertex_function->release();
-		fragment_function->release();
-		descriptor->release();
+		MTL::RenderPipelineState* state = build_render_pipeline_state(
+			extra.compiler, extra.options, vertex, fragment, effective,
+			extra.vertex_entry, extra.fragment_entry, extra.flexible, &error);
 
 		if (!state)
 		{

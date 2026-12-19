@@ -219,6 +219,7 @@ if(BUILD_RPCS3_TESTS)
             tests/test_rsx_metal4_device_lifecycle.cpp
             tests/test_rsx_metal4_draw_stages.cpp
             tests/test_rsx_metal4_format_roundtrip.cpp
+            tests/test_rsx_metal4_flexible_pipeline.cpp
             tests/test_rsx_metal4_fsr.cpp
             tests/test_rsx_metal4_metalfx.cpp
             tests/test_rsx_metal4_index_convert.cpp

@@ -47,6 +47,11 @@ namespace mtl
 	{
 		bool metal4_family = false; // GPUFamilyMetal4 probe result
 		bool compiler_ok = false;   // a compiler exists for this device (exactly one)
+		// The device builds an unspecialized render pipeline and specializes its
+		// colour attachments with newRenderPipelineStateBySpecialization.  The
+		// capability is probed once at device init so a driver or GPU that rejects
+		// the path keeps the full compile pipeline.
+		bool supports_flexible_pipelines = false;
 		// The native depth-bounds test exists from GPU family Apple10 (M5 /
 		// A19).  On Apple9 the emulated compare keeps its depth mirror; where this
 		// is set the bounds are also applied to the encoder, so the draw no longer
