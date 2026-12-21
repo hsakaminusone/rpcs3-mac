@@ -763,6 +763,11 @@ namespace mtl
 		// Window: the per-block imports leave the set the same way.
 		for (guest_block& block : m_guest_blocks)
 		{
+			if (block.view)
+			{
+				block.view->release();
+			}
+
 			m_residency.remove(block.buffer);
 			block.buffer->release();
 			memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(block.size));
@@ -770,6 +775,12 @@ namespace mtl
 
 		m_guest_blocks.clear();
 		m_guest_pages.clear();
+
+		if (m_window_view)
+		{
+			m_window_view->release();
+			m_window_view = nullptr;
+		}
 
 		{
 			std::lock_guard lock(m_mapping_lock);
@@ -1016,6 +1027,11 @@ namespace mtl
 						// removing it here can strip residency from the command buffer
 						// that is being committed right now.
 						defer_release(block.buffer);
+						if (block.view)
+						{
+							defer_release(block.view);
+							block.view = nullptr;
+						}
 						memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(block.size));
 						block.buffer = nullptr;
 					}
@@ -1068,7 +1084,7 @@ namespace mtl
 
 			m_residency.make_persistent(buffer);
 			memory_ledger::get().charge(mem_class::guest_import, length);
-			m_guest_blocks.push_back({ base, length, buffer, ++m_guest_use_clock });
+			m_guest_blocks.push_back({ base, length, buffer, nullptr, ++m_guest_use_clock });
 			index_guest_block(static_cast<u32>(m_guest_blocks.size() - 1));
 
 			// A guest can map a very large number of small blocks, and every one
@@ -1088,6 +1104,10 @@ namespace mtl
 				// Same lifetime rule as the replacement above: the evicted import
 				// may still be referenced by this frame's state.
 				defer_release(victim->buffer);
+				if (victim->view)
+				{
+					defer_release(victim->view);
+				}
 				memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(victim->size));
 				m_guest_blocks.erase(victim);
 				rebuild_guest_pages();
@@ -1191,6 +1211,100 @@ namespace mtl
 		}
 
 		offset = address;
+		return nullptr;
+	}
+
+	namespace
+	{
+		// An R8Uint texture-buffer view over a whole no-copy import.  One texel is
+		// one byte, so the vertex shader's byte addressing works against the
+		// buffer as-is.  A texture-buffer width must be at least four bytes and a
+		// multiple of the pixel size, so anything else keeps the staging copy.
+		MTL::Texture* make_guest_view(MTL::Buffer* buffer, u64 length)
+		{
+			if (!buffer || length < 4 || (length & 3u) != 0)
+			{
+				return nullptr;
+			}
+
+			MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::textureBufferDescriptor(
+				MTL::PixelFormatR8Uint, length, MTL::ResourceStorageModeShared, MTL::TextureUsageShaderRead);
+
+			// A class-method descriptor is autoreleased; hold it for the call only.
+			descriptor->retain();
+			MTL::Texture* view = buffer->newTexture(descriptor, 0, length);
+			descriptor->release();
+			return view;
+		}
+	}
+
+	MTL::Texture* resource_manager::guest_texture_for(u32 address, u64 length, u32& view_base, u32& offset)
+	{
+		// The shader's descriptor carries the starting offset in 29 bits, so an
+		// import larger than that could not address its own tail.  The margin
+		// leaves room for the attribute offset inside one interleaved block.
+		const u64 view_limit = std::min<u64>(m_owner_device ? m_owner_device->f().max_texture_buffer_length : 0,
+			(1ull << 29) - 256);
+
+		if (!view_limit || !length)
+		{
+			return nullptr;
+		}
+
+		process_pending_mappings();
+
+		if (guest_block* block = find_guest_block(address, length))
+		{
+			if (block->size > view_limit)
+			{
+				return nullptr;
+			}
+
+			if (!block->view)
+			{
+				block->view = make_guest_view(block->buffer, block->size);
+			}
+
+			if (!block->view)
+			{
+				return nullptr;
+			}
+
+			view_base = block->base;
+			offset = address - block->base;
+			return block->view;
+		}
+
+		// Local memory is the one range the window import covers.  The window is
+		// the full 256 MB local memory, which is also the largest texture buffer
+		// a device accepts; a device with a smaller limit keeps the copy.
+		if (m_owner_device)
+		{
+			const guest_window& window = m_owner_device->window();
+
+			if (window.valid() && window.length <= view_limit && address >= window.base &&
+				static_cast<u64>(address - window.base) + length <= window.length)
+			{
+				if (!m_window_view)
+				{
+					m_window_view = make_guest_view(m_guest, window.length);
+				}
+
+				if (!m_window_view)
+				{
+					return nullptr;
+				}
+
+				view_base = window.base;
+				offset = address - window.base;
+				return m_window_view;
+			}
+		}
+
+		// No import covers the range.  Unlike guest_buffer_for, this does not
+		// queue one: a vertex range that never needed an import keeps its copy,
+		// and an import would charge the range against the working set for the
+		// rest of the session.
 		return nullptr;
 	}
 

@@ -287,6 +287,14 @@ namespace mtl
 		// cover would read the wrong physical pages past its end.
 		MTL::Buffer* guest_buffer_for(u32 address, u64 length, u32& offset);
 
+		// A read-only texture-buffer view over the no-copy import that already
+		// backs `[address, address + length)`.  `view_base` is the guest address
+		// the view starts at and `offset` is `address - view_base`.  Null when no
+		// existing import covers the range, or the import is larger than the
+		// device's maximum texture-buffer length.  No new import is created: a
+		// range without one keeps the staging copy.
+		MTL::Texture* guest_texture_for(u32 address, u64 length, u32& view_base, u32& offset);
+
 		// A CPU pointer into the same backing for the surface decoders, or null when
 		// the range is not inside the window.
 		const u8* guest_contents_for(u32 address, u64 length);
@@ -448,6 +456,7 @@ namespace mtl
 		const device* m_owner_device = nullptr;
 		std::atomic<bool> m_allocation_refused{false};
 		MTL::Buffer* m_guest = nullptr;
+		MTL::Texture* m_window_view = nullptr;
 		bool m_supports_bc = true;
 		residency_manager m_residency;
 		heap_pool m_shared;
@@ -470,6 +479,10 @@ namespace mtl
 			u32 base = 0;
 			u32 size = 0;
 			MTL::Buffer* buffer = nullptr;
+			// Texture-buffer view over `buffer`, created on first vertex use.
+			// A view is a resource like any other, so it is deferred-released with
+			// the buffer when the import is remapped or evicted.
+			MTL::Texture* view = nullptr;
 			// The use stamp for the LRU eviction when the import cap is
 			// reached.  Insertion order is not use order: a long-lived mesh block
 			// can be read every frame while a one-shot block inserted later is

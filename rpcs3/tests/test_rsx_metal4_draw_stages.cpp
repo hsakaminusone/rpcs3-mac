@@ -311,4 +311,36 @@ TEST(MTLDrawStages, SubrangePastTheBufferIsEmpty)
 	EXPECT_EQ(span.length, 0u);
 }
 
+TEST(MTLDrawStages, VertexBlockSpanStartsAtTheRangeBase)
+{
+	// 3 vertices of stride 12 starting at vertex 2: 24 bytes at address 1000 + 24.
+	const auto span = mtl::draw::vertex_block_span(1000, 12, { 2, 3 });
+	EXPECT_TRUE(span.valid());
+	EXPECT_EQ(span.address, 1024u);
+	EXPECT_EQ(span.length, 36u);
+}
+
+TEST(MTLDrawStages, VertexBlockSpanRejectsAZeroStride)
+{
+	const auto span = mtl::draw::vertex_block_span(1000, 0, { 0, 4 });
+	EXPECT_FALSE(span.valid());
+	EXPECT_EQ(span.length, 0u);
+}
+
+TEST(MTLDrawStages, VertexBlockSpanClampsAtTheTopOfGuestSpace)
+{
+	// A block 16 bytes below 4 GiB with 4 vertices of stride 8: the span stops
+	// at 4 GiB rather than wrapping the length.
+	const auto span = mtl::draw::vertex_block_span(0xFFFFFFF0u, 8, { 0, 4 });
+	EXPECT_TRUE(span.valid());
+	EXPECT_EQ(span.address, 0xFFFFFFF0u);
+	EXPECT_EQ(span.length, 16u);
+}
+
+TEST(MTLDrawStages, VertexBlockSpanRejectsAStartPastGuestSpace)
+{
+	const auto span = mtl::draw::vertex_block_span(0xFFFFFFF8u, 8, { 2, 1 });
+	EXPECT_FALSE(span.valid());
+}
+
 #endif // RSX_ENABLE_METAL4

@@ -255,6 +255,21 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		return fmt::format("%s (%s, code %lld)", text, domain, static_cast<long long>(error->code()));
 	}
 
+	// The largest texture-buffer width the device accepts.  Metal exposes it as
+	// `maxTextureBufferLength`; the vendored bindings predate that property, so
+	// the selector is resolved once.
+	static u64 max_texture_buffer_length(MTL::Device* device)
+	{
+		if (!device)
+		{
+			return 0;
+		}
+
+		static const SEL selector = sel_registerName("maxTextureBufferLength");
+		using send_type = NS::UInteger (*)(const void*, SEL);
+		return static_cast<u64>(reinterpret_cast<send_type>(objc_msgSend)(device, selector));
+	}
+
 	// The OS build, not only its major version.  A point release can carry a
 	// different Metal compiler, and an archive keyed only on "27" would then load
 	// binaries another build produced.
@@ -780,6 +795,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		m_features.compiler_ok = true;
 		m_features.supports_flexible_pipelines = supports_flexible_pipelines;
 		m_features.native_depth_bounds = m_device->supportsFamily(MTL::GPUFamily::GPUFamilyApple10);
+		m_features.max_texture_buffer_length = max_texture_buffer_length(m_device);
 
 		if (!import_guest_window())
 		{

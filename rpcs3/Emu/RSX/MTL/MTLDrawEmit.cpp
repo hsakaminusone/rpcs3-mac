@@ -1233,13 +1233,47 @@ namespace mtl
 		void* persistent_data = nullptr;
 		void* volatile_data = nullptr;
 
+		// A single persistent block that already lives in a no-copy guest import
+		// needs no staging copy at all: bind a texture-buffer view over the
+		// import and point the descriptor offsets into it.  The shader's
+		// `vertex_id * stride + starting_offset` addressing is unchanged, so the
+		// bytes read are the ones the ring copy would have held.  A draw with
+		// several interleaved blocks or a range no import covers keeps the copy.
+		MTL::Texture* persistent_view = nullptr;
+
+		if (required.first &&
+			frame.vertex_layout.interleaved_blocks.size() == 1 &&
+			draw_call.command != rsx::draw_command::inlined_array)
+		{
+			rsx::interleaved_range_info* block = frame.vertex_layout.interleaved_blocks[0];
+
+			if (block->attribute_stride)
+			{
+				const auto range = block->calculate_required_range(vertex_base, vertex_count);
+				const draw::vertex_span span = draw::vertex_block_span(block->real_offset_address, block->attribute_stride, range);
+
+				if (span.valid())
+				{
+					u32 view_base = 0;
+					u32 view_offset = 0;
+
+					persistent_view = frame.resources.guest_texture_for(span.address, span.length, view_base, view_offset);
+
+					if (persistent_view)
+					{
+						persistent_base = view_offset;
+					}
+				}
+			}
+		}
+
 		// A repeated vertex range reuses the converted bytes in the persistent
 		// ring.  The cache is only sound when one interleaved block describes the
 		// stream and the clause is not an inlined array,
 		// and only while the ring generation that holds the offsets is live.
 		bool persistent_cached = false;
 		u32 cache_address = 0;
-		bool cacheable = required.first && !g_cfg.video.disable_vertex_cache &&
+		bool cacheable = !persistent_view && required.first && !g_cfg.video.disable_vertex_cache &&
 			frame.vertex_layout.interleaved_blocks.size() == 1 &&
 			draw_call.command != rsx::draw_command::inlined_array;
 
@@ -1267,7 +1301,7 @@ namespace mtl
 			}
 		}
 
-		if (required.first && !persistent_cached)
+		if (required.first && !persistent_cached && !persistent_view)
 		{
 			persistent_data = frame.constants.persistent_stream().alloc(required.first, persistent_base);
 
@@ -1319,8 +1353,11 @@ namespace mtl
 
 		// The rings can grow between subdraws, so each subdraw carries the
 		// resource id its own reservation was made in.  A retired ring
-		// lives until the next begin_frame.
-		const u64 persistent_stream_id = frame.constants.persistent_stream().resource_id()._impl;
+		// lives until the next begin_frame.  A zero-copy draw binds the view
+		// over the guest import in the same slot instead.
+		const u64 persistent_stream_id = persistent_view
+			? persistent_view->gpuResourceID()._impl
+			: frame.constants.persistent_stream().resource_id()._impl;
 		const u64 volatile_stream_id = frame.constants.volatile_stream().resource_id()._impl;
 
 		// The transform constants this subdraw reads, uploaded now,

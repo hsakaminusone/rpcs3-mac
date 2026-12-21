@@ -57,6 +57,10 @@ namespace mtl
 		// is set the bounds are also applied to the encoder, so the draw no longer
 		// depends on the mirror for the test itself.
 		bool native_depth_bounds = false;
+		// The largest texture-buffer width the device accepts.  A no-copy guest
+		// import larger than this cannot be wrapped in a texture-buffer view, so a
+		// vertex stream over it keeps the ring copy.
+		u64 max_texture_buffer_length = 0;
 	};
 
 	// The RSX address space is 32-bit, so the guest projection is 4 GiB.

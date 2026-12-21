@@ -260,6 +260,39 @@ namespace mtl::draw
 
 		return { false, index_length - byte_offset };
 	}
+
+	// The guest byte span one interleaved block occupies for a draw, as a
+	// texture-buffer view addresses it: the start of the copied range and its
+	// length.  The arithmetic is 64-bit and clamped to the guest address space,
+	// so a block whose stride runs past 4 GiB yields a short span instead of a
+	// wrapped length.  A zero stride is not a stream and yields an empty span.
+	struct vertex_span
+	{
+		u32 address = 0;
+		u32 length = 0;
+
+		bool valid() const { return length != 0; }
+	};
+
+	inline vertex_span vertex_block_span(u32 real_offset_address, u8 stride, std::pair<u32, u32> range)
+	{
+		if (!stride)
+		{
+			return {};
+		}
+
+		const u64 first_byte = static_cast<u64>(range.first) * stride;
+		const u64 copy_bytes = static_cast<u64>(range.second) * stride;
+		const u64 start = static_cast<u64>(real_offset_address) + first_byte;
+
+		if (!copy_bytes || start > 0xFFFFFFFFull)
+		{
+			return {};
+		}
+
+		const u32 address = static_cast<u32>(start);
+		return { address, static_cast<u32>(std::min<u64>(copy_bytes, 0x1'0000'0000ull - address)) };
+	}
 }
 
 #endif // RSX_ENABLE_METAL4
