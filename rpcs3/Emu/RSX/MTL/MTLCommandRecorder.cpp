@@ -196,7 +196,7 @@ namespace mtl
 	{
 		m_device = dev.dev();
 		m_queue = queue ? queue : dev.queue();
-		m_compiler = dev.compiler();
+		m_compiler = dev.fixed_compiler();
 		m_task_options = dev.pipeline_task_options();
 		m_resources = &resources;
 		m_lost = &dev.lost_flag();

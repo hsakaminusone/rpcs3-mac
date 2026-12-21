@@ -170,7 +170,7 @@ namespace mtl
 		}
 
 		NS::Error* error = nullptr;
-		m_vs_library = compile_msl(dev.compiler(), msl, &error);
+		m_vs_library = compile_msl(dev.fixed_compiler(), msl, &error);
 
 		if (!m_vs_library)
 		{
@@ -189,7 +189,7 @@ namespace mtl
 			return false;
 		}
 
-		m_fs_library = compile_msl(dev.compiler(), msl, &error);
+		m_fs_library = compile_msl(dev.fixed_compiler(), msl, &error);
 
 		if (!m_fs_library)
 		{
@@ -318,7 +318,7 @@ namespace mtl
 		}
 
 		NS::Error* error = nullptr;
-		MTL::RenderPipelineState* state = m_device->compiler()->newRenderPipelineState(descriptor, m_options, &error);
+		MTL::RenderPipelineState* state = m_device->fixed_compiler()->newRenderPipelineState(descriptor, m_options, &error);
 
 		vertex_function->release();
 		fragment_function->release();

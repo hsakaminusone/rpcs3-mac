@@ -184,6 +184,12 @@ namespace mtl
 		// from feedback already in flight.  Null means the device itself is gone.
 		MTL4::CommandQueue* recreate_queue(bool present);
 		MTL4::Compiler* compiler() const { return m_compiler; }
+
+		// The compiler the fixed internal pipelines and the interpreter use.
+		// They live for the whole session, so they get a compiler without a
+		// serializer and the archived compiler can be rotated and retired.  On a
+		// system without rotation there is only one compiler and this is it.
+		MTL4::Compiler* fixed_compiler() const { return m_fixed_compiler ? m_fixed_compiler : m_compiler; }
 		MTL4::CompilerTaskOptions* pipeline_task_options() const { return m_task_options; }
 		const features& f() const { return m_features; }
 		const guest_window& window() const { return m_window; }
@@ -209,10 +215,8 @@ namespace mtl
 		// compiled since the last rotation, because each retired generation is
 		// flushed to its own session file.  Called at a frame boundary with the
 		// shader-job count and whether the registry is idle; a compiler is never
-		// swapped under an in-flight link.  Generation zero is never retired: the
-		// interpreter and the fixed pipelines cache its pointer. It is
-		// flushed in place after the first five seconds of idle, so the boot storm
-		// reaches disk during the session rather than only at clean exit.
+		// swapped under an in-flight link.  Only retired generations are flushed:
+		// the current one keeps receiving compiles.
 		void maybe_rotate_archive(u64 compiled_pipelines, bool jobs_idle);
 
 		// The 16-bool contract struct, Metal 4 plan
@@ -298,18 +302,14 @@ namespace mtl
 		// Queues replaced after a GPU fault.  They are released at teardown,
 		// not at replacement, because their feedback blocks may still arrive.
 		std::vector<MTL4::CommandQueue*> m_retired_queues;
-		// The generation new work uses.  Generation zero stays current until the
-		// first rotation and is never retired, because the interpreter holds it.
+		// The generation new work uses.  Generation zero is the archived
+		// compiler until the first rotation; after that it retires like any
+		// other because the interpreter holds `m_fixed_compiler` instead.
 		std::vector<archive_generation> m_generations;
 		u32 m_current_generation = 0;
 		std::chrono::steady_clock::time_point m_next_rotation{};
 		u64 m_pipelines_at_rotation = 0;
 		bool m_rotation_enabled = false;
-
-		// Generation zero is flushed in place after the first idle window.
-		// `m_idle_since` is reset whenever the registry is busy.
-		std::chrono::steady_clock::time_point m_idle_since{};
-		bool m_boot_archive_flushed = false;
 
 		// The archive writer.  Every task owns its serializer; the device only
 		// keeps the path inputs until the task is built.
@@ -322,6 +322,7 @@ namespace mtl
 		// Aliases of the current generation, kept so the hot accessors stay one
 		// load.  They are reassigned only on the RSX thread.
 		MTL4::Compiler* m_compiler = nullptr;
+		MTL4::Compiler* m_fixed_compiler = nullptr;
 		MTL4::PipelineDataSetSerializer* m_serializer = nullptr;
 
 		MTL4::Archive* m_archive = nullptr;

@@ -137,7 +137,7 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 	void blit_pass::init(const device& dev, resource_manager& resources)
 	{
 		m_device = dev.dev();
-		m_compiler = dev.compiler();
+		m_compiler = dev.fixed_compiler();
 		m_options = dev.pipeline_task_options();
 		m_resources = &resources;
 

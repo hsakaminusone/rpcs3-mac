@@ -28,6 +28,7 @@ static_assert((MTL_GENERATOR_FP[0] >= '0' && MTL_GENERATOR_FP[0] <= '9') ||
 #include <dispatch/dispatch.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
@@ -286,6 +287,21 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		return std::string(build);
 	}
 
+	// Concurrent MTL4 compiler instances corrupted the heap before macOS 27
+	// beta 5.  The major version alone does not separate the betas from the fixed
+	// release, and beta and seed builds carry a letter suffix, so rotation
+	// requires a 27+ release build.
+	static bool rotation_build_supported()
+	{
+		if (macos_major() < 27)
+		{
+			return false;
+		}
+
+		const std::string build = macos_build();
+		return !build.empty() && std::isdigit(static_cast<unsigned char>(build.back())) != 0;
+	}
+
 	// Two devices can share a registryID value across boots, and a machine
 	// that switches GPUs would then load the other device's archive.  The name is
 	// part of the key, hashed because it contains spaces and can be long.
@@ -436,6 +452,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		// released.
 		m_compiler = nullptr;
 		m_serializer = nullptr;
+		release(m_fixed_compiler);
 
 		for (archive_generation& generation : m_generations)
 		{
@@ -742,9 +759,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			// second no longer overwrites the earlier session's -0.bin.
 			m_session_stamp = fmt::format("%llu-%d", static_cast<unsigned long long>(std::time(nullptr)), static_cast<int>(::getpid()));
 
-			// Two compilers may coexist only on macOS 27 and later, where
-			// concurrent compilers no longer corrupt the heap.
-			m_rotation_enabled = macos_major() >= 27;
+			// Two compilers may coexist only on macOS 27 release builds, where
+			// concurrent compilation no longer corrupts the heap.
+			m_rotation_enabled = rotation_build_supported();
 		}
 
 		const bool supports_flexible_pipelines = probe_flexible_pipelines(m_device);
@@ -763,6 +780,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			//
 			serializer_descriptor->setConfiguration(MTL4::PipelineDataSetSerializerConfigurationCaptureBinaries);
 			generation.serializer = m_device->newPipelineDataSetSerializer(serializer_descriptor);
+			serializer_descriptor->release();
 
 			if (generation.serializer)
 			{
@@ -774,9 +792,12 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			}
 		}
 
-		// One compiler per device: concurrent MTL4Compiler instances corrupt
-		// the heap on macOS 26.
+		// A second compiler only on a release where concurrent compilers are
+		// safe: the archived compiler is retired at each rotation, so the
+		// interpreter and fixed pipelines need one that stays alive for the
+		// whole session.
 		generation.compiler = m_device->newCompiler(descriptor, nullptr);
+		descriptor->release();
 		if (!generation.compiler)
 		{
 			rsx_log.error("Metal 4: MTL4 compiler creation failed");
@@ -788,6 +809,25 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		m_compiler = generation.compiler;
 		m_serializer = generation.serializer;
 		m_next_rotation = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+
+		// The interpreter and the fixed internal pipelines compile once and keep
+		// their compiler for the whole session, so they get a compiler without a
+		// serializer.  The archived compiler is then free to be retired at a
+		// rotation, and only idle generations are ever flushed.
+		if (m_rotation_enabled)
+		{
+			MTL4::CompilerDescriptor* fixed_descriptor = MTL4::CompilerDescriptor::alloc()->init();
+			m_fixed_compiler = m_device->newCompiler(fixed_descriptor, nullptr);
+			fixed_descriptor->release();
+
+			if (!m_fixed_compiler)
+			{
+				// Without a separate compiler the interpreter still holds
+				// generation zero, so rotation has to stay off.
+				rsx_log.error("Metal: the fixed-pipeline compiler was not created; archive rotation is off");
+				m_rotation_enabled = false;
+			}
+		}
 
 		open_pipeline_archive();
 
@@ -948,8 +988,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		// compaction here: archives past the window are deleted outright, so a
 		// pipeline that only they carry is compiled again rather than recovered.
 		// The old comment claimed compaction never lost a pipeline, which this
-		// path never did.  Generation zero is never retired, so a session's boot
-		// storm stays in its own file and does not need a larger window.
+		// path never did.  Each generation is flushed when it retires, so a
+		// session's boot storm lands in its own file rather than needing a
+		// larger window.
 		constexpr usz keep = 32;
 		std::vector<MTL4::Archive*> archives;
 
@@ -1156,8 +1197,10 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 	void device::flush_pipeline_archive()
 	{
-		// Every generation that has not been retired yet is written, including
-		// generation zero, which only reaches the disk here.
+		// Every generation still current is written, which includes generation
+		// zero when rotation never ran (a system with one compiler, or a short
+		// session).  The shader jobs have drained by the time this is called, so
+		// no compile can still hold a serializer.
 		for (archive_generation& generation : m_generations)
 		{
 			flush_generation(generation);
@@ -1173,29 +1216,10 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		if (!jobs_idle)
 		{
-			// Only a continuous idle window flushes the boot generation.
-			m_idle_since = {};
 			return;
 		}
 
 		const auto now = std::chrono::steady_clock::now();
-
-		if (!m_boot_archive_flushed)
-		{
-			if (m_idle_since == std::chrono::steady_clock::time_point{})
-			{
-				m_idle_since = now;
-			}
-			else if (now - m_idle_since >= std::chrono::seconds(5))
-			{
-				// Generation zero stays current: the interpreter and the fixed
-				// pipelines cached its pointer at init.  Flushing its serializer in
-				// place puts the boot storm on disk without swapping the compiler.
-				flush_generation(m_generations.front());
-				m_boot_archive_flushed = true;
-			}
-		}
-
 		const bool count_reached = compiled_pipelines >= m_pipelines_at_rotation + 256;
 		const bool time_reached = now >= m_next_rotation;
 
@@ -1204,9 +1228,11 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			return;
 		}
 
-		// A new serializer and compiler record the next window.  Generation zero is
-		// never retired: the interpreter and the fixed pipelines hold it for the
-		// whole session, so flushing it here would race their compiles.
+		// The new serializer and compiler record the next window.  The retired
+		// generation is idle, so no link can still be using its compiler; its
+		// serializer is flushed now, which is the crash-safe window.  The
+		// interpreter and fixed pipelines hold the serializer-less compiler, so
+		// generation zero retires like any other.
 		archive_generation next;
 
 		if (!m_archive_prefix.empty())
@@ -1224,6 +1250,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		}
 
 		next.compiler = m_device->newCompiler(descriptor, nullptr);
+		descriptor->release();
 
 		if (!next.compiler)
 		{
@@ -1243,10 +1270,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		m_pipelines_at_rotation = compiled_pipelines;
 		m_next_rotation = std::chrono::steady_clock::now() + std::chrono::minutes(5);
 
-		// Generation zero is the interpreter's; only later generations are
-		// retired, flushed and released.  The release bounds the memory a long
-		// session would otherwise keep in dead compilers.
-		if (retired_index != 0)
+		// Every generation is retired the same way, including generation zero.
+		// The release bounds the memory a long session would otherwise keep in
+		// dead compilers.
 		{
 			archive_generation& retired = m_generations[retired_index];
 			flush_generation(retired);

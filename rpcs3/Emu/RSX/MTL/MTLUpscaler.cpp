@@ -460,7 +460,7 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 	bool fsr_upscale_pass::init(const device& dev, resource_manager& resources)
 	{
 		m_device = dev.dev();
-		m_compiler = dev.compiler();
+		m_compiler = dev.fixed_compiler();
 		m_resources = &resources;
 
 		if (!m_device || !m_compiler)

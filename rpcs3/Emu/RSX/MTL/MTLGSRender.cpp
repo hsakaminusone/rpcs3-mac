@@ -627,7 +627,7 @@ namespace mtl
 			&m_frame_resources->jobs, msl_entry_point, msl_entry_point, false, &m_device->lost_flag(),
 			&m_frame_resources->flexible_pipelines };
 		m_frame_resources->programs.set_preload_jobs(&m_frame_resources->jobs);
-		m_frame_resources->interpreter.init(m_device->compiler(), m_device->pipeline_task_options(),
+		m_frame_resources->interpreter.init(m_device->fixed_compiler(), m_device->pipeline_task_options(),
 			&m_frame_resources->jobs, &m_device->lost_flag());
 
 		if (!RSX(m_ctx)->overlay_manager())
@@ -1222,9 +1222,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 		// A rotation happens only here: the frame boundary is the one point where
 		// no draw is mid-encode.  A retired generation is flushed to its own file,
 		// so a crash loses at most the pipelines compiled since the previous
-		// boundary. The call is unconditional; the device resets its
-		// idle window when the registry is busy, so only a continuous idle period
-		// can flush the boot generation.
+		// boundary.  The call is unconditional; the device checks that the
+		// registry is idle and that the count or time threshold is reached.
 		if (m_device)
 		{
 			m_device->maybe_rotate_archive(m_frame_resources->jobs.published_total(), m_frame_resources->jobs.idle());

@@ -37,7 +37,7 @@ namespace mtl
 	bool metalfx_spatial_pass::init(const device& dev, resource_manager& resources)
 	{
 		m_device = dev.dev();
-		m_compiler = dev.compiler();
+		m_compiler = dev.fixed_compiler();
 		m_resources = &resources;
 		m_supported = false;
 
