@@ -1552,7 +1552,7 @@ namespace mtl
 		// second latch, only the device's published view (m_lost).
 		// The device's own loss flag, so check_device_status() sees the same state.
 		std::atomic<bool>* m_lost = nullptr; // Feedback blocks capture this owner, not `this`.
-		// The device's loss lifecycle, beside the flag it mirrors (review VI 7.3).
+		// The device's loss lifecycle, beside the flag it mirrors.
 		device_lifecycle* m_lifecycle = nullptr;
 		std::shared_ptr<feedback_owner> m_feedback;
 		MTL::Drawable* m_drawable = nullptr;

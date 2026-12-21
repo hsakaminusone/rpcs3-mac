@@ -83,7 +83,7 @@ namespace mtl
 		const u8 host_samples = m_resources->supported_sample_count(requested_samples);
 		sample_layout = (host_samples > 1) ? rsx::surface_sample_layout::ps3 : rsx::surface_sample_layout::null;
 
-		// C-13: the guest sample grid is the *host* grid.  When the device cannot
+		// The guest sample grid is the *host* grid.  When the device cannot
 		// honour the guest count the surface is stored single-sample, so
 		// samples_x/samples_y must collapse with it; keeping the guest 2x2 here
 		// would size every transfer from a mosaic the image does not have.  The

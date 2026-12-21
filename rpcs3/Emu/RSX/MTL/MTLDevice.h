@@ -189,7 +189,7 @@ namespace mtl
 		}
 		const std::atomic<bool>& lost_flag() const { return m_lost; }
 
-		// The explicit loss lifecycle (review VI section 7.3).  `lost_flag` stays
+		// The explicit loss lifecycle.  `lost_flag` stays
 		// the hot single-word query every subsystem already uses; this records the
 		// teardown stages beside it so the CPU-only path is asserted rather than
 		// inferred from which branch of on_shutdown ran.

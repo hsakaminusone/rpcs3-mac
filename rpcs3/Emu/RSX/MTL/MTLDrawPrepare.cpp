@@ -121,6 +121,7 @@ namespace mtl
 		{
 			static const diagnostic_only_draw_range range = [] {
 				diagnostic_only_draw_range result{};
+#if MTL_DIAGNOSTICS
 				const char* value = std::getenv("MTL_PROBE_ONLY_DRAW");
 
 				if (value && *value && *value != '0')
@@ -140,7 +141,7 @@ namespace mtl
 						result.hi = lo;
 					}
 				}
-
+#endif
 				return result;
 			}();
 
@@ -158,6 +159,7 @@ namespace mtl
 		{
 			static const std::vector<u32> ids = [] {
 				std::vector<u32> result;
+#if MTL_DIAGNOSTICS
 				const char* value = std::getenv("MTL_PROBE_SKIP_FP");
 
 				if (!value || !*value)
@@ -189,7 +191,7 @@ namespace mtl
 						++cursor;
 					}
 				}
-
+#endif
 				return result;
 			}();
 
@@ -751,6 +753,7 @@ namespace mtl
 	{
 		diagnostic_pixel_rects_read = true;
 
+#if MTL_DIAGNOSTICS
 		const char* text = std::getenv("MTL_PROBE_PIXELS");
 
 		if (!text)
@@ -780,6 +783,7 @@ namespace mtl
 		}
 
 		MTL_NOTE(2, "Metal 4: pixel probe, %u patch(es) configured", diagnostic_pixel_rect_count);
+#endif
 	}
 	void probe_frame_pixels(command_recorder& recorder, resource_manager& resources, MTL::Texture* image, u32 serial, u64 fp_hash, u64 vp_hash,
 		diagnostic_patch_observation* observations, u32* observation_count)
@@ -2480,7 +2484,11 @@ u32 diagnostic_sampled_count = 0;
 			const auto force_depth_mirror = []()
 			{
 				// EXCISE-BEGIN force-depth-mirror allow-control-flow: the preset reads the switch; release keeps the direct read
+#if MTL_DIAGNOSTICS
 				return std::getenv("MTL_FORCE_DEPTH_MIRROR") != nullptr;
+#else
+				return false;
+#endif
 				// EXCISE-END force-depth-mirror
 				return false;
 			};

@@ -27,11 +27,13 @@ namespace mtl
 			// presented frame, which is a shipping hot path for a developer knob.
 			static const u64 from_env = []() -> u64
 			{
+#if MTL_DIAGNOSTICS
 				if (const char* text = std::getenv("RPCS3_MTL_CAPTURE"))
 				{
 					const unsigned long long value = std::strtoull(text, nullptr, 10);
 					return value ? static_cast<u64>(value) : 0;
 				}
+#endif
 
 				return 0;
 			}();

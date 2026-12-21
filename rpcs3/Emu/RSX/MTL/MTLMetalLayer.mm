@@ -263,10 +263,12 @@ namespace mtl
 			// EXCISE-BEGIN layer-opaque-switch
 			// TODO(excise): level 5; the A/B switch for the opaque layer.  The
 			// shipped layer is opaque; the range only lets a dev run turn it off.
+#if MTL_DIAGNOSTICS
 			if (const char* opaque_env = getenv("MTL_LAYER_OPAQUE"); opaque_env && opaque_env[0] == '0')
 			{
 				layer.opaque = NO;
 			}
+#endif
 			// EXCISE-END layer-opaque-switch
 			layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
 			// One drawable per frame slot, so the ring never starves the pool; a vsynced

@@ -220,7 +220,12 @@ namespace mtl::probe
 	// the level is n or higher.
 	inline bool at_least(int need)
 	{
+#if MTL_DIAGNOSTICS
 		return level() >= need;
+#else
+		(void)need;
+		return false;
+#endif
 	}
 
 	// TODO(excise): level 5; the experiment arms of one run, one string.  Every
@@ -280,6 +285,10 @@ namespace mtl::probe
 
 	inline bool variant(const char* name)
 	{
+#if !MTL_DIAGNOSTICS
+		(void)name;
+		return false;
+#else
 		const std::string needle(name);
 
 		for (const std::string& token : variant_tokens())
@@ -291,10 +300,15 @@ namespace mtl::probe
 		}
 
 		return false;
+#endif
 	}
 
 	inline std::string variant_arg(const char* name)
 	{
+#if !MTL_DIAGNOSTICS
+		(void)name;
+		return {};
+#else
 		const std::string prefix = std::string(name) + "=";
 
 		for (const std::string& token : variant_tokens())
@@ -306,6 +320,7 @@ namespace mtl::probe
 		}
 
 		return {};
+#endif
 	}
 
 	// TODO(excise): level 5; MTL_PROBE_VARIANT=poison.  A texture created under this
@@ -396,6 +411,9 @@ namespace mtl::probe
 		static const char* path()
 		{
 			static const std::string value = [] {
+#if !MTL_DIAGNOSTICS
+				return std::string("/tmp/rpcs3-mtl-probe.log");
+#else
 				// TODO(excise): level 3; MTL_PROBE_LOG names the file for this run.
 				// The default truncates, which lost the level-5 capture of the car
 				// twice, so a run that matters sets a unique path.
@@ -413,6 +431,7 @@ namespace mtl::probe
 				}
 
 				return dir + "rpcs3-mtl-probe.log";
+#endif
 			}();
 
 			return value.c_str();
@@ -470,12 +489,16 @@ namespace mtl::probe
 	inline const char* dump_directory()
 	{
 		static const std::string value = [] {
+#if !MTL_DIAGNOSTICS
+			return std::string("/tmp/mtl4-dump");
+#else
 			if (const char* configured = std::getenv("MTL_PROBE_DUMP_DIR"); configured && *configured)
 			{
 				return std::string(configured);
 			}
 
 			return std::string("/tmp/mtl4-dump");
+#endif
 		}();
 
 		return value.c_str();

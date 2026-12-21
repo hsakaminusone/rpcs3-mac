@@ -2,8 +2,8 @@
 
 // The draw path's resolve stage.
 //
-// Review VI section 7.1 asks the draw encode to be staged: resolve (pure, no
-// GPU), stage (ring uploads), bind (encoder state diffing) and encode.  This
+// The draw encode is staged: resolve (pure, no GPU), stage (ring uploads), bind
+// (encoder state diffing) and encode.  This
 // header holds the pure half of the first two: it turns the guest clause's
 // primitive and range shape into the host topology and encode mode, clamps a
 // guest index range to the bytes the index buffer still holds, and names the

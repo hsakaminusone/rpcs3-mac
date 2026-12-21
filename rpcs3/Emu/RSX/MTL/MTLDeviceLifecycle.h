@@ -1,6 +1,6 @@
 #pragma once
 
-// The backend's device-loss lifecycle (review VI section 7.3).
+// The backend's device-loss lifecycle.
 //
 // A Metal device can disappear at any time: the removal notification arrives on
 // an arbitrary thread, a wait can time out, or an allocation can fail during

@@ -58,11 +58,13 @@ namespace mtl
 	static u64 upload_ring_presize()
 	{
 		// EXCISE-BEGIN upload-ring-presize allow-control-flow: the preset returns a ring size; release keeps the adaptive zero
+#if MTL_DIAGNOSTICS
 		if (const char* env = std::getenv("MTL_UPLOAD_RING_PRESIZE_MB"); env && *env)
 		{
 			const u64 mb = std::strtoull(env, nullptr, 10);
 			return utils::align<u64>(mb * 0x100000, 0x1000);
 		}
+#endif
 		// EXCISE-END upload-ring-presize
 
 		return 0;
@@ -4302,11 +4304,13 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			// leaves the event wait in place and drops only the drawable wait, so a
 			// present timeout can be attributed to one of the two queued waits.  The
 			// run that sets it is not a shipping frame.
+#if MTL_DIAGNOSTICS
 			if (probe::at_least(1) && std::getenv("MTL_PROBE_SKIP_DRAWABLE_WAIT"))
 			{
 				MTL_PROBE_LATCH(1, "present/drawable wait skipped");
 				return;
 			}
+#endif
 			// EXCISE-END skip-drawable-wait
 
 			// TODO(excise): level 1; block timer.
