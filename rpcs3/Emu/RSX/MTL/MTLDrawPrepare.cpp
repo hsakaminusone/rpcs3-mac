@@ -2485,9 +2485,10 @@ u32 diagnostic_sampled_count = 0;
 			{
 				// EXCISE-BEGIN force-depth-mirror allow-control-flow: the preset reads the switch; release keeps the direct read
 #if MTL_DIAGNOSTICS
-				return std::getenv("MTL_FORCE_DEPTH_MIRROR") != nullptr;
-#else
-				return false;
+				if (std::getenv("MTL_FORCE_DEPTH_MIRROR"))
+				{
+					return true;
+				}
 #endif
 				// EXCISE-END force-depth-mirror
 				return false;

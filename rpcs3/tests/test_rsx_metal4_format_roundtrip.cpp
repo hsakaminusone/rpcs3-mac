@@ -482,4 +482,19 @@ TEST(MTLFormatRoundTrip, CompatibleHostsServeTheGuestFormatWithoutACopy)
 	}
 }
 
+TEST(MTLFormatRoundTrip, UnknownFormatsAreNamedAndUseMagentaInDebug)
+{
+	EXPECT_TRUE(mtl::is_known_texture_format(CELL_GCM_TEXTURE_A8R8G8B8));
+	EXPECT_TRUE(mtl::is_known_texture_format(CELL_GCM_TEXTURE_B8));
+	EXPECT_FALSE(mtl::is_known_texture_format(0xDEADBEEFu));
+
+	EXPECT_TRUE(mtl::is_known_surface_color_format(rsx::surface_color_format::a8r8g8b8));
+	EXPECT_TRUE(mtl::is_known_surface_color_format(rsx::surface_color_format::b8));
+	EXPECT_FALSE(mtl::is_known_surface_color_format(static_cast<rsx::surface_color_format>(0xFFu)));
+
+	// The debug fallback fill is opaque magenta in BGRA8 memory order.
+	EXPECT_EQ(mtl::unknown_format_magenta_word & 0x00FFFFFFu, 0x00FF00FFu);
+	EXPECT_EQ(mtl::unknown_format_magenta_word >> 24, 0xFFu);
+}
+
 #endif // RSX_ENABLE_METAL4

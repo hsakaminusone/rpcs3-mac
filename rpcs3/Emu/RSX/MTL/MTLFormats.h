@@ -18,6 +18,11 @@ namespace mtl
 	// through surface_is_swizzle_remapped().
 	MTL::PixelFormat get_surface_color_format(rsx::surface_color_format format);
 
+	// Whether the guest surface colour format has an explicit Metal mapping.
+	// Unknown colour and texture formats fall back to BGRA8 in release; a debug
+	// build fills the fallback with magenta so the unsupported format is visible.
+	bool is_known_surface_color_format(rsx::surface_color_format format);
+
 	// The guest-to-host channel map of a surface colour format, in A-R-G-B
 	// order so it composes with the RSX remap.  A
 	// guest channel the format does not store reads as one or zero.
@@ -239,6 +244,14 @@ namespace mtl
 	// texture compression reads a DXT texture as expanded BGRA8, which is the same
 	// fallback Vulkan uses when the feature is absent.
 	MTL::PixelFormat get_texture_format(u32 gcm_format, bool supports_bc = true);
+
+	// Whether the guest texture format has an explicit Metal mapping.  See
+	// is_known_surface_color_format.
+	bool is_known_texture_format(u32 gcm_format, bool supports_bc = true);
+
+	// The BGRA8 word a debug build fills an unknown-format fallback image with:
+	// opaque magenta (B=FF, G=00, R=FF, A=FF in memory order).
+	inline constexpr u32 unknown_format_magenta_word = 0xFFFF00FFu;
 
 	// True when a texture already in `host` format can serve a sample request
 	// for `gcm_format` without a conversion copy.  A host format outside the

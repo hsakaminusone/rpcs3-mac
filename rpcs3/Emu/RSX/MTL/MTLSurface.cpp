@@ -844,6 +844,24 @@ namespace mtl
 		cmd.note_surface_write(memory_range);
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "surface/init memory");
+#ifndef NDEBUG
+		if (!m_depth && !is_known_surface_color_format(get_surface_color_format()))
+		{
+			// An unknown colour format falls back to BGRA8.  A debug build shows
+			// the substitution with an opaque magenta image instead of loading
+			// guest bytes through a layout the backend cannot name.
+			clear_memory(cmd, this);
+
+			if (sample_count() > 1 && access.is_transfer_or_read())
+			{
+				clear_memory(cmd, resolve_surface.get());
+			}
+
+			msaa_flags = rsx::surface_state_flags::ready;
+			state_flags = rsx::surface_state_flags::ready;
+			return;
+		}
+#endif
 		if (needs_cpu_upload())
 		{
 			// A load that could not read or decode the guest range used to
@@ -920,7 +938,14 @@ namespace mtl
 			color->setTexture(target->value());
 			color->setLoadAction(MTL::LoadActionClear);
 			color->setStoreAction(MTL::StoreActionUnknown);
-			color->setClearColor(MTL::ClearColor::Make(0.0, 0.0, 0.0, 1.0));
+			MTL::ClearColor clear_color = MTL::ClearColor::Make(0.0, 0.0, 0.0, 1.0);
+#ifndef NDEBUG
+			if (!is_known_surface_color_format(get_surface_color_format()))
+			{
+				clear_color = MTL::ClearColor::Make(1.0, 0.0, 1.0, 1.0);
+			}
+#endif
+			color->setClearColor(clear_color);
 		}
 
 		// The clear lands in the attachment, and the next encoder samples or loads it.

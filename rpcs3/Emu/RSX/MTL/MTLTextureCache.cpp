@@ -136,6 +136,18 @@ namespace mtl
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "texture/upload");
+#ifndef NDEBUG
+		if (!is_known_texture_format(gcm_format, cmd.resources().supports_bc_texture_compression()))
+		{
+			// An unknown texture format falls back to BGRA8.  A debug build fills
+			// the image with magenta instead of uploading guest bytes through a
+			// layout the backend cannot name, so the substitution is visible.
+			const u32 levels = static_cast<u32>(dst->value()->mipmapLevelCount());
+			clear_texture(cmd, dst, CELL_GCM_TEXTURE_A8R8G8B8, 0,
+				static_cast<u8>(std::min<u32>(levels, 255)), unknown_format_magenta_word);
+			return;
+		}
+#endif
 		rsx::texture_uploader_capabilities caps
 		{
 			// The guest words are copied into staging untouched and exchanged
