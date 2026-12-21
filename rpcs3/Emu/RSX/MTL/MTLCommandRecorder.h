@@ -795,7 +795,11 @@ namespace mtl
 		// everything an earlier one wrote.  This is the recorder's contract, not the
 		// scheduler's; the scheduler is an optimiser and may not weaken it
 		//
-		void close_encoder();
+		// `next_pass` is the render pass that asked for this boundary, when one
+		// did.  Passing it explicitly keeps the consumer stage of the close
+		// barrier a function argument instead of state that has to be cleared on
+		// every other close path.
+		void close_encoder(const pass_graph::pass_use* next_pass = nullptr);
 
 		// The encoder currently open on the recorder, or null.  A caller that keeps
 		// an encoder across draws must compare its own pointer with this: a copy,
@@ -1462,11 +1466,9 @@ namespace mtl
 		u32 m_pass_serial = 0;
 		MTL4::ComputeCommandEncoder* m_compute_encoder = nullptr;
 
-		// The segment's pass graph and the pass that will open next.  The
-		// pointer is only valid for the duration of open_pass(); close_encoder()
-		// consumes it and resets it.
+		// The segment's pass graph.  The successor pass of a boundary is passed
+		// to close_encoder() by open_pass(), not held here across calls.
 		pass_graph m_pass_graph;
-		const pass_graph::pass_use* m_pending_next_pass = nullptr;
 		MTL4::RenderCommandEncoder* m_pass_encoder = nullptr;
 		void apply_store_plan(MTL4::RenderCommandEncoder* encoder, const pass_graph::store_plan& plan,
 			const pass_graph::pass_use& pass);

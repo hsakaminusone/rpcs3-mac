@@ -2788,7 +2788,6 @@ TEST(MTLContract, RasterStateFollowsDecodedFieldsNotRegisters)
 	EXPECT_FALSE(state.cull_enabled);
 	EXPECT_EQ(state.cull_face, rsx::cull_face::front);
 	EXPECT_EQ(state.front_face, rsx::front_face::ccw);
-	EXPECT_FALSE(state.line_smooth);
 	EXPECT_FLOAT_EQ(state.point_size, 9.0f);
 
 	f64 znear = 0.0;

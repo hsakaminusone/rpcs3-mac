@@ -68,17 +68,6 @@ namespace mtl
 
 		return state;
 	}
-
-	void fill_texture_descriptor(MTL::TextureDescriptor* descriptor, const surface_state& state, bool depth)
-	{
-		descriptor->setTextureType(MTL::TextureType::TextureType2D);
-		descriptor->setPixelFormat(depth ? get_surface_depth_format(state.depth_format) : get_surface_color_format(state.color_format));
-		descriptor->setWidth(state.width());
-		descriptor->setHeight(state.height());
-		descriptor->setSampleCount(state.sample_count());
-		descriptor->setMipmapLevelCount(1);
-		descriptor->setArrayLength(1);
-	}
 }
 
 #endif // RSX_ENABLE_METAL4

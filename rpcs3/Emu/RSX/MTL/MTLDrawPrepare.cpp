@@ -234,7 +234,6 @@ namespace mtl
 			mix(std::bit_cast<u32>(state.clip_min));
 			mix(std::bit_cast<u32>(state.clip_max));
 			mix(std::bit_cast<u32>(state.point_size));
-			mix(state.line_smooth ? 1u : 0u);
 			mix(state.stipple_enabled ? 1u : 0u);
 
 			for (u32 word : state.stipple_pattern)

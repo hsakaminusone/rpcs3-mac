@@ -13,10 +13,6 @@ namespace mtl
 	static_assert(static_cast<u32>(fragment_texture_count) == static_cast<u32>(rsx::limits::fragment_textures_count));
 	static_assert(static_cast<u32>(vertex_texture_count) == static_cast<u32>(rsx::limits::vertex_textures_count));
 
-	namespace
-	{
-	}
-
 	void argument_binder::reset()
 	{
 		m_bound[0] = {};

@@ -3722,7 +3722,6 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		m_encoder = nullptr;
 		m_compute_encoder = nullptr;
 		m_pass_encoder = nullptr;
-		m_pending_next_pass = nullptr;
 		m_encoder_writes = MTL::StageAll;
 		m_encoder_used = 0;
 		m_carried_producers = 0;
@@ -3907,7 +3906,11 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			const u64 submitted_ns = recent.submitted_ns.load(std::memory_order_relaxed);
 			if (submitted_ns && now_ns >= submitted_ns && (now_ns - submitted_ns) >= limit_ns)
 			{
-				mark_device_lost("a submit did not complete within the probe watchdog", 0, loss_source::watchdog);
+				// The watchdog is evidence, not a verdict on the device.  A
+				// submit that is slow on a busy or throttled GPU is not a loss;
+				// device loss comes from the Metal fault classes and the removal
+				// notification, and a probe-only timeout must not end the run.
+				mtl_log.warning("Metal 4: a submit did not complete within the probe watchdog (%u ms)", watchdog);
 			}
 
 			return;
@@ -4425,9 +4428,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// than accepting a caller-built set, is what makes internal resolve and
 		// conversion passes part of the same graph.
 		const pass_graph::pass_use next = describe_pass(descriptor);
-		m_pending_next_pass = &next;
-		close_encoder();
-		m_pending_next_pass = nullptr;
+		close_encoder(&next);
 
 		// A back-end release asked for its label at the next boundary instead of
 		// splitting the pass it arrived in.  The pass is closed now, so this
@@ -5353,16 +5354,16 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		return true;
 	}
 
-	void command_recorder::close_encoder()
+	void command_recorder::close_encoder(const pass_graph::pass_use* next_pass)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "recorder/close encoder");
 		if (m_encoder)
 		{
 			// The pass about to end chooses its store actions here, while the
-			// encoder is still open.  `m_pending_next_pass` is the pass that asked
-			// for this boundary; null (a copy, readback, submit or frame end) keeps
-			// every store.  The graph only elides a store it can prove the next pass
+			// encoder is still open.  `next_pass` is the pass that asked for this
+			// boundary; null (a copy, readback, submit or frame end) keeps every
+			// store.  The graph only elides a store it can prove the next pass
 			// overwrites without reading.  The encoder is checked against the one
 			// the graph recorded, so a stale graph can never retarget a compute
 			// encoder.
@@ -5370,7 +5371,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			{
 				if (m_encoder == static_cast<MTL4::CommandEncoder*>(m_pass_encoder))
 				{
-					const pass_graph::store_plan plan = m_pass_graph.plan_boundary(m_pending_next_pass);
+					const pass_graph::store_plan plan = m_pass_graph.plan_boundary(next_pass);
 					apply_store_plan(m_pass_encoder, plan, m_pass_graph.open_pass_use());
 				}
 				else if (m_pass_encoder)
@@ -5384,8 +5385,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			}
 
 			m_pass_encoder = nullptr;
-			const bool next_is_render_pass = m_pending_next_pass != nullptr;
-			m_pending_next_pass = nullptr;
+			const bool next_is_render_pass = next_pass != nullptr;
 
 #if MTL_DEBUG_LOGS
 			// EXCISE-BEGIN encoder-provenance-close-encoder
@@ -5466,7 +5466,6 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		m_copy_writes_overflow = false;
 		m_copy_read_count = 0;
 		m_copy_reads_overflow = false;
-		m_pending_next_pass = nullptr;
 		m_pass_encoder = nullptr;
 	}
 

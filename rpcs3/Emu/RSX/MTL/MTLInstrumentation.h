@@ -175,8 +175,12 @@ namespace mtl::probe
 	// The raw text of the switch, empty when it is unset.
 	inline const char* value()
 	{
+#if MTL_DIAGNOSTICS
 		static const char* const text = std::getenv("MTL_PROBE");
 		return text ? text : "";
+#else
+		return "";
+#endif
 	}
 
 	// The level: 0 when the switch is off, 1 through 5 when it is a level.  A junk
@@ -232,6 +236,10 @@ namespace mtl::probe
 	inline const std::vector<std::string>& variant_tokens()
 	{
 		static const std::vector<std::string> value = [] {
+#if !MTL_DIAGNOSTICS
+			// A build without the diagnostic facility has no environment switch.
+			return std::vector<std::string>{};
+#else
 			std::vector<std::string> tokens;
 			const char* text = std::getenv("MTL_PROBE_VARIANT");
 
@@ -264,6 +272,7 @@ namespace mtl::probe
 			}
 
 			return tokens;
+#endif
 		}();
 
 		return value;
@@ -480,9 +489,13 @@ namespace mtl::probe
 	inline u32 watchdog_ms()
 	{
 		static const u32 cached = [] {
+#if !MTL_DIAGNOSTICS
+			return 0u;
+#else
 			const char* text = std::getenv("MTL_PROBE_WATCHDOG");
 			const u64 parsed = text ? std::strtoull(text, nullptr, 10) : 0;
 			return static_cast<u32>(std::min<u64>(parsed, 60000u));
+#endif
 		}();
 
 		return cached;
@@ -491,9 +504,13 @@ namespace mtl::probe
 	inline u64 capture_frame_count()
 	{
 		static const u64 cached = [] {
+#if !MTL_DIAGNOSTICS
+			return 1ull;
+#else
 			const char* text = std::getenv("MTL_PROBE_FRAME_COUNT");
 			const u64 parsed = text ? std::strtoull(text, nullptr, 10) : 1;
 			return parsed ? parsed : 1;
+#endif
 		}();
 
 		return cached;
@@ -534,6 +551,9 @@ namespace mtl::probe
 	inline u32 tape_depth()
 	{
 		static const u32 cached = [] {
+#if !MTL_DIAGNOSTICS
+			return 0u;
+#else
 			const char* text = std::getenv("MTL_PROBE_TAPE");
 			const u64 parsed = text ? std::strtoull(text, nullptr, 10) : 0;
 
@@ -544,6 +564,7 @@ namespace mtl::probe
 
 			const u64 depth = parsed < 8 ? 8 : parsed;
 			return static_cast<u32>(depth > 64 ? 64 : depth);
+#endif
 		}();
 
 		return cached;
@@ -1086,6 +1107,9 @@ namespace mtl::probe
 	inline const std::vector<std::string>& active_switches()
 	{
 		static const std::vector<std::string> value = [] {
+#if !MTL_DIAGNOSTICS
+			return std::vector<std::string>{};
+#else
 			std::vector<std::string> names;
 
 			for (const std::string& token : variant_tokens())
@@ -1120,6 +1144,7 @@ namespace mtl::probe
 			}
 
 			return names;
+#endif
 		}();
 
 		return value;
@@ -1154,6 +1179,9 @@ namespace mtl::probe
 	// Called once, from the device the probes measure.
 	inline void apply_log_level()
 	{
+#if !MTL_DIAGNOSTICS
+		return;
+#else
 		// The switch list is stated even at level 0, because several switches
 		// change rendering without enabling the probe.
 		if (const std::string active = active_switch_text(); !active.empty())
@@ -1231,6 +1259,7 @@ namespace mtl::probe
 				"(<n> or <lo>-<hi>, draw ids are the 'draw <n>' ids in the log); every other draw is counted and "
 				"dropped, so the isolated draw's contribution to the target can be read on its own.");
 		}
+#endif
 	}
 }
 

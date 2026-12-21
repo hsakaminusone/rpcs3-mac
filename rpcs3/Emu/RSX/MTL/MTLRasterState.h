@@ -53,7 +53,6 @@ namespace mtl
 		// title that needs a wider line would have to expand each segment to two
 		// triangles offset by the screen-space normal; that is not implemented and
 		// no title has needed it yet.
-		bool line_smooth = false;
 
 		// Fragment program state.
 		bool stipple_enabled = false;
