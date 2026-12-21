@@ -1081,6 +1081,40 @@ namespace mtl
 		}
 	}
 
+	bool texture_format_is_compatible(MTL::PixelFormat host, u32 gcm_format, bool supports_bc)
+	{
+		if (host == get_texture_format(gcm_format, supports_bc))
+		{
+			return true;
+		}
+
+		switch (gcm_format)
+		{
+		case CELL_GCM_TEXTURE_A8R8G8B8:
+		case CELL_GCM_TEXTURE_D8R8G8B8:
+			// A colour request over a combined depth surface samples its depth
+			// plane as a colour channel.  The shared resolver rewrites the
+			// request to the matching depth pack; a depth surface without
+			// stencil does not carry the packed-depth layout the request needs.
+			return host == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
+		case CELL_GCM_TEXTURE_X16:
+			// Read as a colour request, X16 asks for the surface depth in one
+			// channel.  Depth16Unorm and Depth32Float are the depth planes the
+			// guest pack maps onto.
+			return host == MTL::PixelFormat::PixelFormatDepth16Unorm ||
+				host == MTL::PixelFormat::PixelFormatDepth32Float;
+		case CELL_GCM_TEXTURE_DEPTH16:
+		case CELL_GCM_TEXTURE_DEPTH16_FLOAT:
+		case CELL_GCM_TEXTURE_DEPTH24_D8:
+		case CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT:
+			// The shader samples the Metal depth plane as a depth value, so
+			// the surface's own precision is what the guest gets.
+			return is_depth_format(host);
+		default:
+			return false;
+		}
+	}
+
 	std::array<MTL::TextureSwizzle, 4> get_texture_component_layout(u32 gcm_format)
 	{
 		// A-R-G-B order, so it composes with the RSX remap vector.

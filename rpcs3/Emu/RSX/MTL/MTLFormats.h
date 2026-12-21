@@ -240,6 +240,13 @@ namespace mtl
 	// fallback Vulkan uses when the feature is absent.
 	MTL::PixelFormat get_texture_format(u32 gcm_format, bool supports_bc = true);
 
+	// True when a texture already in `host` format can serve a sample request
+	// for `gcm_format` without a conversion copy.  A host format outside the
+	// exact map can still serve a request that samples through a view of the
+	// same class: a combined depth surface can satisfy a colour request that
+	// reads the depth plane, and a depth surface can satisfy any depth request.
+	bool texture_format_is_compatible(MTL::PixelFormat host, u32 gcm_format, bool supports_bc = true);
+
 	// The native channel order of a guest format, in A-R-G-B order so it composes
 	// with the RSX remap vector.
 	std::array<MTL::TextureSwizzle, 4> get_texture_component_layout(u32 gcm_format);
