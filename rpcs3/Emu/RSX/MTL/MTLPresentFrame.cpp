@@ -1674,13 +1674,14 @@ namespace mtl
 				mtl::stats& counters = mtl::stats::get();
 				const mtl::flexible_pipeline_cache::stats flexible = m_frame_resources
 					? m_frame_resources->flexible_pipelines.snapshot() : mtl::flexible_pipeline_cache::stats{};
+				const rsx::section_protection_counters protection = rsx::get_section_protection_counters();
 				const u32 pipeline_bodies = m_frame_resources ? m_frame_resources->pipeline_keys.body_count() : 0;
 				const u32 pipeline_outputs = m_frame_resources ? m_frame_resources->pipeline_keys.output_count() : 0;
 				rsx_log.notice("Metal 4 stats: renders %llu, computes %llu, commits %llu, waits %llu (%llu us), restarts %llu (failed %llu), "
 							   "ring drops %llu, skipped compiling %llu, interpreter %llu/%llu, latched %llu, upload %llu B (tex %llu surf %llu clear %llu conv %llu), readback %llu B, "
 							   "pressure %llu evictions %llu, freed surfaces %llu, allocated %llu B, "
 							   "pool waits %llu, readback commits %llu, hint commits %llu, "
-							   "deferred faults %llu, readbacks %llu, unknown formats %llu/%llu, guest faults %.0f/s, "
+							   "deferred faults %llu, readbacks %llu, unknown formats %llu/%llu, partial pages %llu false faults %llu hash pages %llu, guest faults %.0f/s, "
 							   "pipelines bodies %u outputs %u, body builds %llu, specializations %llu, full %llu, fallbacks %llu",
 					static_cast<unsigned long long>(counters.render_encoders.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.compute_encoders.load(std::memory_order_relaxed)),
@@ -1711,6 +1712,9 @@ namespace mtl
 					static_cast<unsigned long long>(counters.readbacks.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.unknown_surface_formats.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.unknown_texture_formats.load(std::memory_order_relaxed)),
+					static_cast<unsigned long long>(protection.partial_sections),
+					static_cast<unsigned long long>(protection.false_share_faults),
+					static_cast<unsigned long long>(protection.hash_on_use_pages),
 					guest_fault_rate,
 					pipeline_bodies,
 					pipeline_outputs,

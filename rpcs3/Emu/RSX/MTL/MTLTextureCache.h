@@ -43,8 +43,9 @@ namespace mtl
 		static constexpr bool requires_feedback_loop_copy = true;
 
 		// Apple Silicon uses 16 KB host pages, so a 4 KB guest unit can share
-		// its page with a neighbour.  A section that does not cover whole host
-		// pages takes hash protection instead of a page lock.
+		// its page with a neighbour.  The texture cache plans protection per
+		// host page: whole pages are write-protected, partial pages start
+		// protected and retire to hash-on-use after repeated false sharing.
 		static constexpr bool requires_page_aligned_protection = true;
 	};
 
