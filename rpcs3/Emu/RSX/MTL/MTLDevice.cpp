@@ -54,7 +54,7 @@ namespace mtl
 		}
 	}
 
-	std::atomic<bool> g_abandoned_worker{false};
+	std::atomic<u32> g_abandoned_workers{0};
 
 	// The operating system's memory-pressure level: 0 normal, 1 warning,
 	// 2 critical.  Written by the dispatch source the device creates, read
@@ -289,9 +289,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 	// Concurrent MTL4 compiler instances corrupted the heap before macOS 27
 	// beta 5.  The major version alone does not separate the betas from the fixed
-	// release, and beta and seed builds carry a letter suffix, so rotation
+	// release, and beta and seed builds carry a letter suffix, so coexistence
 	// requires a 27+ release build.
-	static bool rotation_build_supported()
+	bool concurrent_compilers_safe()
 	{
 		if (macos_major() < 27)
 		{
@@ -761,7 +761,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 			// Two compilers may coexist only on macOS 27 release builds, where
 			// concurrent compilation no longer corrupts the heap.
-			m_rotation_enabled = rotation_build_supported();
+			m_rotation_enabled = concurrent_compilers_safe();
 		}
 
 		const bool supports_flexible_pipelines = probe_flexible_pipelines(m_device);

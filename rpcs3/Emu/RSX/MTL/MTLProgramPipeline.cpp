@@ -976,9 +976,6 @@ namespace mtl
 			std::lock_guard lock(m_link_mutex);
 			if (m_link_workers.empty())
 			{
-				// No worker is left, so a previous timing-out shutdown no
-				// longer blocks a later renderer start.
-				g_abandoned_worker.store(false, std::memory_order_release);
 				return;
 			}
 
@@ -997,11 +994,6 @@ namespace mtl
 		}
 
 		m_link_workers.clear();
-
-		// The worker has exited, so it no longer holds the compiler that
-		// made the abandoned flag necessary.  Without this the flag outlived the
-		// condition it described and every later renderer restart died.
-		g_abandoned_worker.store(false, std::memory_order_release);
 	}
 
 	pipeline_jobs::~pipeline_jobs()
@@ -1579,8 +1571,8 @@ namespace mtl
 		}
 		// The link worker was not stopped, so it still holds this device's compiler
 		// and program addresses.  A later init must not create a second compiler
-		// beside it.
-		g_abandoned_worker.store(true, std::memory_order_release);
+		// beside it where concurrent compilers are unsafe.
+		g_abandoned_workers.fetch_add(1, std::memory_order_release);
 		rsx_log.error("Metal: %u shader jobs did not finish before teardown; the device is left alive", remaining);
 		return false;
 	}

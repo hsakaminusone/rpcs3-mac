@@ -424,15 +424,21 @@ namespace mtl
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "init");
 
-		if (g_abandoned_worker.load(std::memory_order_acquire))
+		if (const u32 abandoned = g_abandoned_workers.load(std::memory_order_acquire))
 		{
-			// A previous session's link worker could not be stopped and still owns
-			// a compiler.  Creating a second one beside it is undefined on this
-			// driver, so the backend refuses to start.  The core turns the
-			// false return into a stopped RSX thread and a UI-visible error instead
-			// of terminating the process.
-			rsx_log.error("Metal 4 cannot start after an abandoned shader worker; restart RPCS3");
-			return false;
+			// An abandoned link worker still holds an earlier compiler.  On a
+			// release where concurrent compilers are safe the new device can
+			// coexist with it; on any other system creating a second compiler
+			// beside it is undefined on the driver, so the backend refuses to
+			// start.  The core turns the false return into a stopped RSX thread
+			// and a UI-visible error instead of terminating the process.
+			if (!concurrent_compilers_safe())
+			{
+				rsx_log.error("Metal 4 cannot start after an abandoned shader worker; restart RPCS3");
+				return false;
+			}
+
+			rsx_log.warning("Metal 4: %u abandoned shader worker(s) still hold an earlier compiler; starting a new device on a release where concurrent compilers are safe", abandoned);
 		}
 
 		m_device = device::create();
@@ -711,6 +717,13 @@ namespace mtl
 			{
 				rsx_log.error("Metal 4: %s; leaking the GPU objects rather than freeing memory the queue may still read", reason);
 				release_cpu_state_on_loss();
+
+				if (rsx::thread* thread = RSX(m_ctx))
+				{
+					thread->set_guest_memory_mapped_handler({});
+				}
+
+				mtl::set_guest_mapping_owner(nullptr);
 				rsx::mm_flush();
 				m_present_resources.release();
 				m_frame_resources.release();
@@ -983,10 +996,18 @@ bool MTLGSRender::queue_recovery_exhausted()
 	{
 		// This is the CPU-only teardown stage of the loss lifecycle.  The
 		// transition is what lets every subsystem assert that no GPU call below
-		// may use the device; the work itself is the same as before.
+		// may use the device; the work itself is the same as before.  Only the
+		// caller that starts the drain may release the CPU state.
 		if (m_device)
 		{
-			m_device->lifecycle().begin_drain();
+			if (!m_device->lifecycle().begin_drain())
+			{
+				return;
+			}
+
+			// The lifecycle now reports the device as lost to every subsystem;
+			// the hot flag is its view and must agree.
+			m_device->lost_flag().store(true, std::memory_order_release);
 		}
 
 		// The guest pages a texture section locked are still write-protected on
@@ -1028,9 +1049,9 @@ bool MTLGSRender::queue_recovery_exhausted()
 		}
 
 		// The CPU state is released; the renderer is now replaceable.
-		if (m_device)
+		if (m_device && !m_device->lifecycle().note_replaced())
 		{
-			m_device->lifecycle().note_replaced();
+			rsx_log.error("Metal 4: CPU state was released without a started drain");
 		}
 	}
 

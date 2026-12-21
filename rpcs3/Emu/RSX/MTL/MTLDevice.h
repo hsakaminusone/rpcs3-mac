@@ -83,10 +83,17 @@ namespace mtl
 		bool valid() const { return buffer != nullptr; }
 	};
 
-	// Set when a shader-job shutdown timed out and the link worker could not be
-	// stopped.  The worker still holds a compiler and program addresses, so a
-	// later init must not create a second device beside it.
-	extern std::atomic<bool> g_abandoned_worker;
+	// How many shader-job shutdowns timed out with the link worker still running.
+	// Each abandoned worker still holds a compiler and program addresses, so a
+	// later init must not create a second device beside it on a system where
+	// concurrent compilers are unsafe.  The count never falls: an abandoned
+	// worker cannot be joined, so it outlives the renderer that started it.
+	extern std::atomic<u32> g_abandoned_workers;
+
+	// True when this OS release is known to tolerate concurrent MTL4 compiler
+	// instances.  Before macOS 27 beta 5 they corrupted the heap; beta and seed
+	// builds carry a letter suffix on the OS build and are not releases.
+	bool concurrent_compilers_safe();
 
 	// Bump on any change to the MSL/GLSL the backend emits, so a stale archive is
 	// never loaded for a build that generates different code.
