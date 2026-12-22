@@ -257,7 +257,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 	}
 
 	// The largest texture-buffer width the device accepts.  Metal exposes it as
-	// `maxTextureBufferLength`; the vendored bindings predate that property, so
+	// `maxTextureBufferWidth`; the vendored bindings predate that property, so
 	// the selector is resolved once.
 	static u64 max_texture_buffer_length(MTL::Device* device)
 	{
@@ -266,7 +266,15 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			return 0;
 		}
 
-		static const SEL selector = sel_registerName("maxTextureBufferLength");
+		static const SEL selector = sel_registerName("maxTextureBufferWidth");
+		static const SEL responds = sel_registerName("respondsToSelector:");
+		using responds_type = bool (*)(const void*, SEL, SEL);
+
+		if (!reinterpret_cast<responds_type>(objc_msgSend)(device, responds, selector))
+		{
+			return 0;
+		}
+
 		using send_type = NS::UInteger (*)(const void*, SEL);
 		return static_cast<u64>(reinterpret_cast<send_type>(objc_msgSend)(device, selector));
 	}
