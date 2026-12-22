@@ -137,7 +137,7 @@ namespace mtl
 	{
 		m_device = dev.dev();
 		m_queue = queue ? queue : dev.queue();
-		m_compiler = dev.compiler();
+		m_compiler = dev.fixed_compiler();
 		m_task_options = dev.pipeline_task_options();
 		m_resources = &resources;
 		m_lost = &dev.lost_flag();
@@ -684,7 +684,8 @@ kernel void rsx_depth_to_pack(device const uchar* depth [[buffer(0)]],
 		}
 		else
 		{
-			depth24 = (as_type<uint>(v) >> 7) & 0x00FFFFFFu;
+			// Round the seven low mantissa bits dropped by the pack.
+			depth24 = ((as_type<uint>(v) + 0x40u) >> 7) & 0x00FFFFFFu;
 		}
 
 		((device uint*)(packed + pack_offset))[gid.x] = (depth24 << 8) | s;
@@ -1344,7 +1345,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// The multisampled image was written by an earlier encoder, so the dispatch
 		// reads it through the encoder boundary the open closed.  The dispatch's own
 		// write is fenced for a copy that follows in this encoder.
-		emit_barrier(encoder, barrier_spec{all_write_stages, MTL::StageDispatch, MTL4::VisibilityOptionDevice, true});
+		static_cast<void>(emit_barrier(encoder, barrier_spec{all_write_stages, MTL::StageDispatch, MTL4::VisibilityOptionDevice, true}));
 
 		blit_table()->setTexture(multisampled->gpuResourceID(), 0);
 		blit_table()->setTexture(mosaic->gpuResourceID(), 1);
@@ -1354,7 +1355,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			MTL::Size::Make(static_cast<NS::UInteger>(mosaic_width), static_cast<NS::UInteger>(mosaic_height), 1),
 			MTL::Size::Make(8, 8, 1));
 
-		emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false});
+		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 
 		return true;
 	}
@@ -1397,7 +1398,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return false;
 		}
 
-		emit_barrier(encoder, barrier_spec{all_write_stages, MTL::StageDispatch, MTL4::VisibilityOptionDevice, true});
+		static_cast<void>(emit_barrier(encoder, barrier_spec{all_write_stages, MTL::StageDispatch, MTL4::VisibilityOptionDevice, true}));
 
 		blit_table()->setTexture(mosaic->gpuResourceID(), 0);
 		blit_table()->setTexture(output->gpuResourceID(), 1);
@@ -1407,7 +1408,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			MTL::Size::Make(static_cast<NS::UInteger>(output_width), static_cast<NS::UInteger>(output_height), 1),
 			MTL::Size::Make(8, 8, 1));
 
-		emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false});
+		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 		return true;
 	}
 
@@ -1672,8 +1673,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		if (!src_is_depth && !dst_is_depth)
 		{
-			const u32 src_texel = get_texel_size(src_format);
-			const u32 dst_texel = get_texel_size(dst_format);
+			const u32 src_texel = guest_texel_size(src_format);
+			const u32 dst_texel = guest_texel_size(dst_format);
 			// The two sides must name the same guest bytes per row, not the same
 			// texel width.  A 4-byte source viewed as a 2-byte texture is half as
 			// wide, which is still a copy.
@@ -1708,7 +1709,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		}
 
 		const u32 guest_texel = mode <= 1 ? 4u : 2u;
-		const u32 colour_texel = get_texel_size(colour_side.image->pixelFormat());
+		const u32 colour_texel = guest_texel_size(colour_side.image->pixelFormat());
 
 		// The two sides must name the same guest bytes per row, not the same texel
 		// count: modes 0 and 1 write one 32-bit word per depth texel, which a
@@ -1774,8 +1775,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// The conversion writes `dst` and reads `src`.  The read keeps the
 		// edge when an earlier command in this encoder wrote `src` (a resolve
 		// chain), so a same-encoder copy never runs ahead of the write it needs.
-		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(root_texture_resource(dst.image), 0, ~0ull,
-			root_texture_resource(src.image));
+		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(dst.image, 0, ~0ull, src.image);
 		if (!encoder)
 		{
 			return false;
@@ -1799,7 +1799,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		if (!src_is_depth && !dst_is_depth)
 		{
-			const u32 src_texel = get_texel_size(src_format);
+			const u32 src_texel = guest_texel_size(src_format);
 
 			typeless_shuffle first = typeless_shuffle::none;
 			typeless_shuffle second = typeless_shuffle::none;
@@ -1938,7 +1938,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 					stencil_block.buffer, stencil_block.offset, stencil_row, stencil_bytes, stencil_option);
 			}
 
-			emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false});
+			static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false}));
 
 			blit_table()->setAddress(depth_block.buffer->gpuAddress() + depth_block.offset, 0);
 			blit_table()->setAddress(stencil_block.buffer ? stencil_block.buffer->gpuAddress() + stencil_block.offset : depth_block.buffer->gpuAddress() + depth_block.offset, 1);
@@ -1982,7 +1982,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			encoder->setArgumentTable(blit_table());
 			encoder->dispatchThreads(dispatch_size, MTL::Size::Make(16, 16, 1));
 
-			emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false});
+			static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 
 			encoder->copyFromBuffer(depth_block.buffer, depth_block.offset, depth_row, depth_bytes, depth_extent,
 				dst.image, dst.slice, dst.level, dst_origin, depth_option);
@@ -2052,7 +2052,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// The exchange dispatch that put the packed span in host order ran
 		// in this encoder, so the decode dispatch is fenced from it, and the
 		// plane copies the caller encodes next are fenced from the decode.
-		emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false});
+		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false}));
 
 		blit_table()->setAddress(packed->gpuAddress() + packed_offset, 0);
 		blit_table()->setAddress(depth_plane->gpuAddress() + depth_offset, 1);
@@ -2062,7 +2062,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		encoder->setArgumentTable(blit_table());
 		encoder->dispatchThreads(MTL::Size::Make(width, height, 1), MTL::Size::Make(16, 16, 1));
 
-		emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false});
+		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 		return true;
 	}
 
@@ -2114,7 +2114,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		// The plane copies are blits in this encoder, so the encode dispatch
 		// is fenced from them.  The caller's word exchange fences again.
-		emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false});
+		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false}));
 
 		blit_table()->setAddress(depth_plane->gpuAddress() + depth_offset, 0);
 		blit_table()->setAddress(stencil_plane ? stencil_plane->gpuAddress() + stencil_offset : depth_plane->gpuAddress() + depth_offset, 1);
@@ -2124,7 +2124,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		encoder->setArgumentTable(blit_table());
 		encoder->dispatchThreads(MTL::Size::Make(width, height, 1), MTL::Size::Make(16, 16, 1));
 
-		emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false});
+		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 
 		return true;
 	}
@@ -3140,7 +3140,6 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		m_encoder = nullptr;
 		m_compute_encoder = nullptr;
 		m_pass_encoder = nullptr;
-		m_pending_next_pass = nullptr;
 		m_encoder_writes = MTL::StageAll;
 		m_encoder_used = 0;
 		m_carried_producers = 0;
@@ -3632,6 +3631,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			entry.key.height = height;
 			entry.loads = attachment->loadAction() == MTL::LoadActionLoad;
 			entry.stores = attachment->storeAction() != MTL::StoreActionDontCare;
+			entry.store_unknown = attachment->storeAction() == MTL::StoreActionUnknown;
 			entry.resolves = attachment->resolveTexture() != nullptr;
 			entry.transient = texture->storageMode() == MTL::StorageModeMemoryless;
 			entry.bytes = static_cast<u64>(width) * height *
@@ -3653,6 +3653,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			use.depth.key.height = height;
 			use.depth.loads = depth->loadAction() == MTL::LoadActionLoad;
 			use.depth.stores = depth->storeAction() != MTL::StoreActionDontCare;
+			use.depth.store_unknown = depth->storeAction() == MTL::StoreActionUnknown;
 			use.depth.resolves = depth->resolveTexture() != nullptr;
 			use.depth.transient = depth_texture->storageMode() == MTL::StorageModeMemoryless;
 			use.depth.bytes = static_cast<u64>(width) * height *
@@ -3674,6 +3675,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			use.stencil.key.height = height;
 			use.stencil.loads = stencil->loadAction() == MTL::LoadActionLoad;
 			use.stencil.stores = stencil->storeAction() != MTL::StoreActionDontCare;
+			use.stencil.store_unknown = stencil->storeAction() == MTL::StoreActionUnknown;
 			use.stencil.resolves = stencil->resolveTexture() != nullptr;
 			use.stencil.transient = stencil_texture->storageMode() == MTL::StorageModeMemoryless;
 			use.stencil.bytes = static_cast<u64>(width) * height *
@@ -3699,9 +3701,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// than accepting a caller-built set, is what makes internal resolve and
 		// conversion passes part of the same graph.
 		const pass_graph::pass_use next = describe_pass(descriptor);
-		m_pending_next_pass = &next;
-		close_encoder();
-		m_pending_next_pass = nullptr;
+		close_encoder(&next);
 
 		// A back-end release asked for its label at the next boundary instead of
 		// splitting the pass it arrived in.  The pass is closed now, so this
@@ -3752,12 +3752,27 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		return open_copy_encoder(nullptr, 0, 0);
 	}
 
-	MTL4::ComputeCommandEncoder* command_recorder::open_compute(const void* target, u64 offset, u64 size,
-		const void* read)
+	MTL4::ComputeCommandEncoder* command_recorder::open_compute(const MTL::Texture* target)
 	{
 
+		if (!target)
+		{
+			return open_copy_encoder(nullptr, 0, 0);
+		}
+
 		// Labels stay batched for the commit.
-		return open_copy_encoder(target, offset, size, read);
+		return open_copy_encoder(root_texture_resource(target), 0, ~0ull);
+	}
+
+	MTL4::ComputeCommandEncoder* command_recorder::open_compute(const MTL::Texture* target, u64 offset, u64 size,
+		const MTL::Texture* read)
+	{
+
+		ensure(target && read, "Metal 4: a copy with a declared read must name both textures");
+
+		// Labels stay batched for the commit.  Both sides are keyed on the
+		// owning texture so a view and its base share one access identity.
+		return open_copy_encoder(root_texture_resource(target), offset, size, root_texture_resource(read));
 	}
 
 	bool command_recorder::copy_writes_overlap(const void* resource, u64 offset, u64 size) const
@@ -4435,11 +4450,16 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// here for every attachment, not only for the elided ones.  A false plan
 		// entry is a demonstrated overwrite (DontCare); a true entry restores the
 		// store the descriptor intended, and a resolve keeps its resolve action.
-		// A transient (memoryless) attachment always compiles to DontCare: it has
-		// no memory to store, and the empty plan of a stale-graph close must not
-		// turn it into a store either.
-		auto action_for = [](bool keep, bool resolves)
+		// A transient (memoryless) attachment has no memory to store: its action
+		// compiles to DontCare, or to MultisampleResolve when it carries a resolve,
+		// because DontCare would drop the resolve.
+		auto action_for = [](bool keep, bool resolves, bool transient)
 		{
+			if (transient)
+			{
+				return resolves ? MTL::StoreActionMultisampleResolve : MTL::StoreActionDontCare;
+			}
+
 			if (!keep)
 			{
 				return MTL::StoreActionDontCare;
@@ -4448,28 +4468,28 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return resolves ? MTL::StoreActionStoreAndMultisampleResolve : MTL::StoreActionStore;
 		};
 
+		// Only an Unknown store action can be chosen here; Metal treats an explicit
+		// Store, Resolve or DontCare as final and asserts on a rewrite.
 		for (u32 index = 0; index < pass.color_count; ++index)
 		{
 			const pass_graph::attachment_use& use = pass.color[index];
 
-			// A descriptor that already declares DontCare cannot be changed: Metal
-			// treats a non-Unknown store action as final.
-			if (!use.stores)
+			if (!use.stores || !use.store_unknown)
 			{
 				continue;
 			}
 
-			encoder->setColorStoreAction(action_for(plan.color_store[index] && !use.transient, use.resolves), use.index);
+			encoder->setColorStoreAction(action_for(plan.color_store[index] && !use.transient, use.resolves, use.transient), use.index);
 		}
 
-		if (pass.has_depth && pass.depth.stores)
+		if (pass.has_depth && pass.depth.stores && pass.depth.store_unknown)
 		{
-			encoder->setDepthStoreAction(action_for(plan.depth_store && !pass.depth.transient, pass.depth.resolves));
+			encoder->setDepthStoreAction(action_for(plan.depth_store && !pass.depth.transient, pass.depth.resolves, pass.depth.transient));
 		}
 
-		if (pass.has_stencil && pass.stencil.stores)
+		if (pass.has_stencil && pass.stencil.stores && pass.stencil.store_unknown)
 		{
-			encoder->setStencilStoreAction(action_for(plan.stencil_store && !pass.stencil.transient, pass.stencil.resolves));
+			encoder->setStencilStoreAction(action_for(plan.stencil_store && !pass.stencil.transient, pass.stencil.resolves, pass.stencil.transient));
 		}
 	}
 
@@ -4537,14 +4557,14 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		return true;
 	}
 
-	void command_recorder::close_encoder()
+	void command_recorder::close_encoder(const pass_graph::pass_use* next_pass)
 	{
 		if (m_encoder)
 		{
 			// The pass about to end chooses its store actions here, while the
-			// encoder is still open.  `m_pending_next_pass` is the pass that asked
-			// for this boundary; null (a copy, readback, submit or frame end) keeps
-			// every store.  The graph only elides a store it can prove the next pass
+			// encoder is still open.  `next_pass` is the pass that asked for this
+			// boundary; null (a copy, readback, submit or frame end) keeps every
+			// store.  The graph only elides a store it can prove the next pass
 			// overwrites without reading.  The encoder is checked against the one
 			// the graph recorded, so a stale graph can never retarget a compute
 			// encoder.
@@ -4552,7 +4572,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			{
 				if (m_encoder == static_cast<MTL4::CommandEncoder*>(m_pass_encoder))
 				{
-					const pass_graph::store_plan plan = m_pass_graph.plan_boundary(m_pending_next_pass);
+					const pass_graph::store_plan plan = m_pass_graph.plan_boundary(next_pass);
 					apply_store_plan(m_pass_encoder, plan, m_pass_graph.open_pass_use());
 				}
 				else if (m_pass_encoder)
@@ -4566,8 +4586,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			}
 
 			m_pass_encoder = nullptr;
-			const bool next_is_render_pass = m_pending_next_pass != nullptr;
-			m_pending_next_pass = nullptr;
+			const bool next_is_render_pass = next_pass != nullptr;
 
 
 			// The encoder boundary is the backstop the rest of the backend relies on:
@@ -4617,7 +4636,6 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		m_copy_writes_overflow = false;
 		m_copy_read_count = 0;
 		m_copy_reads_overflow = false;
-		m_pending_next_pass = nullptr;
 		m_pass_encoder = nullptr;
 	}
 

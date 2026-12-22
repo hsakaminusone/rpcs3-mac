@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include "Emu/RSX/MTL/MTLCommandRecorder.h"
 #include "Emu/RSX/MTL/MTLDevice.h"
 #include "Emu/RSX/MTL/MTLDeviceLifecycle.h"
 #include "Emu/RSX/MTL/MTLResourceManager.h"
@@ -272,6 +273,57 @@ TEST(MTLDeviceLifecycle, DeviceQueueAndEmptyCommitSmoke)
 
 	buffer->release();
 	queue->release();
+	raw->release();
+}
+
+TEST(MTLTextureAccess, ViewsShareTheirOwnersIdentity)
+{
+	// The copy-encoder access sets must merge a format view with the image it
+	// views; otherwise an earlier read of the base texture never matches a write
+	// through a view (and the reverse).
+	EXPECT_EQ(mtl::root_texture_resource(nullptr), nullptr);
+
+	MTL::Device* raw = MTL::CreateSystemDefaultDevice();
+
+	if (!raw)
+	{
+		GTEST_SKIP() << "no Metal device on this host";
+	}
+
+	MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
+	descriptor->setTextureType(MTL::TextureType2D);
+	descriptor->setPixelFormat(MTL::PixelFormat::PixelFormatBGRA8Unorm);
+	descriptor->setWidth(4);
+	descriptor->setHeight(4);
+	descriptor->setStorageMode(MTL::StorageModeShared);
+	descriptor->setUsage(static_cast<MTL::TextureUsage>(
+		MTL::TextureUsageShaderRead | MTL::TextureUsagePixelFormatView));
+
+	MTL::Texture* base = raw->newTexture(descriptor);
+	descriptor->release();
+
+	if (!base)
+	{
+		raw->release();
+		GTEST_SKIP() << "texture creation failed on this host";
+	}
+
+	MTL::Texture* view = base->newTextureView(MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB);
+
+	if (!view)
+	{
+		base->release();
+		raw->release();
+		GTEST_SKIP() << "pixel-format view creation failed on this host";
+	}
+
+	EXPECT_NE(view, base);
+	EXPECT_EQ(mtl::root_texture_resource(base), base);
+	EXPECT_EQ(mtl::root_texture_resource(view), base);
+	EXPECT_EQ(mtl::root_texture_resource(view), mtl::root_texture_resource(base));
+
+	view->release();
+	base->release();
 	raw->release();
 }
 

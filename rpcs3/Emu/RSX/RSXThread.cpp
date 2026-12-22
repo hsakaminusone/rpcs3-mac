@@ -1975,19 +1975,16 @@ namespace rsx
 			return;
 		}
 
-		// Runs on the guest's mapping thread.  The handler is copied under the lock
-		// so a backend that installs or drops it during shutdown cannot race with
-		// this call (R1-window).
-		std::function<void(u32, u32)> handler;
+		// Runs on the guest's mapping thread.  The handler runs under the lock so
+		// dropping it during shutdown also waits for an in-flight call: a backend
+		// handler may capture a resource layer that teardown destroys afterwards.
+		// The handler only queues a range, so the lock is never held across real
+		// work (R1-window).
+		std::lock_guard lock(m_guest_mapping_mutex);
 
+		if (m_guest_memory_mapped)
 		{
-			std::lock_guard lock(m_guest_mapping_mutex);
-			handler = m_guest_memory_mapped;
-		}
-
-		if (handler)
-		{
-			handler(address, size);
+			m_guest_memory_mapped(address, size);
 		}
 	}
 
@@ -2002,8 +1999,9 @@ namespace rsx
 			return;
 		}
 
-		// Clear the flag first: a mapping in flight either sees it and copies a
-		// null function (and does nothing), or does not reach the copy at all.
+		// Clear the flag first: a mapping in flight either sees it and takes the
+		// lock after the handler is gone (and does nothing), or does not reach the
+		// call at all.  Taking the lock waits for a handler already running.
 		m_guest_mapping_handler_installed.store(false, std::memory_order_release);
 		m_guest_memory_mapped = nullptr;
 	}

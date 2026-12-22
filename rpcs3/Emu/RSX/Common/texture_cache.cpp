@@ -18,13 +18,147 @@ namespace rsx
 
 	namespace
 	{
-		// Whether a guest range covers whole host pages.  Locking a section
-		// that does not takes the neighbouring guest data in the same host page
-		// with it, which on Apple's 16 KB pages is the common case for a 4 KB
-		// guest texture unit: the neighbour's access faults on a page the section
-		// holds, and the flush that follows ends whatever pass is open.  Such a
-		// section is verified by hash at bind time instead, which is the strategy
-		// a sub-page section already uses (section_protection_strategy::hash).
+		// Per-host-page protection policy.  A partial host page starts out
+		// protected like any other page; repeated false-sharing faults on the
+		// page retire it to hash-on-use, which removes the fault cost at the
+		// price of hashing the section on lookup.  The counters are cumulative
+		// so a diagnostics run can see whether either policy is active.
+		constexpr u32 page_policy_hash_on_use_bit = 1u << 31;
+		constexpr u32 page_policy_fault_count_mask = 0xFFFFu;
+		constexpr u32 page_policy_partial_count_shift = 16;
+		constexpr u32 page_policy_partial_count_mask = 0x7FFFu;
+		constexpr u32 false_share_fault_threshold = 16;
+
+		struct host_page_policy_table
+		{
+			u64 page_size = 0;
+			u64 page_shift = 0;
+			u64 page_count = 0;
+			std::unique_ptr<std::atomic<u32>[]> entries;
+			std::atomic<u64> partial_sections{0};
+			std::atomic<u64> false_share_faults{0};
+			std::atomic<u64> hash_on_use_pages{0};
+
+			host_page_policy_table()
+			{
+				page_size = static_cast<u64>(utils::get_page_size());
+				page_shift = 0;
+				for (u64 s = page_size; s > 1; s >>= 1)
+				{
+					++page_shift;
+				}
+
+				page_count = (1ull << 32) >> page_shift;
+				entries = std::make_unique<std::atomic<u32>[]>(page_count);
+
+				for (u64 i = 0; i < page_count; ++i)
+				{
+					entries[i].store(0, std::memory_order_relaxed);
+				}
+			}
+		};
+
+		host_page_policy_table& host_page_policy()
+		{
+			static host_page_policy_table table;
+			return table;
+		}
+
+		u32 host_page_index(const host_page_policy_table& table, u32 address)
+		{
+			const u32 start = address & ~static_cast<u32>(table.page_size - 1);
+			return static_cast<u32>(static_cast<u64>(start) >> table.page_shift);
+		}
+
+		bool page_is_hash_on_use(const host_page_policy_table& table, u32 address)
+		{
+			const u32 index = host_page_index(table, address);
+
+			if (index >= table.page_count)
+			{
+				return false;
+			}
+
+			return (table.entries[index].load(std::memory_order_acquire) & page_policy_hash_on_use_bit) != 0;
+		}
+
+		void note_partial_page(host_page_policy_table& table, u32 address)
+		{
+			const u32 index = host_page_index(table, address);
+
+			if (index >= table.page_count)
+			{
+				return;
+			}
+
+			auto& entry = table.entries[index];
+			u32 value = entry.load(std::memory_order_relaxed);
+
+			for (;;)
+			{
+				const u32 partial = (value >> page_policy_partial_count_shift) & page_policy_partial_count_mask;
+
+				if (partial == page_policy_partial_count_mask)
+				{
+					break;
+				}
+
+				const u32 next = value + (1u << page_policy_partial_count_shift);
+
+				if (entry.compare_exchange_weak(value, next, std::memory_order_relaxed))
+				{
+					break;
+				}
+			}
+		}
+
+		void note_false_share_fault_impl(host_page_policy_table& table, u32 address)
+		{
+			const u32 index = host_page_index(table, address);
+
+			if (index >= table.page_count)
+			{
+				return;
+			}
+
+			table.false_share_faults.fetch_add(1, std::memory_order_relaxed);
+
+			auto& entry = table.entries[index];
+			u32 value = entry.load(std::memory_order_relaxed);
+
+			for (;;)
+			{
+				const u32 faults = value & page_policy_fault_count_mask;
+				u32 next = value;
+
+				if (faults < page_policy_fault_count_mask)
+				{
+					next = (value & ~page_policy_fault_count_mask) | (faults + 1);
+				}
+
+				if (faults + 1 >= false_share_fault_threshold)
+				{
+					next |= page_policy_hash_on_use_bit;
+				}
+
+				if (next == value)
+				{
+					break;
+				}
+
+				if (entry.compare_exchange_weak(value, next, std::memory_order_relaxed))
+				{
+					if (!(value & page_policy_hash_on_use_bit) && (next & page_policy_hash_on_use_bit))
+					{
+						table.hash_on_use_pages.fetch_add(1, std::memory_order_relaxed);
+					}
+
+					break;
+				}
+			}
+		}
+
+		// Whether a guest range covers whole host pages.
 		bool covers_host_pages(const address_range32& range)
 		{
 			if (!range.valid())
@@ -38,6 +172,92 @@ namespace rsx
 
 			return (start % page) == 0 && (end % page) == 0;
 		}
+	}
+
+	section_protection_counters get_section_protection_counters()
+	{
+		const auto& table = host_page_policy();
+
+		return {
+			.partial_sections = table.partial_sections.load(std::memory_order_relaxed),
+			.false_share_faults = table.false_share_faults.load(std::memory_order_relaxed),
+			.hash_on_use_pages = table.hash_on_use_pages.load(std::memory_order_relaxed),
+		};
+	}
+
+	bool host_page_prefers_hash_on_use(u32 address)
+	{
+		return page_is_hash_on_use(host_page_policy(), address);
+	}
+
+	void note_false_share_fault(u32 address)
+	{
+		note_false_share_fault_impl(host_page_policy(), address);
+	}
+
+	address_range32 plan_section_mprotect_range(const address_range32& data, const address_range32& locked_range, bool page_aligned_trait, utils::protection prot, bool hash_all)
+	{
+		if (!data.valid() || !locked_range.valid())
+		{
+			return {};
+		}
+
+		if (prot == utils::protection::no)
+		{
+			return locked_range;
+		}
+
+		if (hash_all)
+		{
+			return {};
+		}
+
+		if (!page_aligned_trait || covers_host_pages(data))
+		{
+			return locked_range;
+		}
+
+		const u64 page = static_cast<u64>(utils::get_page_size());
+		const u64 data_end = static_cast<u64>(data.end) + 1;
+		const u32 first_page = static_cast<u32>(static_cast<u64>(data.start) & ~(page - 1));
+		const u32 last_page = static_cast<u32>(static_cast<u64>(data.end) & ~(page - 1));
+		const bool head_partial = (static_cast<u64>(data.start) % page) != 0;
+		const bool tail_partial = (data_end % page) != 0;
+
+		if (first_page == last_page)
+		{
+			// The whole section fits in one host page.  It is partial unless
+			// the data happens to cover the page exactly (handled above).
+			if (head_partial || tail_partial)
+			{
+				if (page_is_hash_on_use(host_page_policy(), first_page))
+				{
+					return {};
+				}
+			}
+
+			return locked_range;
+		}
+
+		u64 lock_start = locked_range.start;
+		u64 lock_end = locked_range.end;
+
+		if (head_partial && page_is_hash_on_use(host_page_policy(), first_page))
+		{
+			lock_start = static_cast<u64>(first_page) + page;
+		}
+
+		if (tail_partial && page_is_hash_on_use(host_page_policy(), last_page))
+		{
+			lock_end = static_cast<u64>(last_page) - 1;
+		}
+
+		if (lock_start > lock_end)
+		{
+			return {};
+		}
+
+		return address_range32::start_end(static_cast<u32>(lock_start), static_cast<u32>(lock_end));
 	}
 
 	void buffered_section::init_lockable_range(const address_range32& range)
@@ -63,24 +283,52 @@ namespace rsx
 		cpu_range = address_range32(memory_range);
 		confirmed_range.invalidate();
 		locked_range.invalidate();
+		mprotect_range.invalidate();
 
 		protection = utils::protection::rw;
 		protection_strat = section_protection_strategy::lock;
+		page_aligned_trait = requires_page_aligned_protection;
+		mem_hash = 0;
 		locked = false;
 
 		init_lockable_range(cpu_range);
 
-		// The sub-page condition only exists because Apple's 16 KB pages make a
-		// typical 4 KB guest unit share its host page with a neighbour.  On a 4 KB
-		// host page most read-only sections would otherwise move to hash
-		// protection, which is a full-range hash per lookup on every backend
-		// The Metal texture-cache traits own the condition, so a
-		// Vulkan or GL backend on the same host keeps the upstream strategy.
-		if (memory_range.length() < min_lockable_data_size ||
-			(requires_page_aligned_protection && !covers_host_pages(memory_range)))
+		const bool partial_host_pages = requires_page_aligned_protection && !covers_host_pages(memory_range);
+
+		if (memory_range.length() < min_lockable_data_size)
 		{
 			protection_strat = section_protection_strategy::hash;
-			mem_hash = 0;
+		}
+		else if (partial_host_pages)
+		{
+			protection_strat = section_protection_strategy::hybrid;
+		}
+
+		if (partial_host_pages)
+		{
+			register_partial_policy();
+		}
+	}
+
+	void buffered_section::register_partial_policy()
+	{
+		auto& table = host_page_policy();
+		table.partial_sections.fetch_add(1, std::memory_order_relaxed);
+
+		const u64 page = static_cast<u64>(utils::get_page_size());
+		const u64 start = cpu_range.start;
+		const u64 end = static_cast<u64>(cpu_range.end) + 1;
+		const u32 first_page = static_cast<u32>(start & ~(page - 1));
+		const u32 last_page = static_cast<u32>(static_cast<u64>(cpu_range.end) & ~(page - 1));
+
+		if ((start % page) != 0)
+		{
+			note_partial_page(table, first_page);
+		}
+
+		if ((end % page) != 0 && (last_page != first_page || (start % page) == 0))
+		{
+			note_partial_page(table, last_page);
 		}
 	}
 
@@ -91,6 +339,16 @@ namespace rsx
 		cpu_range.invalidate();
 		confirmed_range.invalidate();
 		locked_range.invalidate();
+		mprotect_range.invalidate();
+		mem_hash = 0;
+	}
+
+	void buffered_section::compute_mprotect_range(utils::protection new_prot)
+	{
+		const address_range32 data = confirmed_range.valid() ? confirmed_range : cpu_range;
+		const bool hash_all = (protection_strat == section_protection_strategy::hash);
+
+		mprotect_range = plan_section_mprotect_range(data, locked_range, page_aligned_trait, new_prot, hash_all);
 	}
 
 	void buffered_section::protect(utils::protection new_prot, bool force)
@@ -100,51 +358,84 @@ namespace rsx
 		ensure(locked_range.is_page_range());
 		AUDIT(!confirmed_range.valid() || confirmed_range.inside(cpu_range));
 
+		const address_range32 old_mprotect = mprotect_range;
+
 #ifdef TEXTURE_CACHE_DEBUG
-		if (new_prot != protection || force)
+		if (locked && old_mprotect.valid())
 		{
-			if (locked && !force) // When force=true, it is the responsibility of the caller to remove this section from the checker refcounting
-				tex_cache_checker.remove(locked_range, protection);
-			if (new_prot != utils::protection::rw)
-				tex_cache_checker.add(locked_range, new_prot);
+			tex_cache_checker.remove(old_mprotect, protection);
 		}
 #endif // TEXTURE_CACHE_DEBUG
 
-		if (new_prot == utils::protection::no)
+		if (new_prot == utils::protection::rw)
 		{
-			// Override
-			protection_strat = section_protection_strategy::lock;
+			if (old_mprotect.valid())
+			{
+				rsx::memory_protect(old_mprotect, utils::protection::rw);
+			}
+
+			mprotect_range.invalidate();
+			mem_hash = 0;
+			protection = utils::protection::rw;
+			locked = false;
+			confirmed_range.invalidate();
+			return;
 		}
 
-		if (protection_strat == section_protection_strategy::lock)
+		compute_mprotect_range(new_prot);
+
+		// A partial page may have retired to hash-on-use, or a confirmed range
+		// may have grown.  Release pages that are no longer in the protected set
+		// before applying the new protection.
+		if (old_mprotect.valid() && old_mprotect != mprotect_range)
 		{
-			rsx::memory_protect(locked_range, new_prot);
+			if (!mprotect_range.valid())
+			{
+				rsx::memory_protect(old_mprotect, utils::protection::rw);
+			}
+			else
+			{
+				if (old_mprotect.start < mprotect_range.start)
+				{
+					const u32 end = std::min(old_mprotect.end, mprotect_range.start - 1);
+					rsx::memory_protect(address_range32::start_end(old_mprotect.start, end), utils::protection::rw);
+				}
+
+				if (old_mprotect.end > mprotect_range.end)
+				{
+					const u32 start = std::max(old_mprotect.start, mprotect_range.end + 1);
+					rsx::memory_protect(address_range32::start_end(start, old_mprotect.end), utils::protection::rw);
+				}
+			}
 		}
-		else if (new_prot != utils::protection::rw)
+
+		if (mprotect_range.valid())
+		{
+			rsx::memory_protect(mprotect_range, new_prot);
+#ifdef TEXTURE_CACHE_DEBUG
+			tex_cache_checker.add(mprotect_range, new_prot);
+#endif // TEXTURE_CACHE_DEBUG
+		}
+
+		const address_range32 data = confirmed_range.valid() ? confirmed_range : cpu_range;
+
+		if (has_hash_range(data))
 		{
 			mem_hash = fast_hash_internal();
 		}
+		else
+		{
+			mem_hash = 0;
+		}
 
 		protection = new_prot;
-		locked = (protection != utils::protection::rw);
-
-		if (!locked)
-		{
-			// Unprotect range also invalidates secured range
-			confirmed_range.invalidate();
-		}
+		locked = true;
 	}
 
 	void buffered_section::protect(utils::protection prot, const std::pair<u32, u32>& new_confirm)
 	{
 		// new_confirm.first is an offset after cpu_range.start
 		// new_confirm.second is the length (after cpu_range.start + new_confirm.first)
-
-#ifdef TEXTURE_CACHE_DEBUG
-		// We need to remove the lockable range from page_info as we will be re-protecting with force==true
-		if (locked)
-			tex_cache_checker.remove(locked_range, protection);
-#endif
 
 		// Save previous state to compare for changes
 		const auto prev_confirmed_range = confirmed_range;
@@ -178,12 +469,16 @@ namespace rsx
 	void buffered_section::discard()
 	{
 #ifdef TEXTURE_CACHE_DEBUG
-		if (locked)
-			tex_cache_checker.remove(locked_range, protection);
+		if (locked && mprotect_range.valid())
+		{
+			tex_cache_checker.remove(mprotect_range, protection);
+		}
 #endif
 
 		protection = utils::protection::rw;
 		confirmed_range.invalidate();
+		mprotect_range.invalidate();
+		mem_hash = 0;
 		locked = false;
 	}
 
@@ -202,9 +497,34 @@ namespace rsx
 		}
 	}
 
-	u64 buffered_section::fast_hash_internal() const
+	bool buffered_section::has_hash_range(const address_range32& data) const
 	{
-		const auto hash_range = confirmed_range.valid() ? confirmed_range : cpu_range;
+		if (!data.valid())
+		{
+			return false;
+		}
+
+		if (!mprotect_range.valid())
+		{
+			return true;
+		}
+
+		return data.start < mprotect_range.start || data.end > mprotect_range.end;
+	}
+
+	bool buffered_section::has_hashed_range() const
+	{
+		if (!locked)
+		{
+			return false;
+		}
+
+		const address_range32 data = confirmed_range.valid() ? confirmed_range : cpu_range;
+		return has_hash_range(data);
+	}
+
+	u64 buffered_section::fast_hash_range(const address_range32& hash_range, usz seed) const
+	{
 		const auto hash_length = hash_range.length();
 		const auto cycles = hash_length / 8;
 		auto rem = hash_length % 8;
@@ -212,10 +532,10 @@ namespace rsx
 		auto src = get_ptr<const char>(hash_range.start);
 		auto data64 = reinterpret_cast<const u64*>(src);
 
-		// This runs for a section that cannot own its host pages, which on
-		// Apple silicon is most textures (16 KB host page over 4 KB guest units).
-		// The hash covers every byte either way: sampling would be faster and
-		// could silently miss a write, which is not acceptable for a texture.
+		// The hash covers every byte: sampling would be faster and could
+		// silently miss a write, which is not acceptable for a texture.  For a
+		// hybrid section only the pages that are not write-protected are hashed,
+		// so the loop covers the partial edges rather than the whole range.
 		// A backend that advertises the multilane hash breaks the serial
 		// multiply chain into four lanes so the loop is limited by the load,
 		// not by dependency latency.  Other backends keep the
@@ -226,7 +546,7 @@ namespace rsx
 
 		if (multilane_hash)
 		{
-			usz h0 = rpcs3::fnv_seed;
+			usz h0 = seed;
 			usz h1 = rpcs3::hash64(h0, 0x9e3779b97f4a7c15ull);
 			usz h2 = rpcs3::hash64(h0, 0xc2b2ae3d27d4eb4full);
 			usz h3 = rpcs3::hash64(h0, 0x165667b19e3779f9ull);
@@ -249,7 +569,7 @@ namespace rsx
 		}
 		else
 		{
-			hash = rpcs3::fnv_seed;
+			hash = seed;
 
 			for (unsigned i = 0; i < cycles; ++i)
 			{
@@ -285,6 +605,43 @@ namespace rsx
 		return hash;
 	}
 
+	u64 buffered_section::fast_hash_internal() const
+	{
+		const address_range32 data = confirmed_range.valid() ? confirmed_range : cpu_range;
+		usz hash = rpcs3::fnv_seed;
+
+		if (!mprotect_range.valid())
+		{
+			return fast_hash_range(data, hash);
+		}
+
+		bool hashed = false;
+
+		if (data.start < mprotect_range.start)
+		{
+			const u32 end = std::min(data.end, mprotect_range.start - 1);
+
+			if (data.start <= end)
+			{
+				hash = fast_hash_range(address_range32::start_end(data.start, end), hash);
+				hashed = true;
+			}
+		}
+
+		if (data.end > mprotect_range.end)
+		{
+			const u32 start = std::max(data.start, mprotect_range.end + 1);
+
+			if (start <= data.end)
+			{
+				hash = fast_hash_range(address_range32::start_end(start, data.end), hash);
+				hashed = true;
+			}
+		}
+
+		return hashed ? hash : 0;
+	}
+
 	bool buffered_section::is_locked(bool actual_page_flags) const
 	{
 		if (!actual_page_flags || !locked)
@@ -292,12 +649,19 @@ namespace rsx
 			return locked;
 		}
 
-		return (protection_strat == section_protection_strategy::lock);
+		return mprotect_range.valid();
 	}
 
 	bool buffered_section::sync() const
 	{
-		if (protection_strat == section_protection_strategy::lock || !locked)
+		if (!locked)
+		{
+			return true;
+		}
+
+		const address_range32 data = confirmed_range.valid() ? confirmed_range : cpu_range;
+
+		if (!has_hash_range(data))
 		{
 			return true;
 		}

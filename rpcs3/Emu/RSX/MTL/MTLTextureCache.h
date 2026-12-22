@@ -42,8 +42,9 @@ namespace mtl
 		static constexpr bool requires_feedback_loop_copy = true;
 
 		// Apple Silicon uses 16 KB host pages, so a 4 KB guest unit can share
-		// its page with a neighbour.  A section that does not cover whole host
-		// pages takes hash protection instead of a page lock.
+		// its page with a neighbour.  The texture cache plans protection per
+		// host page: whole pages are write-protected, partial pages start
+		// protected and retire to hash-on-use after repeated false sharing.
 		static constexpr bool requires_page_aligned_protection = true;
 	};
 
@@ -1089,18 +1090,7 @@ namespace mtl
 
 		bool render_target_format_is_compatible(texture* tex, u32 gcm_format) override
 		{
-			if (tex->pixel_format() == get_texture_format(gcm_format, m_supports_bc))
-			{
-				return true;
-			}
-
-			// Any depth surface can serve any depth request.  The shader samples the
-			// plane as a depth value, so the surface's own precision is what the guest
-			// gets; the request only names the pack it would have been uploaded from.
-			// Vulkan accepts the same depth set.  Its
-			// colour/depth pairs cannot be mirrored: Metal cannot view a depth texture
-			// as a colour one, and the sampler's channel swizzle is per-format.
-			return is_depth_format(tex->pixel_format()) && rsx::helpers::is_gcm_depth_format(gcm_format);
+			return texture_format_is_compatible(tex->pixel_format(), gcm_format, m_supports_bc);
 		}
 
 		void prepare_for_dma_transfers(command_recorder&) override

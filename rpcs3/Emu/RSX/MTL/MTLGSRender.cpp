@@ -186,15 +186,21 @@ namespace mtl
 	bool MTLGSRender::on_init()
 	{
 
-		if (g_abandoned_worker.load(std::memory_order_acquire))
+		if (const u32 abandoned = g_abandoned_workers.load(std::memory_order_acquire))
 		{
-			// A previous session's link worker could not be stopped and still owns
-			// a compiler.  Creating a second one beside it is undefined on this
-			// driver, so the backend refuses to start.  The core turns the
-			// false return into a stopped RSX thread and a UI-visible error instead
-			// of terminating the process.
-			rsx_log.error("Metal 4 cannot start after an abandoned shader worker; restart RPCS3");
-			return false;
+			// An abandoned link worker still holds an earlier compiler.  On a
+			// release where concurrent compilers are safe the new device can
+			// coexist with it; on any other system creating a second compiler
+			// beside it is undefined on the driver, so the backend refuses to
+			// start.  The core turns the false return into a stopped RSX thread
+			// and a UI-visible error instead of terminating the process.
+			if (!concurrent_compilers_safe())
+			{
+				rsx_log.error("Metal 4 cannot start after an abandoned shader worker; restart RPCS3");
+				return false;
+			}
+
+			rsx_log.warning("Metal 4: %u abandoned shader worker(s) still hold an earlier compiler; starting a new device on a release where concurrent compilers are safe", abandoned);
 		}
 
 		m_device = device::create();
@@ -229,11 +235,13 @@ namespace mtl
 		m_frame_resources->resources.init(*m_device, active_frame_slot_count());
 
 		// Window: a guest range mapped after the window import gets a fresh
-		// no-copy import.  The guest's mapping thread only queues the range.
-		mtl::set_guest_mapping_owner(&m_frame_resources->resources);
-		RSX(m_ctx)->set_guest_memory_mapped_handler([](u32 address, u32 size)
+		// no-copy import.  The guest's mapping thread only queues the range on
+		// the layer; teardown drops the handler first, which waits for a call
+		// already running, before the layer is destroyed.
+		resource_manager* mapping_target = &m_frame_resources->resources;
+		RSX(m_ctx)->set_guest_memory_mapped_handler([mapping_target](u32 address, u32 size)
 		{
-			mtl::note_guest_mapping_range(address, size);
+			mapping_target->note_guest_mapping(address, size);
 		});
 		m_frame_resources->textures.set_bc_texture_support(m_frame_resources->resources.supports_bc_texture_compression());
 		m_frame_resources->textures.set_memory_tier_multiplier(m_device->memory_tier_multiplier());
@@ -381,7 +389,7 @@ namespace mtl
 			&m_frame_resources->jobs, msl_entry_point, msl_entry_point, false, &m_device->lost_flag(),
 			&m_frame_resources->flexible_pipelines };
 		m_frame_resources->programs.set_preload_jobs(&m_frame_resources->jobs);
-		m_frame_resources->interpreter.init(m_device->compiler(), m_device->pipeline_task_options(),
+		m_frame_resources->interpreter.init(m_device->fixed_compiler(), m_device->pipeline_task_options(),
 			&m_frame_resources->jobs, &m_device->lost_flag());
 
 		if (!RSX(m_ctx)->overlay_manager())
@@ -443,6 +451,12 @@ namespace mtl
 			{
 				rsx_log.error("Metal 4: %s; leaking the GPU objects rather than freeing memory the queue may still read", reason);
 				release_cpu_state_on_loss();
+
+				if (rsx::thread* thread = RSX(m_ctx))
+				{
+					thread->set_guest_memory_mapped_handler({});
+				}
+
 				rsx::mm_flush();
 				m_present_resources.release();
 				m_frame_resources.release();
@@ -552,7 +566,6 @@ namespace mtl
 				thread->set_guest_memory_mapped_handler({});
 			}
 
-			mtl::set_guest_mapping_owner(nullptr);
 			m_frame_resources->resources.shutdown();
 			m_frame_resources.reset();
 		}
@@ -709,10 +722,18 @@ bool MTLGSRender::queue_recovery_exhausted()
 	{
 		// This is the CPU-only teardown stage of the loss lifecycle.  The
 		// transition is what lets every subsystem assert that no GPU call below
-		// may use the device; the work itself is the same as before.
+		// may use the device; the work itself is the same as before.  Only the
+		// caller that starts the drain may release the CPU state.
 		if (m_device)
 		{
-			m_device->lifecycle().begin_drain();
+			if (!m_device->lifecycle().begin_drain())
+			{
+				return;
+			}
+
+			// The lifecycle now reports the device as lost to every subsystem;
+			// the hot flag is its view and must agree.
+			m_device->lost_flag().store(true, std::memory_order_release);
 		}
 
 		// The guest pages a texture section locked are still write-protected on
@@ -754,9 +775,9 @@ bool MTLGSRender::queue_recovery_exhausted()
 		}
 
 		// The CPU state is released; the renderer is now replaceable.
-		if (m_device)
+		if (m_device && !m_device->lifecycle().note_replaced())
 		{
-			m_device->lifecycle().note_replaced();
+			rsx_log.error("Metal 4: CPU state was released without a started drain");
 		}
 	}
 
@@ -942,9 +963,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 		// A rotation happens only here: the frame boundary is the one point where
 		// no draw is mid-encode.  A retired generation is flushed to its own file,
 		// so a crash loses at most the pipelines compiled since the previous
-		// boundary. The call is unconditional; the device resets its
-		// idle window when the registry is busy, so only a continuous idle period
-		// can flush the boot generation.
+		// boundary.  The call is unconditional; the device checks that the
+		// registry is idle and that the count or time threshold is reached.
 		if (m_device)
 		{
 			m_device->maybe_rotate_archive(m_frame_resources->jobs.published_total(), m_frame_resources->jobs.idle());

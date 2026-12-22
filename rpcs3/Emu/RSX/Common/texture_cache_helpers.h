@@ -117,6 +117,7 @@ namespace rsx
 			case CELL_GCM_TEXTURE_DEPTH16_FLOAT:
 				return gcm_format;
 			case CELL_GCM_TEXTURE_A8R8G8B8:
+			case CELL_GCM_TEXTURE_D8R8G8B8:
 				return CELL_GCM_TEXTURE_DEPTH24_D8;
 			case CELL_GCM_TEXTURE_X16:
 				//case CELL_GCM_TEXTURE_A4R4G4B4:

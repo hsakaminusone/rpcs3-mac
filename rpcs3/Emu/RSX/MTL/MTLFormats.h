@@ -18,6 +18,11 @@ namespace mtl
 	// through surface_is_swizzle_remapped().
 	MTL::PixelFormat get_surface_color_format(rsx::surface_color_format format);
 
+	// Whether the guest surface colour format has an explicit Metal mapping.
+	// Unknown colour and texture formats fall back to BGRA8 in release; a debug
+	// build fills the fallback with magenta so the unsupported format is visible.
+	bool is_known_surface_color_format(rsx::surface_color_format format);
+
 	// The guest-to-host channel map of a surface colour format, in A-R-G-B
 	// order so it composes with the RSX remap.  A
 	// guest channel the format does not store reads as one or zero.
@@ -53,10 +58,10 @@ namespace mtl
 	// 4-byte texel, and transfer arithmetic works in the guest grid.  Zero
 	// for a compressed or unknown format, so a bit-preserving copy can reject a
 	// layout it cannot name.
-	u32 get_texel_size(MTL::PixelFormat format);
+	u32 guest_texel_size(MTL::PixelFormat format);
 
 	// The size of one texel as the host stores it.  It differs from
-	// get_texel_size only where the host substitution is wider than the guest
+	// guest_texel_size only where the host substitution is wider than the guest
 	// format.
 	u32 host_texel_size(MTL::PixelFormat format);
 
@@ -92,9 +97,10 @@ namespace mtl
 	bool get_depth_texture_decode_format(u32 gcm_format, rsx::surface_depth_format2& format);
 
 	// Where the source words of a decode come from.  The guest window and the
-	// surface write-back hold big-endian guest words; the shared texture uploader
-	// has already swapped its staging buffer (Metal sets supports_byteswap = false),
-	// so the texture upload decodes host-native words.
+	// surface write-back hold big-endian guest words.  The texture uploader
+	// declares supports_byteswap = true, meaning the GPU exchanges the staging
+	// words before a decode that reads them through the kernel (host_native);
+	// the CPU fallback over untouched guest bytes reads guest_big_endian.
 	enum class source_order
 	{
 		guest_big_endian,
@@ -239,6 +245,21 @@ namespace mtl
 	// texture compression reads a DXT texture as expanded BGRA8, which is the same
 	// fallback Vulkan uses when the feature is absent.
 	MTL::PixelFormat get_texture_format(u32 gcm_format, bool supports_bc = true);
+
+	// Whether the guest texture format has an explicit Metal mapping.  See
+	// is_known_surface_color_format.
+	bool is_known_texture_format(u32 gcm_format, bool supports_bc = true);
+
+	// The BGRA8 word a debug build fills an unknown-format fallback image with:
+	// opaque magenta (B=FF, G=00, R=FF, A=FF in memory order).
+	inline constexpr u32 unknown_format_magenta_word = 0xFFFF00FFu;
+
+	// True when a texture already in `host` format can serve a sample request
+	// for `gcm_format` without a conversion copy.  A host format outside the
+	// exact map can still serve a request that samples through a view of the
+	// same class: a combined depth surface can satisfy a colour request that
+	// reads the depth plane, and a depth surface can satisfy any depth request.
+	bool texture_format_is_compatible(MTL::PixelFormat host, u32 gcm_format, bool supports_bc = true);
 
 	// The native channel order of a guest format, in A-R-G-B order so it composes
 	// with the RSX remap vector.

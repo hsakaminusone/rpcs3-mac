@@ -17,6 +17,7 @@
 
 #include "Metal/Metal.hpp"
 #include "MTLDeviceLifecycle.h"
+#include "MTLRef.h"
 
 namespace rsx
 {
@@ -57,6 +58,10 @@ namespace mtl
 		// is set the bounds are also applied to the encoder, so the draw no longer
 		// depends on the mirror for the test itself.
 		bool native_depth_bounds = false;
+		// The largest texture-buffer width the device accepts.  A no-copy guest
+		// import larger than this cannot be wrapped in a texture-buffer view, so a
+		// vertex stream over it keeps the ring copy.
+		u64 max_texture_buffer_length = 0;
 	};
 
 	// The RSX address space is 32-bit, so the guest projection is 4 GiB.
@@ -69,20 +74,29 @@ namespace mtl
 	// window against the working-set budget on small devices.  The buffer is
 	// the unprotected mirror (vm::g_sudo_addr): the no-copy import requires
 	// every page writable, and the protected guest view is not.
+	// The guest window covers the guest projection.  Its buffer is owned by
+	// this object and released with it.
 	struct guest_window
 	{
-		MTL::Buffer* buffer = nullptr;
+		ref<MTL::Buffer> buffer;
 		MTL::GPUAddress gpu_address = 0;
 		u32 base = 0;
 		u64 length = 0;
 
-		bool valid() const { return buffer != nullptr; }
+		bool valid() const { return buffer.get() != nullptr; }
 	};
 
-	// Set when a shader-job shutdown timed out and the link worker could not be
-	// stopped.  The worker still holds a compiler and program addresses, so a
-	// later init must not create a second device beside it.
-	extern std::atomic<bool> g_abandoned_worker;
+	// How many shader-job shutdowns timed out with the link worker still running.
+	// Each abandoned worker still holds a compiler and program addresses, so a
+	// later init must not create a second device beside it on a system where
+	// concurrent compilers are unsafe.  The count never falls: an abandoned
+	// worker cannot be joined, so it outlives the renderer that started it.
+	extern std::atomic<u32> g_abandoned_workers;
+
+	// True when this OS release is known to tolerate concurrent MTL4 compiler
+	// instances.  Before macOS 27 beta 5 they corrupted the heap; beta and seed
+	// builds carry a letter suffix on the OS build and are not releases.
+	bool concurrent_compilers_safe();
 
 	// Bump on any change to the MSL/GLSL the backend emits, so a stale archive is
 	// never loaded for a build that generates different code.
@@ -164,14 +178,14 @@ namespace mtl
 		// device-wide compile pool would take both and starve them.
 		static u32 performance_core_count();
 
-		MTL::Device* dev() const { return m_device; }
-		MTL4::CommandQueue* queue() const { return m_queue; }
+		MTL::Device* dev() const { return m_device.get(); }
+		MTL4::CommandQueue* queue() const { return m_queue.get(); }
 
 		// The present side's queue when it runs on its own thread.  A drawable
 		// wait on this queue then stalls only the present side, not the RSX
 		// thread's commits, and the present side waits on the RSX completion event
 		// for the frame it composes.
-		MTL4::CommandQueue* present_queue() const { return m_present_queue; }
+		MTL4::CommandQueue* present_queue() const { return m_present_queue.get(); }
 
 		// Replace a queue the GPU stopped accepting.  An ignored queue fails
 		// every later commit in microseconds while a fresh one in the same process
@@ -180,7 +194,13 @@ namespace mtl
 		// from feedback already in flight.  Null means the device itself is gone.
 		MTL4::CommandQueue* recreate_queue(bool present);
 		MTL4::Compiler* compiler() const { return m_compiler; }
-		MTL4::CompilerTaskOptions* pipeline_task_options() const { return m_task_options; }
+
+		// The compiler the fixed internal pipelines and the interpreter use.
+		// They live for the whole session, so they get a compiler without a
+		// serializer and the archived compiler can be rotated and retired.  On a
+		// system without rotation there is only one compiler and this is it.
+		MTL4::Compiler* fixed_compiler() const { return m_fixed_compiler ? m_fixed_compiler.get() : m_compiler; }
+		MTL4::CompilerTaskOptions* pipeline_task_options() const { return m_task_options.get(); }
 		const features& f() const { return m_features; }
 		const guest_window& window() const { return m_window; }
 		std::atomic<bool>& lost_flag()
@@ -189,7 +209,7 @@ namespace mtl
 		}
 		const std::atomic<bool>& lost_flag() const { return m_lost; }
 
-		// The explicit loss lifecycle (review VI section 7.3).  `lost_flag` stays
+		// The explicit loss lifecycle.  `lost_flag` stays
 		// the hot single-word query every subsystem already uses; this records the
 		// teardown stages beside it so the CPU-only path is asserted rather than
 		// inferred from which branch of on_shutdown ran.
@@ -205,10 +225,8 @@ namespace mtl
 		// compiled since the last rotation, because each retired generation is
 		// flushed to its own session file.  Called at a frame boundary with the
 		// shader-job count and whether the registry is idle; a compiler is never
-		// swapped under an in-flight link.  Generation zero is never retired: the
-		// interpreter and the fixed pipelines cache its pointer. It is
-		// flushed in place after the first five seconds of idle, so the boot storm
-		// reaches disk during the session rather than only at clean exit.
+		// swapped under an in-flight link.  Only retired generations are flushed:
+		// the current one keeps receiving compiles.
 		void maybe_rotate_archive(u64 compiled_pipelines, bool jobs_idle);
 
 		// The 16-bool contract struct, Metal 4 plan
@@ -260,8 +278,8 @@ namespace mtl
 		// generation only when no job can still use it.
 		struct archive_generation
 		{
-			MTL4::Compiler* compiler = nullptr;
-			MTL4::PipelineDataSetSerializer* serializer = nullptr;
+			ref<MTL4::Compiler> compiler;
+			ref<MTL4::PipelineDataSetSerializer> serializer;
 			bool flushed = false;
 		};
 
@@ -271,7 +289,7 @@ namespace mtl
 		// finish a boot-storm file.
 		struct flush_task
 		{
-			MTL4::PipelineDataSetSerializer* serializer = nullptr;
+			ref<MTL4::PipelineDataSetSerializer> serializer;
 			std::string path;
 		};
 		bool flush_generation(archive_generation& generation);
@@ -288,24 +306,20 @@ namespace mtl
 		std::string m_session_stamp;
 		u32 m_flush_index = 0;
 
-		MTL::Device* m_device = nullptr;
-		MTL4::CommandQueue* m_queue = nullptr;
-		MTL4::CommandQueue* m_present_queue = nullptr;
+		ref<MTL::Device> m_device;
+		ref<MTL4::CommandQueue> m_queue;
+		ref<MTL4::CommandQueue> m_present_queue;
 		// Queues replaced after a GPU fault.  They are released at teardown,
 		// not at replacement, because their feedback blocks may still arrive.
-		std::vector<MTL4::CommandQueue*> m_retired_queues;
-		// The generation new work uses.  Generation zero stays current until the
-		// first rotation and is never retired, because the interpreter holds it.
+		std::vector<ref<MTL4::CommandQueue>> m_retired_queues;
+		// The generation new work uses.  Generation zero is the archived
+		// compiler until the first rotation; after that it retires like any
+		// other because the interpreter holds `m_fixed_compiler` instead.
 		std::vector<archive_generation> m_generations;
 		u32 m_current_generation = 0;
 		std::chrono::steady_clock::time_point m_next_rotation{};
 		u64 m_pipelines_at_rotation = 0;
 		bool m_rotation_enabled = false;
-
-		// Generation zero is flushed in place after the first idle window.
-		// `m_idle_since` is reset whenever the registry is busy.
-		std::chrono::steady_clock::time_point m_idle_since{};
-		bool m_boot_archive_flushed = false;
 
 		// The archive writer.  Every task owns its serializer; the device only
 		// keeps the path inputs until the task is built.
@@ -318,10 +332,11 @@ namespace mtl
 		// Aliases of the current generation, kept so the hot accessors stay one
 		// load.  They are reassigned only on the RSX thread.
 		MTL4::Compiler* m_compiler = nullptr;
+		ref<MTL4::Compiler> m_fixed_compiler;
 		MTL4::PipelineDataSetSerializer* m_serializer = nullptr;
 
-		MTL4::Archive* m_archive = nullptr;
-		MTL4::CompilerTaskOptions* m_task_options = nullptr;
+		ref<MTL4::Archive> m_archive;
+		ref<MTL4::CompilerTaskOptions> m_task_options;
 		features m_features{};
 		guest_window m_window{};
 

@@ -307,6 +307,26 @@ TEST(MTLPassGraph, TransientDepthCompilesToDontCareAndCountsNoTraffic)
 	EXPECT_EQ(pass_graph.elisions(), 0u);
 }
 
+TEST(MTLPassGraph, ExplicitStoreActionIsNeverElided)
+{
+	// An explicit non-Unknown store action is final, so even a next pass that
+	// clears the same image must not rewrite it to DontCare.
+	graph pass_graph;
+	pass_graph.begin_segment();
+
+	graph::pass_use first = color_pass(key(1), false, 4096);
+	first.color[0].store_unknown = false;
+	pass_graph.begin_pass(first);
+
+	const graph::pass_use next = color_pass(key(1), false, 4096);
+	const graph::store_plan plan = pass_graph.plan_boundary(&next);
+
+	EXPECT_TRUE(plan.color_store[0]);
+	EXPECT_EQ(plan.elided_bytes, 0u);
+	EXPECT_EQ(pass_graph.store_bytes(), 4096u);
+	EXPECT_EQ(pass_graph.elisions(), 0u);
+}
+
 TEST(MTLPassGraph, TransientAttachmentNeverProvesAnOverwrite)
 {
 	// The next pass's tile-local image has no memory to replace, so it must not

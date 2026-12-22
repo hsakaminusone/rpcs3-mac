@@ -27,6 +27,7 @@ static_assert((MTL_GENERATOR_FP[0] >= '0' && MTL_GENERATOR_FP[0] <= '9') ||
 #include <dispatch/dispatch.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
@@ -52,7 +53,7 @@ namespace mtl
 		}
 	}
 
-	std::atomic<bool> g_abandoned_worker{false};
+	std::atomic<u32> g_abandoned_workers{0};
 
 	// The operating system's memory-pressure level: 0 normal, 1 warning,
 	// 2 critical.  Written by the dispatch source the device creates, read
@@ -254,6 +255,29 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		return fmt::format("%s (%s, code %lld)", text, domain, static_cast<long long>(error->code()));
 	}
 
+	// The largest texture-buffer width the device accepts.  Metal exposes it as
+	// `maxTextureBufferWidth`; the vendored bindings predate that property, so
+	// the selector is resolved once.
+	static u64 max_texture_buffer_length(MTL::Device* device)
+	{
+		if (!device)
+		{
+			return 0;
+		}
+
+		static const SEL selector = sel_registerName("maxTextureBufferWidth");
+		static const SEL responds = sel_registerName("respondsToSelector:");
+		using responds_type = bool (*)(const void*, SEL, SEL);
+
+		if (!reinterpret_cast<responds_type>(objc_msgSend)(device, responds, selector))
+		{
+			return 0;
+		}
+
+		using send_type = NS::UInteger (*)(const void*, SEL);
+		return static_cast<u64>(reinterpret_cast<send_type>(objc_msgSend)(device, selector));
+	}
+
 	// The OS build, not only its major version.  A point release can carry a
 	// different Metal compiler, and an archive keyed only on "27" would then load
 	// binaries another build produced.
@@ -268,6 +292,21 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		}
 
 		return std::string(build);
+	}
+
+	// Concurrent MTL4 compiler instances corrupted the heap before macOS 27
+	// beta 5.  The major version alone does not separate the betas from the fixed
+	// release, and beta and seed builds carry a letter suffix, so coexistence
+	// requires a 27+ release build.
+	bool concurrent_compilers_safe()
+	{
+		if (macos_major() < 27)
+		{
+			return false;
+		}
+
+		const std::string build = macos_build();
+		return !build.empty() && std::isdigit(static_cast<unsigned char>(build.back())) != 0;
 	}
 
 	// Two devices can share a registryID value across boots, and a machine
@@ -401,61 +440,22 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			m_removal_observer = nullptr;
 		}
 
-		// Release in dependency order: the task options name the archive, the
-		// compiler names the serializer, and the guest window is a view of the
-		// device's address space.
-		auto release = [](auto*& object)
-		{
-			if (object)
-			{
-				object->release();
-				object = nullptr;
-			}
-		};
-
-		release(m_task_options);
-		release(m_archive);
-
-		// The aliases name the current generation, so only the generations are
-		// released.
+		// Owned Metal objects release in reverse declaration order, which puts
+		// the task options before the archive, the compilers before the serializer
+		// generations that hold them, and the device last.
 		m_compiler = nullptr;
 		m_serializer = nullptr;
 
-		for (archive_generation& generation : m_generations)
-		{
-			release(generation.serializer);
-			release(generation.compiler);
-		}
+		// The window import's charge ends with the buffer; release it here so
+		// the ledger drops the 256 MB before the device itself goes.
+		m_window.buffer.reset();
 
-		m_generations.clear();
-
-		release(m_window.buffer);
 		if (m_window.length)
 		{
 			memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(m_window.length));
 		}
-		m_window.gpu_address = 0;
-		m_window.length = 0;
-		m_window_counted = 0;
 
-		// A replaced queue is released only here, so a feedback block that
-		// was delivered from it has finished by the time the device goes.
-		for (MTL4::CommandQueue* retired : m_retired_queues)
-		{
-			release(retired);
-		}
-
-		m_retired_queues.clear();
-
-		// A present fallback aliases the RSX queue, so it is released once.
-		if (m_present_queue == m_queue)
-		{
-			m_present_queue = nullptr;
-		}
-
-		release(m_present_queue);
-		release(m_queue);
-		release(m_device);
+		m_window = {};
 	}
 
 	MTL4::CommandQueue* device::recreate_queue(bool present)
@@ -478,9 +478,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		if (present)
 		{
-			if (m_present_queue && m_present_queue != m_queue)
+			if (m_present_queue && m_present_queue.get() != m_queue.get())
 			{
-				m_retired_queues.push_back(m_present_queue);
+				m_retired_queues.push_back(std::move(m_present_queue));
 			}
 
 			m_present_queue = queue;
@@ -489,17 +489,20 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		if (m_queue)
 		{
+			// The retired queue keeps its own reference until teardown.
 			m_retired_queues.push_back(m_queue);
 		}
 
 		// A present queue that fell back to the RSX queue follows the replacement;
 		// otherwise the present side keeps its own queue and is untouched.
-		if (m_present_queue == m_queue)
+		const bool present_follows = (m_present_queue.get() == m_queue.get());
+		m_queue = queue;
+
+		if (present_follows)
 		{
-			m_present_queue = queue;
+			m_present_queue = m_queue;
 		}
 
-		m_queue = queue;
 		return queue;
 	}
 
@@ -636,9 +639,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			// second no longer overwrites the earlier session's -0.bin.
 			m_session_stamp = fmt::format("%llu-%d", static_cast<unsigned long long>(std::time(nullptr)), static_cast<int>(::getpid()));
 
-			// Two compilers may coexist only on macOS 27 and later, where
-			// concurrent compilers no longer corrupt the heap.
-			m_rotation_enabled = macos_major() >= 27;
+			// Two compilers may coexist only on macOS 27 release builds, where
+			// concurrent compilation no longer corrupts the heap.
+			m_rotation_enabled = concurrent_compilers_safe();
 		}
 
 		const bool supports_flexible_pipelines = probe_flexible_pipelines(m_device);
@@ -657,10 +660,11 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			//
 			serializer_descriptor->setConfiguration(MTL4::PipelineDataSetSerializerConfigurationCaptureBinaries);
 			generation.serializer = m_device->newPipelineDataSetSerializer(serializer_descriptor);
+			serializer_descriptor->release();
 
 			if (generation.serializer)
 			{
-				descriptor->setPipelineDataSetSerializer(generation.serializer);
+				descriptor->setPipelineDataSetSerializer(generation.serializer.get());
 			}
 			else
 			{
@@ -668,9 +672,12 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			}
 		}
 
-		// One compiler per device: concurrent MTL4Compiler instances corrupt
-		// the heap on macOS 26.
+		// A second compiler only on a release where concurrent compilers are
+		// safe: the archived compiler is retired at each rotation, so the
+		// interpreter and fixed pipelines need one that stays alive for the
+		// whole session.
 		generation.compiler = m_device->newCompiler(descriptor, nullptr);
+		descriptor->release();
 		if (!generation.compiler)
 		{
 			rsx_log.error("Metal 4: MTL4 compiler creation failed");
@@ -678,10 +685,29 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			return false;
 		}
 
-		m_generations.push_back(generation);
-		m_compiler = generation.compiler;
-		m_serializer = generation.serializer;
+		m_generations.push_back(std::move(generation));
+		m_compiler = m_generations.back().compiler.get();
+		m_serializer = m_generations.back().serializer.get();
 		m_next_rotation = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+
+		// The interpreter and the fixed internal pipelines compile once and keep
+		// their compiler for the whole session, so they get a compiler without a
+		// serializer.  The archived compiler is then free to be retired at a
+		// rotation, and only idle generations are ever flushed.
+		if (m_rotation_enabled)
+		{
+			MTL4::CompilerDescriptor* fixed_descriptor = MTL4::CompilerDescriptor::alloc()->init();
+			m_fixed_compiler = m_device->newCompiler(fixed_descriptor, nullptr);
+			fixed_descriptor->release();
+
+			if (!m_fixed_compiler)
+			{
+				// Without a separate compiler the interpreter still holds
+				// generation zero, so rotation has to stay off.
+				rsx_log.error("Metal: the fixed-pipeline compiler was not created; archive rotation is off");
+				m_rotation_enabled = false;
+			}
+		}
 
 		open_pipeline_archive();
 
@@ -689,6 +715,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		m_features.compiler_ok = true;
 		m_features.supports_flexible_pipelines = supports_flexible_pipelines;
 		m_features.native_depth_bounds = m_device->supportsFamily(MTL::GPUFamily::GPUFamilyApple10);
+		m_features.max_texture_buffer_length = max_texture_buffer_length(m_device);
 
 		if (!import_guest_window())
 		{
@@ -831,10 +858,11 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		// compaction here: archives past the window are deleted outright, so a
 		// pipeline that only they carry is compiled again rather than recovered.
 		// The old comment claimed compaction never lost a pipeline, which this
-		// path never did.  Generation zero is never retired, so a session's boot
-		// storm stays in its own file and does not need a larger window.
+		// path never did.  Each generation is flushed when it retires, so a
+		// session's boot storm lands in its own file rather than needing a
+		// larger window.
 		constexpr usz keep = 32;
-		std::vector<MTL4::Archive*> archives;
+		std::vector<ref<MTL4::Archive>> archives;
 
 		// The URL and array objects are autoreleased; the RSX thread has no pool.
 		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
@@ -862,7 +890,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 				continue;
 			}
 
-			archives.push_back(archive);
+			archives.emplace_back(archive);
 		}
 
 		if (archives.empty())
@@ -871,15 +899,19 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			return false;
 		}
 
-		m_task_options = MTL4::CompilerTaskOptions::alloc()->init();
-		m_task_options->setLookupArchives(NS::Array::array(
-			reinterpret_cast<const NS::Object* const*>(archives.data()), archives.size()));
+		std::vector<const NS::Object*> lookup;
+		lookup.reserve(archives.size());
 
-		// The array retains each archive; drop the +1 that newArchive returned.
-		for (MTL4::Archive* archive : archives)
+		for (const ref<MTL4::Archive>& archive : archives)
 		{
-			archive->release();
+			lookup.push_back(reinterpret_cast<const NS::Object*>(archive.get()));
 		}
+
+		m_task_options = MTL4::CompilerTaskOptions::alloc()->init();
+		m_task_options->setLookupArchives(NS::Array::array(lookup.data(), lookup.size()));
+
+		// The array retains each archive.  The local references release the
+		// creation references when this function returns.
 
 		rsx_log.notice("Metal: %zu pipeline archive(s) loaded, newest %s", archives.size(), files.front().path);
 		pool->release();
@@ -902,9 +934,8 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		++m_flush_index;
 
 		flush_task task;
-		task.serializer = generation.serializer;
 		task.path = path;
-		generation.serializer = nullptr;
+		task.serializer = std::move(generation.serializer);
 
 		start_flush_worker();
 
@@ -1009,7 +1040,6 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			rsx_log.error("Metal: the pipeline archive %s was not written: %s", temporary, archive_error_text(error));
 			std::filesystem::remove(temporary, error_code);
 			pool->release();
-			task.serializer->release();
 			return;
 		}
 
@@ -1021,18 +1051,18 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		{
 			rsx_log.error("Metal: the pipeline archive %s could not be moved into place: %s", task.path, error_code.message());
 			std::filesystem::remove(temporary, error_code);
-			task.serializer->release();
 			return;
 		}
 
 		rsx_log.notice("Metal: pipeline archive written to %s", task.path);
-		task.serializer->release();
 	}
 
 	void device::flush_pipeline_archive()
 	{
-		// Every generation that has not been retired yet is written, including
-		// generation zero, which only reaches the disk here.
+		// Every generation still current is written, which includes generation
+		// zero when rotation never ran (a system with one compiler, or a short
+		// session).  The shader jobs have drained by the time this is called, so
+		// no compile can still hold a serializer.
 		for (archive_generation& generation : m_generations)
 		{
 			flush_generation(generation);
@@ -1048,29 +1078,10 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		if (!jobs_idle)
 		{
-			// Only a continuous idle window flushes the boot generation.
-			m_idle_since = {};
 			return;
 		}
 
 		const auto now = std::chrono::steady_clock::now();
-
-		if (!m_boot_archive_flushed)
-		{
-			if (m_idle_since == std::chrono::steady_clock::time_point{})
-			{
-				m_idle_since = now;
-			}
-			else if (now - m_idle_since >= std::chrono::seconds(5))
-			{
-				// Generation zero stays current: the interpreter and the fixed
-				// pipelines cached its pointer at init.  Flushing its serializer in
-				// place puts the boot storm on disk without swapping the compiler.
-				flush_generation(m_generations.front());
-				m_boot_archive_flushed = true;
-			}
-		}
-
 		const bool count_reached = compiled_pipelines >= m_pipelines_at_rotation + 256;
 		const bool time_reached = now >= m_next_rotation;
 
@@ -1079,9 +1090,11 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			return;
 		}
 
-		// A new serializer and compiler record the next window.  Generation zero is
-		// never retired: the interpreter and the fixed pipelines hold it for the
-		// whole session, so flushing it here would race their compiles.
+		// The new serializer and compiler record the next window.  The retired
+		// generation is idle, so no link can still be using its compiler; its
+		// serializer is flushed now, which is the crash-safe window.  The
+		// interpreter and fixed pipelines hold the serializer-less compiler, so
+		// generation zero retires like any other.
 		archive_generation next;
 
 		if (!m_archive_prefix.empty())
@@ -1095,10 +1108,11 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		if (next.serializer)
 		{
-			descriptor->setPipelineDataSetSerializer(next.serializer);
+			descriptor->setPipelineDataSetSerializer(next.serializer.get());
 		}
 
 		next.compiler = m_device->newCompiler(descriptor, nullptr);
+		descriptor->release();
 
 		if (!next.compiler)
 		{
@@ -1111,32 +1125,21 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		// window.  The index is captured before the push, because the vector
 		// may reallocate and a reference would dangle.
 		const u32 retired_index = m_current_generation;
-		m_generations.push_back(next);
+		m_generations.push_back(std::move(next));
 		m_current_generation = static_cast<u32>(m_generations.size()) - 1;
-		m_compiler = next.compiler;
-		m_serializer = next.serializer;
+		m_compiler = m_generations.back().compiler.get();
+		m_serializer = m_generations.back().serializer.get();
 		m_pipelines_at_rotation = compiled_pipelines;
 		m_next_rotation = std::chrono::steady_clock::now() + std::chrono::minutes(5);
 
-		// Generation zero is the interpreter's; only later generations are
-		// retired, flushed and released.  The release bounds the memory a long
-		// session would otherwise keep in dead compilers.
-		if (retired_index != 0)
+		// Every generation is retired the same way, including generation zero.
+		// The release bounds the memory a long session would otherwise keep in
+		// dead compilers.
 		{
 			archive_generation& retired = m_generations[retired_index];
 			flush_generation(retired);
-
-			if (retired.serializer)
-			{
-				retired.serializer->release();
-				retired.serializer = nullptr;
-			}
-
-			if (retired.compiler)
-			{
-				retired.compiler->release();
-				retired.compiler = nullptr;
-			}
+			retired.serializer.reset();
+			retired.compiler.reset();
 		}
 	}
 

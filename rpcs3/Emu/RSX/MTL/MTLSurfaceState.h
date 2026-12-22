@@ -55,11 +55,6 @@ namespace mtl
 		//
 		bool clear_stencil_fast = true;
 
-		// Extent.  The surface clip is authoritative; the SET_SURFACE_FORMAT log2
-		// fields are not.
-		u16 width() const { return clip_width; }
-		u16 height() const { return clip_height; }
-
 		u8 sample_count() const;
 		u32 color_attachment_count() const;
 		bool has_stencil() const;
@@ -73,11 +68,6 @@ namespace mtl
 	// Read the core-decoded framebuffer layout.  The window offset and the actual
 	// pitch are already applied there, so no register arithmetic happens here.
 	surface_state capture_surface_state(const rsx::context& ctx);
-
-	// Set the format, the extent and the sample count on a texture descriptor
-	// The caller sets the storage mode and the usage; this fills only the
-	// surface's own fields.
-	void fill_texture_descriptor(MTL::TextureDescriptor* descriptor, const surface_state& state, bool depth);
 }
 
 #endif // RSX_ENABLE_METAL4

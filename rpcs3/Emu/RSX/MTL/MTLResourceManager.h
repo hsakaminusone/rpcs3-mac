@@ -191,14 +191,6 @@ namespace mtl
 		bool m_request_pending = false;
 	};
 
-	class resource_manager;
-
-	// Window bridges the guest mapping thread to the live resource layer.  The
-	// owner is set by on_init and cleared before the layer is destroyed, so a late
-	// notification cannot reach a freed manager.
-	void set_guest_mapping_owner(resource_manager* owner);
-	void note_guest_mapping_range(u32 address, u32 size);
-
 	// The resource layer.  A buffer or a texture is
 	// sub-allocated from the placement heap for its storage class.  Guest memory is
 	// never a texture source, so surfaces and textures are copies.
@@ -235,6 +227,9 @@ namespace mtl
 		}
 
 		MTL::Buffer* new_buffer(u64 length, MTL::StorageMode storage, mem_class type = mem_class::count);
+		// The descriptor is an in/out argument: its storage mode is set to
+		// `storage` before allocation, so a caller must not reuse it expecting the
+		// previous mode to survive.
 		MTL::Texture* new_texture(MTL::TextureDescriptor* descriptor, MTL::StorageMode storage, mem_class type = mem_class::count);
 
 		// The heap span a texture with this descriptor will occupy, without
@@ -286,6 +281,14 @@ namespace mtl
 		// it.  A block import is used only when it covers the whole range; a partial
 		// cover would read the wrong physical pages past its end.
 		MTL::Buffer* guest_buffer_for(u32 address, u64 length, u32& offset);
+
+		// A read-only texture-buffer view over the no-copy import that already
+		// backs `[address, address + length)`.  `view_base` is the guest address
+		// the view starts at and `offset` is `address - view_base`.  Null when no
+		// existing import covers the range, or the import is larger than the
+		// device's maximum texture-buffer length.  No new import is created: a
+		// range without one keeps the staging copy.
+		MTL::Texture* guest_texture_for(u32 address, u64 length, u32& view_base, u32& offset);
 
 		// A CPU pointer into the same backing for the surface decoders, or null when
 		// the range is not inside the window.
@@ -368,6 +371,20 @@ namespace mtl
 		// object created now.
 		void set_open_commit_value(u64 value) { m_open_commit_value = value; }
 
+		// Debug-only CPU write guard.  note_use records the completion value of
+		// the commit being recorded when a tracked resource becomes visible to
+		// the GPU.  cpu_write_check asserts that the last such value has been
+		// reached by the completion event, so a CPU write cannot race work that
+		// still names the resource.
+#ifndef NDEBUG
+		void note_use(MTL::Resource* resource);
+		void cpu_write_check(MTL::Resource* resource) const;
+#else
+		void note_use(MTL::Resource*) {}
+		void cpu_write_check(MTL::Resource*) const {}
+#endif
+		u64 signaled_value() const;
+
 		// A composition's claim on what it samples.  The snapshot takes a
 		// ticket, the release of an object the composition reads names it,
 		// and the present thread settles it with the composition's timeline
@@ -436,6 +453,8 @@ namespace mtl
 			u64 offset = 0;
 			u64 size = 0;
 			mem_class type = mem_class::heap_shared;
+			// Debug-only last commit value that named this allocation.
+			u64 last_use = 0;
 		};
 
 		void track(MTL::Allocation* allocation, heap_pool& pool, u32 block, u64 offset, u64 size, mem_class type);
@@ -448,6 +467,7 @@ namespace mtl
 		const device* m_owner_device = nullptr;
 		std::atomic<bool> m_allocation_refused{false};
 		MTL::Buffer* m_guest = nullptr;
+		MTL::Texture* m_window_view = nullptr;
 		bool m_supports_bc = true;
 		residency_manager m_residency;
 		heap_pool m_shared;
@@ -470,6 +490,10 @@ namespace mtl
 			u32 base = 0;
 			u32 size = 0;
 			MTL::Buffer* buffer = nullptr;
+			// Texture-buffer view over `buffer`, created on first vertex use.
+			// A view is a resource like any other, so it is deferred-released with
+			// the buffer when the import is remapped or evicted.
+			MTL::Texture* view = nullptr;
 			// The use stamp for the LRU eviction when the import cap is
 			// reached.  Insertion order is not use order: a long-lived mesh block
 			// can be read every frame while a one-shot block inserted later is

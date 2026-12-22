@@ -31,7 +31,6 @@ namespace mtl
 		state.clip_min = ctx.draw_state.viewport.z_clip_min;
 		state.clip_max = ctx.draw_state.viewport.z_clip_max;
 		state.point_size = ctx.register_state->point_size();
-		state.line_smooth = raster.line_smooth_enabled;
 
 		// The pattern is only decoded while stipple is enabled; copy it only then.
 		state.stipple_enabled = ctx.draw_state.stipple.enabled;

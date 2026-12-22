@@ -110,7 +110,13 @@ namespace mtl
 		MTL::Texture* m_null_2d = nullptr;
 		MTL::Texture* m_null_array = nullptr;
 		// The pass's own tables: the RSX tables carry RSX state that the output path
-		// does not have, and the output path runs after the frame's draws.
+		// does not have, and the output path runs after the frame's draws.  One
+		// vertex/fragment pair is shared across frames: Metal 4 captures the
+		// argument table contents when a draw is encoded, not when the command
+		// buffer executes, and the output path encodes and submits one frame
+		// before the next frame overwrites these tables.  A path that encoded and
+		// submitted on opposite sides of a frame boundary would need one pair per
+		// frame slot instead.
 		MTL4::ArgumentTable* m_vertex_table = nullptr;
 		MTL4::ArgumentTable* m_fragment_table = nullptr;
 		// The device's archive lookup; passing it makes an overlay pipeline warm
@@ -153,7 +159,7 @@ namespace mtl
 		MTL::Texture* find_temp_image(resource_manager& resources, const rsx::overlays::image_info_base* desc, u32 owner_uid);
 
 		MTL::Texture* make_texture(resource_manager& resources, const void* pixels, u32 width, u32 height, u32 layers, bool font);
-		void upload(MTL::Texture* texture, const void* pixels, u32 width, u32 height, u32 layers, bool font);
+		void upload(resource_manager& resources, MTL::Texture* texture, const void* pixels, u32 width, u32 height, u32 layers, bool font);
 
 		std::unordered_map<u64, MTL::Texture*> m_view_cache; // icons and fonts, uploaded once
 		std::unordered_map<u64, MTL::Texture*> m_temp_cache; // UI-owned images, keyed by the descriptor address

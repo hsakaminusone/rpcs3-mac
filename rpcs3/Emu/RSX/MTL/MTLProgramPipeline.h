@@ -352,8 +352,9 @@ namespace mtl
 		pipeline_jobs();
 		~pipeline_jobs();
 
-		// Grow the compile pool to the device's concurrency.  Called once
-		// from on_init, after the device exists; the pool never shrinks.
+		// Set the compile-pool ceiling to the device's concurrency.  Called once
+		// from on_init, after the device exists.  Idle workers beyond the last one
+		// retire after a timeout, and the pool grows again when work arrives.
 		void set_worker_count(u32 count);
 
 		bool submit(const vertex_program& vertex,
@@ -503,7 +504,11 @@ namespace mtl
 		bool submit_library(const shader_program& program, MTL4::Compiler* compiler);
 		bool submit_link(const std::shared_ptr<job>& work);
 		bool enqueue_link(std::function<void()>&& compile);
-		void link_worker_main();
+		struct link_worker;
+		void spawn_link_worker_locked();
+		void reap_link_workers_locked();
+		void ensure_link_workers_locked(usz wanted);
+		void link_worker_main(link_worker* self);
 		void stop_link_worker();
 		void abandon_locked();
 
@@ -543,7 +548,10 @@ namespace mtl
 		// A draw waiting on a link raises the workers to user-initiated for
 		// the duration of the wait; an idle pool stays at utility.
 		std::atomic<bool> m_link_priority{false};
-		std::vector<std::thread> m_link_workers;
+		std::vector<std::unique_ptr<link_worker>> m_link_workers;
+		u32 m_link_target = 1;
+		u32 m_link_active_workers = 0;
+		u32 m_link_busy_workers = 0;
 	};
 
 	// The program_state_cache backend traits for Metal.  It mirrors the other

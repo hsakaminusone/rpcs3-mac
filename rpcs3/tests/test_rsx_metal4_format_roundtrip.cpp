@@ -414,4 +414,87 @@ TEST(MTLFormatRoundTrip, EverySurfaceColorFormatHasAHostFormatAndTexelSize)
 	}
 }
 
+TEST(MTLFormatRoundTrip, CompatibleHostsServeTheGuestFormatWithoutACopy)
+{
+	// The exact host the guest format uploads to always serves it.
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		mtl::get_texture_format(CELL_GCM_TEXTURE_A8R8G8B8), CELL_GCM_TEXTURE_A8R8G8B8));
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		mtl::get_texture_format(CELL_GCM_TEXTURE_B8), CELL_GCM_TEXTURE_B8));
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		mtl::get_texture_format(CELL_GCM_TEXTURE_G8B8), CELL_GCM_TEXTURE_G8B8));
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		mtl::get_texture_format(CELL_GCM_TEXTURE_X32_FLOAT), CELL_GCM_TEXTURE_X32_FLOAT));
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		mtl::get_texture_format(CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT), CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT));
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		mtl::get_texture_format(CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT), CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT));
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		mtl::get_texture_format(CELL_GCM_TEXTURE_X16), CELL_GCM_TEXTURE_X16));
+
+	// A combined depth surface serves the colour requests that read the depth
+	// plane.  A depth surface without stencil does not carry the packed depth
+	// layout, and an unrelated colour format is not interchangeable.
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, CELL_GCM_TEXTURE_A8R8G8B8));
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, CELL_GCM_TEXTURE_D8R8G8B8));
+	EXPECT_FALSE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatDepth16Unorm, CELL_GCM_TEXTURE_A8R8G8B8));
+	EXPECT_FALSE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatBGRA8Unorm, CELL_GCM_TEXTURE_B8));
+
+	// X16 reads the depth plane in a single channel.
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatDepth16Unorm, CELL_GCM_TEXTURE_X16));
+	EXPECT_TRUE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatDepth32Float, CELL_GCM_TEXTURE_X16));
+	EXPECT_FALSE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, CELL_GCM_TEXTURE_X16));
+
+	// A depth request can sample any depth surface's plane at its own precision.
+	for (const MTL::PixelFormat host : { MTL::PixelFormat::PixelFormatDepth16Unorm,
+		MTL::PixelFormat::PixelFormatDepth32Float, MTL::PixelFormat::PixelFormatDepth32Float_Stencil8 })
+	{
+		EXPECT_TRUE(mtl::texture_format_is_compatible(host, CELL_GCM_TEXTURE_DEPTH16));
+		EXPECT_TRUE(mtl::texture_format_is_compatible(host, CELL_GCM_TEXTURE_DEPTH16_FLOAT));
+		EXPECT_TRUE(mtl::texture_format_is_compatible(host, CELL_GCM_TEXTURE_DEPTH24_D8));
+		EXPECT_TRUE(mtl::texture_format_is_compatible(host, CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT));
+	}
+
+	// A colour surface cannot satisfy a depth request, and the float maps do not
+	// cross widths.
+	EXPECT_FALSE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatBGRA8Unorm, CELL_GCM_TEXTURE_DEPTH24_D8));
+	EXPECT_FALSE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatDepth16Unorm, CELL_GCM_TEXTURE_B8));
+	EXPECT_FALSE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatRGBA32Float, CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT));
+	EXPECT_FALSE(mtl::texture_format_is_compatible(
+		MTL::PixelFormat::PixelFormatRGBA16Float, CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT));
+
+	// A compressed host format is only valid when the device keeps compression.
+	const MTL::PixelFormat bc1 = mtl::get_texture_format(CELL_GCM_TEXTURE_COMPRESSED_DXT1, true);
+	EXPECT_TRUE(mtl::texture_format_is_compatible(bc1, CELL_GCM_TEXTURE_COMPRESSED_DXT1, true));
+	if (bc1 != MTL::PixelFormat::PixelFormatBGRA8Unorm)
+	{
+		EXPECT_FALSE(mtl::texture_format_is_compatible(bc1, CELL_GCM_TEXTURE_COMPRESSED_DXT1, false));
+	}
+}
+
+TEST(MTLFormatRoundTrip, UnknownFormatsAreNamedAndUseMagentaInDebug)
+{
+	EXPECT_TRUE(mtl::is_known_texture_format(CELL_GCM_TEXTURE_A8R8G8B8));
+	EXPECT_TRUE(mtl::is_known_texture_format(CELL_GCM_TEXTURE_B8));
+	EXPECT_FALSE(mtl::is_known_texture_format(0xDEADBEEFu));
+
+	EXPECT_TRUE(mtl::is_known_surface_color_format(rsx::surface_color_format::a8r8g8b8));
+	EXPECT_TRUE(mtl::is_known_surface_color_format(rsx::surface_color_format::b8));
+	EXPECT_FALSE(mtl::is_known_surface_color_format(static_cast<rsx::surface_color_format>(0xFFu)));
+
+	// The debug fallback fill is opaque magenta in BGRA8 memory order.
+	EXPECT_EQ(mtl::unknown_format_magenta_word & 0x00FFFFFFu, 0x00FF00FFu);
+	EXPECT_EQ(mtl::unknown_format_magenta_word >> 24, 0xFFu);
+}
+
 #endif // RSX_ENABLE_METAL4

@@ -61,11 +61,11 @@ namespace mtl
 		// fault the GPU when the output pass writes it, and the fault shows up as a
 		// commit that never completes (Apple, presenting metal drawables; KK does the
 		// same in wsi_metal_layer_make_queue_resident).
-		m_drawables = static_cast<MTL::ResidencySet*>(metal_layer_residency_set(m_layer));
+		m_drawables = ref<MTL::ResidencySet>::retain(static_cast<MTL::ResidencySet*>(metal_layer_residency_set(m_layer)));
 
 		if (m_drawables)
 		{
-			m_queue->addResidencySet(m_drawables);
+			m_queue->addResidencySet(m_drawables.get());
 			m_drawables->requestResidency();
 		}
 
@@ -96,10 +96,10 @@ namespace mtl
 		{
 			if (m_queue)
 			{
-				m_queue->removeResidencySet(m_drawables);
+				m_queue->removeResidencySet(m_drawables.get());
 			}
 
-			queue->addResidencySet(m_drawables);
+			queue->addResidencySet(m_drawables.get());
 			m_drawables->requestResidency();
 		}
 
@@ -131,23 +131,14 @@ namespace mtl
 		// The RSX flip asks for one just before it waits.
 		if (!m_acquire_request.load(std::memory_order_acquire))
 		{
-			if (drawable)
-			{
-				drawable->release();
-			}
-
+			// The scope releases the retained drawable back to the pool.
+			const ref<MTL::Drawable> dropped = ref<MTL::Drawable>::adopt(drawable);
 			return;
 		}
 
 		std::lock_guard lock(m_acquire_mutex);
 
-		if (m_acquired)
-		{
-			// The frame that was about to use it was dropped for another reason, or
-			// the display ran ahead of the present.  The newest drawable wins.
-			m_acquired->release();
-		}
-
+		// The newest drawable wins and releases the one it replaces.
 		m_acquired = drawable;
 		m_acquire_request.store(false, std::memory_order_release);
 		m_acquire_cv.notify_all();
@@ -166,11 +157,7 @@ namespace mtl
 			m_acquire_thread.join();
 		}
 
-		if (m_acquired)
-		{
-			m_acquired->release();
-			m_acquired = nullptr;
-		}
+		m_acquired.reset();
 	}
 
 	void presenter::shutdown()
@@ -181,16 +168,12 @@ namespace mtl
 
 		// A drawable of a frame that never presented still holds the reference the
 		// acquire took.
-		if (m_drawable)
-		{
-			m_drawable->release();
-			m_drawable = nullptr;
-		}
+		m_drawable.reset();
 
 		if (m_drawables)
 		{
-			m_queue->removeResidencySet(m_drawables);
-			m_drawables = nullptr;
+			m_queue->removeResidencySet(m_drawables.get());
+			m_drawables.reset();
 		}
 
 		if (m_layer)
@@ -269,8 +252,7 @@ namespace mtl
 					std::chrono::duration<f64>(refresh_interval > 0.0 ? refresh_interval : 1.0 / 60.0));
 				m_acquire_cv.wait_for(lock, drawable_handover_timeout, [this] { return m_acquired != nullptr; });
 
-				candidate = static_cast<CA::MetalDrawable*>(m_acquired);
-				m_acquired = nullptr;
+				candidate = static_cast<CA::MetalDrawable*>(m_acquired.release());
 				lock.unlock();
 			}
 
@@ -373,8 +355,9 @@ namespace mtl
 			update_vsync();
 		}
 
-		MTL::Drawable* drawable = m_drawable;
-		m_drawable = nullptr;
+		// The reference keeps the drawable alive through submit and present, then
+		// releases the acquire's reference on scope exit.
+		ref<MTL::Drawable> drawable = std::move(m_drawable);
 
 		{
 			recorder.submit();
@@ -418,7 +401,7 @@ namespace mtl
 		// The present has been handed over, so the acquire's reference goes.
 		if (drawable)
 		{
-			drawable->release();
+			drawable.reset();
 		}
 	}
 }

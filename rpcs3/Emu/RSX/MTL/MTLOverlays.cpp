@@ -169,7 +169,7 @@ namespace mtl
 		}
 
 		NS::Error* error = nullptr;
-		m_vs_library = compile_msl(dev.compiler(), msl, &error);
+		m_vs_library = compile_msl(dev.fixed_compiler(), msl, &error);
 
 		if (!m_vs_library)
 		{
@@ -188,7 +188,7 @@ namespace mtl
 			return false;
 		}
 
-		m_fs_library = compile_msl(dev.compiler(), msl, &error);
+		m_fs_library = compile_msl(dev.fixed_compiler(), msl, &error);
 
 		if (!m_fs_library)
 		{
@@ -317,7 +317,7 @@ namespace mtl
 		}
 
 		NS::Error* error = nullptr;
-		MTL::RenderPipelineState* state = m_device->compiler()->newRenderPipelineState(descriptor, m_options, &error);
+		MTL::RenderPipelineState* state = m_device->fixed_compiler()->newRenderPipelineState(descriptor, m_options, &error);
 
 		vertex_function->release();
 		fragment_function->release();
@@ -341,6 +341,19 @@ namespace mtl
 		if (!encoder || !target)
 		{
 			return;
+		}
+
+		// The source images are visible to the GPU for this commit, so a later
+		// CPU write into them must wait until that commit has signalled.
+		if (m_resources)
+		{
+			for (MTL::Texture* texture : src)
+			{
+				if (texture)
+				{
+					m_resources->note_use(texture);
+				}
+			}
 		}
 
 		const u64 key = (static_cast<u64>(target->pixelFormat()) << 24)
@@ -524,12 +537,12 @@ namespace mtl
 			return nullptr;
 		}
 
-		upload(texture, pixels, width, height, layers, font);
+		upload(resources, texture, pixels, width, height, layers, font);
 		return texture;
 	}
 
-	void ui_overlay_renderer::upload(MTL::Texture* texture, const void* pixels, u32 width, u32 height,
-		u32 layers, bool font)
+	void ui_overlay_renderer::upload(resource_manager& resources, MTL::Texture* texture, const void* pixels,
+		u32 width, u32 height, u32 layers, bool font)
 	{
 		if (!texture || !width || !height || !layers)
 		{
@@ -543,6 +556,9 @@ namespace mtl
 		{
 			return;
 		}
+
+		// This write must not race a frame that still samples the image.
+		resources.cpu_write_check(texture);
 
 		// The source is tightly packed and the destination rows are the same width,
 		// so one region per layer carries it.

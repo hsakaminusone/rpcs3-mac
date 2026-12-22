@@ -73,6 +73,18 @@ namespace mtl
 		const u8 host_samples = m_resources->supported_sample_count(requested_samples);
 		sample_layout = (host_samples > 1) ? rsx::surface_sample_layout::ps3 : rsx::surface_sample_layout::null;
 
+		// The guest sample grid is the *host* grid.  When the device cannot
+		// honour the guest count the surface is stored single-sample, so
+		// samples_x/samples_y must collapse with it; keeping the guest 2x2 here
+		// would size every transfer from a mosaic the image does not have.  The
+		// guest AA mode is still reported (aa_mode, spp) so the caches still
+		// match the guest request.
+		if (host_samples != requested_samples)
+		{
+			samples_x = 1;
+			samples_y = 1;
+		}
+
 		if (host_samples != requested_samples)
 		{
 			// The device rejected the guest sample count, so the surface is
@@ -106,7 +118,9 @@ namespace mtl
 		// the bit is granted only to the images that actually change their component
 		// layout: the stencil half of a combined depth-stencil surface.  The
 		// channel-swizzle view keeps the pixel format, and an sRGB view is not a
-		// layout change in Apple's classification, so neither needs it.
+		// layout change in Apple's classification, so neither needs it.  A stencil
+		// view of a combined depth texture still requires the bit: the validation
+		// layer aborts creating an X32_Stencil8 view without it.
 		MTL::TextureUsage usage = MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead;
 
 		if (m_depth && rsx::is_depth_stencil_format(get_surface_depth_format()))
@@ -208,9 +222,20 @@ namespace mtl
 		descriptor->setSampleCount(sample_count());
 		descriptor->setUsage(MTL::TextureUsageShaderRead);
 
-		m_depth_mirror = std::make_unique<texture>(m_resources);
-		m_depth_mirror->assign(m_resources->new_texture(descriptor, MTL::StorageModePrivate));
+		MTL::Texture* image = m_resources->new_texture(descriptor, MTL::StorageModePrivate);
 		descriptor->release();
+
+		if (!image)
+		{
+			// A failed allocation must not leave a non-null handle whose value()
+			// is null: mirror_depth() would try to enqueue a copy against it.
+			m_depth_mirror_serial = ~0ull;
+			m_depth_mirror_id = {};
+			return nullptr;
+		}
+
+		m_depth_mirror = std::make_unique<texture>(m_resources);
+		m_depth_mirror->assign(image);
 		m_depth_mirror_serial = ~0ull;
 		m_depth_mirror_id = {};
 
@@ -258,7 +283,7 @@ namespace mtl
 	MTL::ResourceID surface::mirror_depth(command_recorder& cmd, u32 pass_serial)
 	{
 		texture* mirror = depth_mirror();
-		if (!mirror)
+		if (!mirror || !mirror->value())
 		{
 			return {};
 		}
@@ -816,6 +841,24 @@ namespace mtl
 	void surface::initialize_memory(command_recorder& cmd, rsx::surface_access access)
 	{
 		cmd.note_surface_write(memory_range);
+#ifndef NDEBUG
+		if (!m_depth && !is_known_surface_color_format(get_surface_color_format()))
+		{
+			// An unknown colour format falls back to BGRA8.  A debug build shows
+			// the substitution with an opaque magenta image instead of loading
+			// guest bytes through a layout the backend cannot name.
+			clear_memory(cmd, this);
+
+			if (sample_count() > 1 && access.is_transfer_or_read())
+			{
+				clear_memory(cmd, resolve_surface.get());
+			}
+
+			msaa_flags = rsx::surface_state_flags::ready;
+			state_flags = rsx::surface_state_flags::ready;
+			return;
+		}
+#endif
 		if (needs_cpu_upload())
 		{
 			// A load that could not read or decode the guest range used to
@@ -892,7 +935,14 @@ namespace mtl
 			color->setTexture(target->value());
 			color->setLoadAction(MTL::LoadActionClear);
 			color->setStoreAction(MTL::StoreActionUnknown);
-			color->setClearColor(MTL::ClearColor::Make(0.0, 0.0, 0.0, 1.0));
+			MTL::ClearColor clear_color = MTL::ClearColor::Make(0.0, 0.0, 0.0, 1.0);
+#ifndef NDEBUG
+			if (!is_known_surface_color_format(get_surface_color_format()))
+			{
+				clear_color = MTL::ClearColor::Make(1.0, 0.0, 1.0, 1.0);
+			}
+#endif
+			color->setClearColor(clear_color);
 		}
 
 		// The clear lands in the attachment, and the next encoder samples or loads it.

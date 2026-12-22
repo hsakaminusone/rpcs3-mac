@@ -24,8 +24,39 @@ namespace rsx
 	enum section_protection_strategy
 	{
 		lock,
-		hash
+		hash,
+		// The section contains whole host pages and partial head/tail pages.
+		// The whole pages are write-protected; the partial pages stay writable
+		// and are verified by hash, so a neighbour write in a partial page never
+		// faults the section.
+		hybrid
 	};
+
+	// The per-host-page protection policy's totals.  A partial section starts
+	// out write-protected; a host page that is shared by several sections or
+	// takes repeated false-sharing faults retires to hash-on-use.  The counters
+	// are what tells a diagnostics run whether either policy is active.
+	struct section_protection_counters
+	{
+		u64 partial_sections = 0;
+		u64 false_share_faults = 0;
+		u64 hash_on_use_pages = 0;
+	};
+
+	section_protection_counters get_section_protection_counters();
+
+	// A host page that takes repeated false-sharing faults retires from
+	// protect-on-write to hash-on-use.  The fault path calls this with the page
+	// start; the section planner and the fault path both query the result.
+	bool host_page_prefers_hash_on_use(u32 address);
+	void note_false_share_fault(u32 address);
+
+	// Returns the host-page range to pass to mprotect for a section covering
+	// `data` whose page-rounded range is `locked_range`.  Whole host pages are
+	// always protected; a partial head or tail page is protected unless that
+	// page has retired to hash-on-use.  `hash_all` is the tiny-section policy
+	// that hashes the whole range instead of protecting it.
+	address_range32 plan_section_mprotect_range(const address_range32& data, const address_range32& locked_range, bool page_aligned_trait, utils::protection prot, bool hash_all);
 
 	static inline void memory_protect(const address_range32& range, utils::protection prot)
 	{
@@ -653,7 +684,7 @@ namespace rsx
 				{
 					for (auto& tex : *block)
 					{
-						if (tex.is_locked() && !tex.is_locked(true))
+						if (tex.is_locked() && (!tex.is_locked(true) || tex.has_hashed_range()))
 						{
 							tex.sync_protection();
 						}
@@ -895,7 +926,7 @@ namespace rsx
 				{
 					for (auto &tex : block)
 					{
-						if (tex.is_locked())
+						if (tex.is_locked(true))
 						{
 							tex_cache_checker.add(tex.get_locked_range(), tex.get_protection());
 						}
@@ -913,7 +944,13 @@ namespace rsx
 	class buffered_section
 	{
 	private:
+		// The logical page-rounded range of the section, used for cache and
+		// invalidation overlap tests.
 		address_range32 locked_range;
+		// The host pages actually passed to mprotect.  Equal to locked_range for
+		// the lock strategy, the page-aligned middle of the section for hybrid,
+		// and invalid for the hash strategy.
+		address_range32 mprotect_range;
 		address_range32 cpu_range = {};
 		address_range32 confirmed_range;
 
@@ -926,9 +963,17 @@ namespace rsx
 		// so the hash loop never asks which renderer is active.
 		bool multilane_hash = false;
 
+		// Set by reset from the backend trait; the hybrid planner needs it on
+		// every protect, including a confirmed subrange.
+		bool page_aligned_trait = false;
+
 		bool locked = false;
 		void init_lockable_range(const address_range32& range);
+		void compute_mprotect_range(utils::protection new_prot);
+		u64  fast_hash_range(const address_range32& hash_range, usz seed) const;
 		u64  fast_hash_internal() const;
+		bool has_hash_range(const address_range32& data) const;
+		void register_partial_policy();
 
 	public:
 
@@ -936,8 +981,8 @@ namespace rsx
 		~buffered_section() = default;
 
 		// `requires_page_aligned_protection` is the backend trait for a host
-		// page larger than the guest's 4 KB unit.  Only such a backend has to move
-		// a sub-page section to hash protection.
+		// page larger than the guest's 4 KB unit.  Only such a backend has to
+		// plan protection per host page.
 		void reset(const address_range32& memory_range, bool requires_page_aligned_protection = false);
 
 	protected:
@@ -953,6 +998,7 @@ namespace rsx
 		const address_range32& get_bounds(section_bounds bounds) const;
 
 		bool is_locked(bool actual_page_flags = false) const;
+		bool has_hashed_range() const;
 
 		/**
 		 * Overlapping checks
@@ -1023,7 +1069,7 @@ namespace rsx
 		inline const address_range32& get_locked_range() const
 		{
 			AUDIT(locked);
-			return locked_range;
+			return mprotect_range;
 		}
 
 		inline const address_range32& get_section_range() const
@@ -1567,6 +1613,15 @@ namespace rsx
 		{
 			if (!buffered_section::sync())
 			{
+				// The hashed part of the section changed under it.  A hybrid
+				// section may still have protected pages, so release those
+				// through the normal unprotect path before discarding the
+				// cached copy.
+				if (is_locked(true))
+				{
+					unprotect();
+				}
+
 				discard(true);
 				ensure(is_dirty());
 				return false;

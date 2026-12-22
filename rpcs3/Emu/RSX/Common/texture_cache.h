@@ -787,6 +787,29 @@ namespace rsx
 			return true;
 		}
 
+		// A CPU fault on a host page that a locked section shares with other
+		// guest data is false sharing when the faulting address is not inside
+		// that section.  Count it per host page; the page retires to hash-on-use
+		// after enough of them.
+		void note_false_sharing_fault(u32 address)
+		{
+			const address_range32 host_range = page_for(address);
+			auto It = m_storage.range_begin(host_range, locked_range, true);
+
+			for (; It != m_storage.range_end(); ++It)
+			{
+				auto& tex = *It;
+
+				if (!tex.is_locked(true) || tex.overlaps(address, section_bounds::full_range))
+				{
+					continue;
+				}
+
+				rsx::note_false_share_fault(host_range.start);
+				break;
+			}
+		}
+
 		/**
 		 * Section invalidation
 		 */
@@ -2165,6 +2188,7 @@ namespace rsx
 				return{};
 
 			std::lock_guard lock(m_cache_mutex);
+			note_false_sharing_fault(address);
 			return invalidate_range_impl_base(&cmd, range, cause, on_data_transfer_completed, std::forward<Args>(extras)...);
 		}
 
@@ -2181,6 +2205,7 @@ namespace rsx
 				return {};
 
 			std::lock_guard lock(m_cache_mutex);
+			note_false_sharing_fault(address);
 			return invalidate_range_impl_base(nullptr, range, cause);
 		}
 

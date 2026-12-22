@@ -430,10 +430,11 @@ namespace mtl
 		static constexpr usz max_transient_snapshots = 4;
 		void note_draw_dropped(const char* ring);
 
-		// A lost device is replaced, not shut down: the old renderer is leaked, so
-		// nothing will ever unprotect the guest pages it locked, service the flush
-		// requests that wait on it, or stop the display-link thread.  This returns
-		// the CPU-visible state to the new renderer before the leak.
+		// A device whose rings cannot drain is abandoned rather than shut down:
+		// the old renderer is leaked, so nothing else will unprotect the guest
+		// pages it locked, service the flush requests that wait on it, or stop
+		// the display-link thread.  This returns the CPU-visible state to the
+		// new renderer before the leak.
 		void release_cpu_state_on_loss();
 
 		// Publish a rebuilt present queue for the present thread to adopt.

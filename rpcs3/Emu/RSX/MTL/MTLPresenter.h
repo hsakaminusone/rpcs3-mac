@@ -85,9 +85,10 @@ namespace mtl
 		bool m_owns_layer = false;
 		// The layer's residency set, which carries the drawable textures.  It is
 		// attached to the queue so a drawable is resident before the output pass
-		// writes it.
-		MTL::ResidencySet* m_drawables = nullptr;
-		MTL::Drawable* m_drawable = nullptr;
+		// writes it.  The layer returns it without ownership, so the wrapper
+		// retains it and releases it when the presenter lets it go.
+		ref<MTL::ResidencySet> m_drawables;
+		ref<MTL::Drawable> m_drawable;
 		u32 m_width = 0;
 		u32 m_height = 0;
 		MTL::PixelFormat m_format = MTL::PixelFormatBGRA8Unorm;
@@ -127,8 +128,9 @@ namespace mtl
 		std::atomic<bool> m_acquire_stop{false};
 		// The display link keeps a delivered drawable only while the flip
 		// is waiting for one; otherwise it is returned to the pool immediately.
+		// A delivered drawable arrives retained, so the wrapper adopts it.
 		std::atomic<bool> m_acquire_request{false};
-		MTL::Drawable* m_acquired = nullptr;
+		ref<MTL::Drawable> m_acquired;
 
 		void acquire_worker();
 		static void deliver_drawable(void* ctx, void* drawable);

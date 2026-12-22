@@ -10,8 +10,8 @@
 // without a device.  command_recorder supplies the MTLSharedEvent in production.
 //
 // Keeping the rules here removes the ad-hoc deadline and spin loops from the
-// recorder: there is one bounded wait, and one dependency queue that answers
-// "would a commit make an outstanding dependency reachable?".
+// recorder: there is one bounded wait, and one pending-commit queue that says
+// whether a commit was requested and when its deadline expires.
 
 #include "util/types.hpp"
 
@@ -67,8 +67,10 @@ namespace mtl
 
 	// Wait for `value` with a bounded deadline.  This is the only place the RSX
 	// thread may block on the GPU, so the loss check and the deadline live here.
-	// A normal commit wakes the wait as soon as the event is signalled; the
-	// two-millisecond slice is only the upper bound between loss checks.
+	// A normal commit wakes the wait as soon as the event is signalled.  The
+	// deadline is clamped to at least one second, and the wait blocks in
+	// two-millisecond slices so device loss and emulator stop are observed
+	// promptly instead of after the whole deadline.
 	inline wait_status wait_for_value(const wait_backend& backend, u64 value, u32 timeout_seconds)
 	{
 		const auto deadline = backend.now() + std::chrono::seconds(std::max<u32>(timeout_seconds, 1u));
@@ -152,49 +154,14 @@ namespace mtl
 		return previous_ns && now_ns > previous_ns && (now_ns - previous_ns) < window_ns;
 	}
 
-	// The CPU-visible dependency queue.  A dependency is a value, an optional
-	// callback to run once the GPU reaches it, and an optional deadline by which
-	// the commit that reaches the value must be in flight.  A dependency that is
-	// already satisfied runs inline, so the common readback path never queues.
-	//
-	// The deadline is what the recorder's ad-hoc "commit due" flag used to be:
-	// a guest blocked on a label that never reaches a pass boundary.  A request
-	// with no deadline is serviced at the next opportunity, because it comes
-	// from a caller that is about to read the value.
+	// The CPU-visible pending-commit queue.  A request names the value the open
+	// commit will signal and an optional deadline by which a parked FIFO must
+	// commit it.  A request with no deadline is due at the next opportunity,
+	// because it comes from a caller that is about to wait on the value.
 	class dependency_timeline
 	{
 	public:
-		using callback = std::function<void()>;
 		using clock = std::chrono::steady_clock;
-
-		// Publish the GPU's progress.  Monotone; a stale value is ignored.  Every
-		// callback whose value has been reached runs once, before this returns.
-		void advance(u64 signaled)
-		{
-			if (signaled > m_signaled)
-			{
-				m_signaled = signaled;
-			}
-
-			run_ready();
-		}
-
-		// Register a dependency.  An empty callback is a pure gate: the caller
-		// only asks whether the value is outstanding.
-		void request(u64 value, callback cb = {}, clock::time_point due = {})
-		{
-			if (value <= m_signaled)
-			{
-				if (cb)
-				{
-					cb();
-				}
-
-				return;
-			}
-
-			m_entries.push_back(entry{value, std::move(cb), due});
-		}
 
 		// Ask for a commit at `value`, at most once.  A deferred boundary commit
 		// and a sync hint are the same request, so registering it again only
@@ -202,7 +169,8 @@ namespace mtl
 		// need not remember whether it already asked.
 		void request_commit(u64 value, clock::time_point due = {})
 		{
-			if (value <= m_signaled)
+			// A value of zero has no commit to wait for.
+			if (!value)
 			{
 				return;
 			}
@@ -224,7 +192,7 @@ namespace mtl
 				}
 			}
 
-			m_entries.push_back(entry{value, {}, due});
+			m_entries.push_back(entry{value, due});
 		}
 
 		bool pending() const { return !m_entries.empty(); }
@@ -283,52 +251,19 @@ namespace mtl
 			return value;
 		}
 
-		// True when a commit would make a pending dependency reachable: the
-		// smallest outstanding value is beyond the value the open commit will
-		// signal.  A dependency already inside the open commit needs no extra
-		// one.
-		bool commit_needed(u64 open_value) const
-		{
-			const u64 next = next_value();
-			return next != 0 && next > open_value;
-		}
-
-		// Drop every dependency without running it (device loss, shutdown).
+		// Drop every request (the commit that served them was submitted, or
+		// device loss/shutdown).
 		void clear() { m_entries.clear(); }
 
-		u64 signaled() const { return m_signaled; }
 		usz size() const { return m_entries.size(); }
 
 	private:
 		struct entry
 		{
 			u64 value;
-			callback cb;
 			clock::time_point due;
 		};
 
-		void run_ready()
-		{
-			for (usz i = 0; i < m_entries.size();)
-			{
-				if (m_entries[i].value <= m_signaled)
-				{
-					callback cb = std::move(m_entries[i].cb);
-					m_entries.erase(m_entries.begin() + i);
-
-					if (cb)
-					{
-						cb();
-					}
-				}
-				else
-				{
-					++i;
-				}
-			}
-		}
-
 		std::vector<entry> m_entries;
-		u64 m_signaled = 0;
 	};
 }

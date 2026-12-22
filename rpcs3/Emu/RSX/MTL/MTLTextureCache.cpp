@@ -133,6 +133,18 @@ namespace mtl
 
 	void texture_cache::upload_texture_data(command_recorder& cmd, texture* dst, u32 gcm_format, bool is_swizzled, const std::vector<rsx::subresource_layout>& layouts) const
 	{
+#ifndef NDEBUG
+		if (!is_known_texture_format(gcm_format, cmd.resources().supports_bc_texture_compression()))
+		{
+			// An unknown texture format falls back to BGRA8.  A debug build fills
+			// the image with magenta instead of uploading guest bytes through a
+			// layout the backend cannot name, so the substitution is visible.
+			const u32 levels = static_cast<u32>(dst->value()->mipmapLevelCount());
+			clear_texture(cmd, dst, CELL_GCM_TEXTURE_A8R8G8B8, 0,
+				static_cast<u8>(std::min<u32>(levels, 255)), unknown_format_magenta_word);
+			return;
+		}
+#endif
 		rsx::texture_uploader_capabilities caps
 		{
 			// The guest words are copied into staging untouched and exchanged
@@ -150,7 +162,7 @@ namespace mtl
 
 		// This command writes only `dst`, so a batch of uploads to different
 		// textures does not need the intra-encoder edge between them.
-		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(root_texture_resource(dst->value()));
+		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(dst->value());
 		if (!encoder)
 		{
 			return;
@@ -476,7 +488,7 @@ namespace mtl
 
 		// The clear writes only `image`; consecutive clears of different
 		// images are disjoint.
-		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(root_texture_resource(image->value()));
+		MTL4::ComputeCommandEncoder* encoder = cmd.open_compute(image->value());
 		if (!encoder)
 		{
 			return;
@@ -516,6 +528,10 @@ namespace mtl
 			if (fill_word == 0)
 			{
 				encoder->fillBuffer(staging.buffer, NS::Range::Make(staging.offset, size), 0);
+				// The copy below reads what the fill just wrote, and commands in
+				// one compute encoder may run concurrently, so the blit needs an
+				// intra-encoder edge before it consumes the staging block.
+				static_cast<void>(emit_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false }));
 			}
 			else
 			{
@@ -1570,7 +1586,7 @@ namespace mtl
 
 		// The destination format and texel width are the same for every region.
 		const MTL::PixelFormat dst_format = dst_image->pixel_format();
-		const u32 dst_texel = get_texel_size(dst_format);
+		const u32 dst_texel = guest_texel_size(dst_format);
 
 		for (const auto& slice : sources)
 		{
@@ -1580,7 +1596,7 @@ namespace mtl
 			}
 
 			const MTL::PixelFormat src_format = slice.src->pixel_format();
-			const u32 src_texel = get_texel_size(src_format);
+			const u32 src_texel = guest_texel_size(src_format);
 
 			auto src_x = slice.src_x;
 			auto src_y = slice.src_y;
