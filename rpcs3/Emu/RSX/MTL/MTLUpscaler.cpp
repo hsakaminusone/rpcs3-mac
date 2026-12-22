@@ -743,7 +743,7 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 			constants.overlay_uniform_ring().address() + easu_offset, width, height);
 
 		// EASU and RCAS share one encoder, so their edge is the encoder-scope form.
-		emit_barrier(encoder, barrier_spec{ MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false });
+		static_cast<void>(emit_barrier(encoder, barrier_spec{ MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false }));
 
 		dispatch(encoder, m_rcas, rcas_table, intermediate, output,
 			constants.overlay_uniform_ring().address() + rcas_offset, width, height);

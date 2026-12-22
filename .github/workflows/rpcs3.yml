@@ -127,9 +127,9 @@ jobs:
       # G-18: the Mac job runs its test step under the Metal validation layer, so
       # a store-action change after encoder creation, a load/store on a memoryless
       # attachment or a memoryless resource in a residency set aborts the test
-      # instead of producing garbage in a release.  The current MTL unit tests are
-      # shader and state logic and do not create a device; this is the hook that
-      # makes any device-creating test (and a future capture replay) validated.
+      # instead of producing garbage in a release.  The device lifecycle and
+      # allocation tests create a real device and commit a queue, so this env
+      # validates them; a headless capture replay remains the next step.
       MTL_DEBUG_LAYER: '1'
       MTL_SHADER_VALIDATION: '1'
     steps:

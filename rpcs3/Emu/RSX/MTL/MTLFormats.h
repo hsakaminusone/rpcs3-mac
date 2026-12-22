@@ -58,10 +58,10 @@ namespace mtl
 	// 4-byte texel, and transfer arithmetic works in the guest grid.  Zero
 	// for a compressed or unknown format, so a bit-preserving copy can reject a
 	// layout it cannot name.
-	u32 get_texel_size(MTL::PixelFormat format);
+	u32 guest_texel_size(MTL::PixelFormat format);
 
 	// The size of one texel as the host stores it.  It differs from
-	// get_texel_size only where the host substitution is wider than the guest
+	// guest_texel_size only where the host substitution is wider than the guest
 	// format.
 	u32 host_texel_size(MTL::PixelFormat format);
 
@@ -97,9 +97,10 @@ namespace mtl
 	bool get_depth_texture_decode_format(u32 gcm_format, rsx::surface_depth_format2& format);
 
 	// Where the source words of a decode come from.  The guest window and the
-	// surface write-back hold big-endian guest words; the shared texture uploader
-	// has already swapped its staging buffer (Metal sets supports_byteswap = false),
-	// so the texture upload decodes host-native words.
+	// surface write-back hold big-endian guest words.  The texture uploader
+	// declares supports_byteswap = true, meaning the GPU exchanges the staging
+	// words before a decode that reads them through the kernel (host_native);
+	// the CPU fallback over untouched guest bytes reads guest_big_endian.
 	enum class source_order
 	{
 		guest_big_endian,

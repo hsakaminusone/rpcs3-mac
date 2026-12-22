@@ -132,14 +132,21 @@ namespace mtl
 
 	MTL::SamplerBorderColor get_closest_border_color(const color4f& color)
 	{
-		// Metal has three border colours.  A bright colour becomes white, then
-		// an opaque colour becomes black, then transparent black.
-		if ((color.r + color.g + color.b) > 1.35f)
+		// Metal has three border colours, and only an exact preset maps onto one.
+		// A custom colour is returned by the fragment shader from border_value, so
+		// the sampler's own border is never sampled on that path; transparent black
+		// is the neutral placeholder.
+		const auto is = [&color](f32 r, f32 g, f32 b, f32 a)
+		{
+			return color.r == r && color.g == g && color.b == b && color.a == a;
+		};
+
+		if (is(1.0f, 1.0f, 1.0f, 1.0f))
 		{
 			return MTL::SamplerBorderColorOpaqueWhite;
 		}
 
-		if (color.a > 0.5f)
+		if (is(0.0f, 0.0f, 0.0f, 1.0f))
 		{
 			return MTL::SamplerBorderColorOpaqueBlack;
 		}

@@ -61,7 +61,7 @@ namespace mtl
 	// emitted here, so the hazard decisions stay recordable.  A false result is a
 	// pass-split request: the scheduler owns the producer/consumer pair that replaces
 	// it, because it owns the pass nodes.
-	bool emit_barrier(MTL4::CommandEncoder* encoder, const barrier_spec& spec);
+	[[nodiscard]] bool emit_barrier(MTL4::CommandEncoder* encoder, const barrier_spec& spec);
 
 	// The queue-scope form.  It orders work that already ran in an
 	// earlier encoder before the consumer stages of the open encoder.  The presenter

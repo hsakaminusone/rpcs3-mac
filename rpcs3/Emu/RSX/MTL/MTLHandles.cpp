@@ -86,7 +86,7 @@ namespace mtl
 		MTL::TextureType type = source_type;
 		if (sample_count() > 1)
 		{
-			type = MTL::TextureType2DMultisample;
+			type = value()->arrayLength() > 1 ? MTL::TextureType2DMultisampleArray : MTL::TextureType2DMultisample;
 		}
 
 		const NS::UInteger slices =
@@ -147,7 +147,7 @@ namespace mtl
 		MTL::TextureType type = root->value()->textureType();
 		if (root->sample_count() > 1)
 		{
-			type = MTL::TextureType2DMultisample;
+			type = root->value()->arrayLength() > 1 ? MTL::TextureType2DMultisampleArray : MTL::TextureType2DMultisample;
 		}
 
 		const NS::UInteger slices =

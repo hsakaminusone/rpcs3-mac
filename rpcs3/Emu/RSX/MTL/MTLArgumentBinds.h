@@ -35,10 +35,10 @@ namespace mtl
 
 		// The two substituted push-constant slots.  MSL has no push constants, so
 		// the vertex draw-param offset and the fragment blend config become buffer
-		// reads in the argument table.  No external ABI fixes their indices, so
-		// they sit above the texture range: the texture indices then never move
-		// when a substituted slot is added.  These values are that placement, not
-		// a settled answer.
+		// reads in the argument table.  They sit above the texture range so the
+		// texture indices never move when a substituted slot is added.  This
+		// placement is the backend's fixed ABI, and the static_asserts below bound
+		// it against the MSL caps.
 		vertex_draw_params_slot = texture_slot_base + fragment_texture_count, // 28
 		fragment_blend_slot = vertex_draw_params_slot + 1,                    // 29
 

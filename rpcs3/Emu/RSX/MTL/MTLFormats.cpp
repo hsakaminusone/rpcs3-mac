@@ -282,7 +282,7 @@ namespace mtl
 		return to_srgb(get_texture_format(gcm_format)) != MTL::PixelFormat::PixelFormatInvalid;
 	}
 
-	u32 get_texel_size(MTL::PixelFormat format)
+	u32 guest_texel_size(MTL::PixelFormat format)
 	{
 		// Only the formats this backend creates are listed.  A compressed block is
 		// not a texel, so it stays zero and the caller keeps the current copy path.
@@ -329,7 +329,7 @@ namespace mtl
 			return 8;
 		}
 
-		// `get_texel_size` reports the guest texel for Depth32Float, which is two
+		// `guest_texel_size` reports the guest texel for Depth32Float, which is two
 		// bytes because the backend only uses the format for the z16_float pack
 		// This helper is about real host bytes, so the depth image is four
 		// 
@@ -338,7 +338,7 @@ namespace mtl
 			return 4;
 		}
 
-		return get_texel_size(format);
+		return guest_texel_size(format);
 	}
 
 	u32 depth_plane_texel_size(MTL::PixelFormat format)
@@ -458,9 +458,10 @@ namespace mtl
 			for (u32 x = 0; x < width; ++x)
 			{
 				// Only the z24s8 packs carry a stencil byte, and both store it in the
-				// low byte of the 32-bit word (the float form keeps it in the low
-				// mantissa bits, which is the same byte).  The word order follows the
-				// caller's source.
+				// low byte of the 32-bit word.  The float form keeps its depth in
+				// the upper 24 bits of the host float, so the low seven mantissa
+				// bits are encode rounding, not the stencil.  The word order follows
+				// the caller's source.
 				const u32 word = src_bpp != 4 ? 0u
 					: (order == source_order::guest_big_endian
 						? static_cast<u32>(read_from_ptr_unsafe<be_t<u32>>(src_row, x * 4))
@@ -540,10 +541,14 @@ namespace mtl
 					depth = encode_e4m12(value);
 					break;
 				case rsx::surface_depth_format2::z24s8_float:
-					// The guest value is a float whose low eight mantissa bits are the
-					// stencil byte.
-					depth = (std::bit_cast<u32>(value) >> 7) & 0xFFFFFF;
+				{
+					// The guest word keeps the upper 24 bits of the float's bit
+					// pattern and the stencil byte separately in bits 7:0.  The
+					// dropped seven low mantissa bits round to nearest.
+					const u32 bits = std::bit_cast<u32>(value);
+					depth = ((bits + 0x40u) >> 7) & 0xFFFFFFu;
 					break;
+				}
 				default:
 					fmt::throw_exception("Unreachable");
 				}
@@ -845,7 +850,7 @@ namespace mtl
 
 		if (mode <= 1)
 		{
-			const u32 texel = get_texel_size(colour);
+			const u32 texel = guest_texel_size(colour);
 
 			// A four-byte colour texel holds the kernel's 32-bit guest word
 			// unchanged.  BGRA8, RGBA8 and R32F are byte-identical, and RG16Unorm
@@ -875,7 +880,7 @@ namespace mtl
 
 		// Modes 2 and 3 pack a 16-bit word; only a plain two-byte format carries it
 		// unchanged.
-		return get_texel_size(colour) == 2 && layout.group == 2;
+		return guest_texel_size(colour) == 2 && layout.group == 2;
 	}
 
 	void decode_packed16_plane(void* dst, const void* src, u32 width, u32 height, u32 src_pitch, rsx::surface_color_format format)

@@ -191,14 +191,6 @@ namespace mtl
 		bool m_request_pending = false;
 	};
 
-	class resource_manager;
-
-	// Window bridges the guest mapping thread to the live resource layer.  The
-	// owner is set by on_init and cleared before the layer is destroyed, so a late
-	// notification cannot reach a freed manager.
-	void set_guest_mapping_owner(resource_manager* owner);
-	void note_guest_mapping_range(u32 address, u32 size);
-
 	// The resource layer.  A buffer or a texture is
 	// sub-allocated from the placement heap for its storage class.  Guest memory is
 	// never a texture source, so surfaces and textures are copies.
@@ -235,6 +227,9 @@ namespace mtl
 		}
 
 		MTL::Buffer* new_buffer(u64 length, MTL::StorageMode storage, mem_class type = mem_class::count);
+		// The descriptor is an in/out argument: its storage mode is set to
+		// `storage` before allocation, so a caller must not reuse it expecting the
+		// previous mode to survive.
 		MTL::Texture* new_texture(MTL::TextureDescriptor* descriptor, MTL::StorageMode storage, mem_class type = mem_class::count);
 
 		// The heap span a texture with this descriptor will occupy, without

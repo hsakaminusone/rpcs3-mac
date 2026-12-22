@@ -476,11 +476,13 @@ namespace mtl
 		m_frame_resources->resources.init(*m_device, active_frame_slot_count());
 
 		// Window: a guest range mapped after the window import gets a fresh
-		// no-copy import.  The guest's mapping thread only queues the range.
-		mtl::set_guest_mapping_owner(&m_frame_resources->resources);
-		RSX(m_ctx)->set_guest_memory_mapped_handler([](u32 address, u32 size)
+		// no-copy import.  The guest's mapping thread only queues the range on
+		// the layer; teardown drops the handler first, which waits for a call
+		// already running, before the layer is destroyed.
+		resource_manager* mapping_target = &m_frame_resources->resources;
+		RSX(m_ctx)->set_guest_memory_mapped_handler([mapping_target](u32 address, u32 size)
 		{
-			mtl::note_guest_mapping_range(address, size);
+			mapping_target->note_guest_mapping(address, size);
 		});
 		m_frame_resources->textures.set_bc_texture_support(m_frame_resources->resources.supports_bc_texture_compression());
 		m_frame_resources->textures.set_memory_tier_multiplier(m_device->memory_tier_multiplier());
@@ -726,7 +728,6 @@ namespace mtl
 					thread->set_guest_memory_mapped_handler({});
 				}
 
-				mtl::set_guest_mapping_owner(nullptr);
 				rsx::mm_flush();
 				m_present_resources.release();
 				m_frame_resources.release();
@@ -842,7 +843,6 @@ namespace mtl
 				thread->set_guest_memory_mapped_handler({});
 			}
 
-			mtl::set_guest_mapping_owner(nullptr);
 			m_frame_resources->resources.shutdown();
 			m_frame_resources.reset();
 		}

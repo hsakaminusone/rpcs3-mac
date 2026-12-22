@@ -725,7 +725,7 @@ namespace mtl
 				// The copy below reads what the fill just wrote, and commands in
 				// one compute encoder may run concurrently, so the blit needs an
 				// intra-encoder edge before it consumes the staging block.
-				emit_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false });
+				static_cast<void>(emit_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false }));
 			}
 			else
 			{
@@ -1822,7 +1822,7 @@ namespace mtl
 
 		// The destination format and texel width are the same for every region.
 		const MTL::PixelFormat dst_format = dst_image->pixel_format();
-		const u32 dst_texel = get_texel_size(dst_format);
+		const u32 dst_texel = guest_texel_size(dst_format);
 
 		for (const auto& slice : sources)
 		{
@@ -1832,7 +1832,7 @@ namespace mtl
 			}
 
 			const MTL::PixelFormat src_format = slice.src->pixel_format();
-			const u32 src_texel = get_texel_size(src_format);
+			const u32 src_texel = guest_texel_size(src_format);
 
 			auto src_x = slice.src_x;
 			auto src_y = slice.src_y;

@@ -282,7 +282,7 @@ namespace mtl
 		for (barrier_spec spec : m_carried)
 		{
 			spec.cross_pass = true;
-			emit_barrier(encoder, spec);
+			static_cast<void>(emit_barrier(encoder, spec));
 		}
 
 		m_carried.clear();

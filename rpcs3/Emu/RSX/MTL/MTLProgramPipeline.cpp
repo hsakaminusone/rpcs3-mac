@@ -869,20 +869,67 @@ namespace mtl
 		phase.store(value ? job_phase::link_ready : job_phase::link_failed, std::memory_order_release);
 	}
 
+	struct pipeline_jobs::link_worker
+	{
+		std::thread thread;
+		std::atomic<bool> finished{false};
+	};
+
 	pipeline_jobs::pipeline_jobs()
 	{
 		// One worker until the device reports its concurrency.  The on_init
 		// path calls set_worker_count() with the device's recommendation.
-		m_link_workers.emplace_back([this] { link_worker_main(); });
+		std::lock_guard lock(m_link_mutex);
+		m_link_target = 1;
+		ensure_link_workers_locked(1);
+	}
+
+	void pipeline_jobs::spawn_link_worker_locked()
+	{
+		auto worker = std::make_unique<link_worker>();
+		link_worker* const self = worker.get();
+		worker->thread = std::thread([this, self] { link_worker_main(self); });
+		m_link_workers.push_back(std::move(worker));
+		++m_link_active_workers;
+	}
+
+	void pipeline_jobs::reap_link_workers_locked()
+	{
+		for (auto it = m_link_workers.begin(); it != m_link_workers.end();)
+		{
+			if (!(*it)->finished.load(std::memory_order_acquire))
+			{
+				++it;
+				continue;
+			}
+
+			if ((*it)->thread.joinable())
+			{
+				(*it)->thread.join();
+			}
+
+			it = m_link_workers.erase(it);
+		}
+	}
+
+	void pipeline_jobs::ensure_link_workers_locked(usz wanted)
+	{
+		reap_link_workers_locked();
+
+		const usz target = std::clamp<usz>(wanted, 1, m_link_target);
+		while (m_link_active_workers < target)
+		{
+			spawn_link_worker_locked();
+		}
 	}
 
 	void pipeline_jobs::set_worker_count(u32 count)
 	{
-		// The compiler is concurrency-safe on macOS 27.  The pool is
+		// The compiler is concurrency-safe on macOS 27.  The pool ceiling is
 		// sized by the device's maximumConcurrentCompilationTaskCount(), or by the
-		// user's Shader Compiler Threads setting when it is non-zero.  Shrinking is
-		// not implemented: the pool is started once per session and its threads
-		// exit with the registry, so growing it is the only case that matters.
+		// user's Shader Compiler Threads setting when it is non-zero.  Idle
+		// workers shrink back to one after a timeout and re-spawn when a burst
+		// of links arrives, so a quiet session does not hold a full pool.
 		count = std::clamp<u32>(count, 1, 16);
 
 		std::lock_guard lock(m_link_mutex);
@@ -891,25 +938,22 @@ namespace mtl
 			return;
 		}
 
-		const usz before = m_link_workers.size();
-
-		while (m_link_workers.size() < count)
-		{
-			m_link_workers.emplace_back([this] { link_worker_main(); });
-		}
+		const u32 before = m_link_active_workers;
+		m_link_target = count;
+		ensure_link_workers_locked(count);
 
 		// The concurrency assumption is worth one line per session.  A device
 		// that recommends fewer tasks than the pool has threads means the pool is
 		// not the limiter; a pool that never grew past one says the device
 		// recommendation was missing.
-		if (m_link_workers.size() != before)
+		if (m_link_active_workers != before)
 		{
 			rsx_log.notice("Metal 4: shader compiler pool has %u worker(s) (requested %u)",
-				static_cast<u32>(m_link_workers.size()), count);
+				m_link_active_workers, count);
 		}
 	}
 
-	void pipeline_jobs::link_worker_main()
+	void pipeline_jobs::link_worker_main(link_worker* self)
 	{
 #ifdef __APPLE__
 		// A link is background work and competes with the emulated PPU/SPU threads
@@ -919,28 +963,63 @@ namespace mtl
 		pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 #endif
 
+		constexpr auto idle_timeout = std::chrono::seconds(5);
+
 		while (true)
 		{
 			std::function<void()> compile;
+			bool exit = false;
 			{
 				std::unique_lock lock(m_link_mutex);
-				m_link_condition.wait(lock, [this]
-					{
-						return m_link_stop || !m_link_queue.empty();
-					});
 
-				if (m_link_queue.empty())
+				for (;;)
 				{
 					if (m_link_stop)
 					{
-						return;
+						exit = true;
+						break;
 					}
 
-					continue;
-				}
+					if (!m_link_queue.empty())
+					{
+						compile = std::move(m_link_queue.front());
+						m_link_queue.pop_front();
+						++m_link_busy_workers;
+						break;
+					}
 
-				compile = std::move(m_link_queue.front());
-				m_link_queue.pop_front();
+					if (m_link_active_workers <= 1)
+					{
+						// The last worker stays for the life of the registry, so
+						// new work is picked up without a spawn latency.
+						m_link_condition.wait(lock, [this]
+							{
+								return m_link_stop || !m_link_queue.empty();
+							});
+						continue;
+					}
+
+					const bool ready = m_link_condition.wait_for(lock, idle_timeout, [this]
+						{
+							return m_link_stop || !m_link_queue.empty();
+						});
+
+					if (!ready)
+					{
+						// An idle worker beyond the last one retires.  Mark it
+						// finished while the lock is held so a reaping thread cannot
+						// miss the hand-off.
+						--m_link_active_workers;
+						self->finished.store(true, std::memory_order_release);
+						exit = true;
+						break;
+					}
+				}
+			}
+
+			if (exit)
+			{
+				return;
 			}
 
 #ifdef __APPLE__
@@ -953,11 +1032,12 @@ namespace mtl
 				compile();
 			}
 
-			// Drop the priority once nothing is queued: a link that no draw is
-			// waiting on is background work.
+			// Drop the priority once nothing is queued or running: a link that
+			// no draw is waiting on is background work.
 			{
 				std::lock_guard lock(m_link_mutex);
-				if (m_link_queue.empty())
+				--m_link_busy_workers;
+				if (m_link_queue.empty() && m_link_busy_workers == 0)
 				{
 					m_link_priority.store(false, std::memory_order_release);
 #ifdef __APPLE__
@@ -985,15 +1065,20 @@ namespace mtl
 
 		m_link_condition.notify_all();
 
-		for (std::thread& worker : m_link_workers)
+		for (auto& worker : m_link_workers)
 		{
-			if (worker.joinable())
+			if (worker->thread.joinable())
 			{
-				worker.join();
+				worker->thread.join();
 			}
 		}
 
 		m_link_workers.clear();
+
+		std::lock_guard lock(m_link_mutex);
+		m_link_active_workers = 0;
+		m_link_busy_workers = 0;
+		m_link_priority.store(false, std::memory_order_release);
 	}
 
 	pipeline_jobs::~pipeline_jobs()
@@ -1146,6 +1231,12 @@ namespace mtl
 
 			m_link_queue.push_back(std::move(compile));
 			m_link_priority.store(true, std::memory_order_release);
+
+			// Grow back towards the ceiling when a burst arrives, but only as
+			// many workers as the queued and running links can use.
+			const usz wanted = std::min<usz>(m_link_target,
+				std::max<usz>(1, m_link_queue.size() + m_link_busy_workers));
+			ensure_link_workers_locked(wanted);
 		}
 
 		m_link_condition.notify_all();

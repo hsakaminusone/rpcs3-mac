@@ -102,8 +102,8 @@ Legend:
 | **A** | A-1 done (but see P-4). A-9 done (B-6, B-7 fixed). Partial: A-2 (draw split, §7.1), A-3, A-5, A-6, A-7. Open: A-4 (bindless), A-8 (zero-copy vertex streams) |
 
 **Correctness and memory are closed.** The F, M and P rows were re-audited against
-the tree at `fd6aec71f`; the fixes are in `ce7582f6e`, `fd6aec71f` and the
-preceding working tree. The one finding that still needs a live capture is
+the tree at the time of this review; the fixes are in the current tree. The one
+finding that still needs a live capture is
 **B-13** (the RSX-thread self-fault): its log is demoted to `trace`, but the
 faulting reader cannot be found statically.
 

@@ -94,8 +94,10 @@ namespace mtl
 		// One attachment as the pass uses it.  `loads` is false for Clear and
 		// DontCare: the pass replaces the content and does not need the old tile.
 		// `stores` is false when the descriptor already asks for DontCare, so the
-		// pass writes no tile traffic and there is nothing to elide.  `resolves`
-		// marks a store action that also carries a multisample resolve.
+		// pass writes no tile traffic and there is nothing to elide.  `store_unknown`
+		// is true only while the descriptor's store action is Unknown: an explicit
+		// Store, Resolve or DontCare is final and must not be rewritten at close.
+		// `resolves` marks a store action that also carries a multisample resolve.
 		struct attachment_use
 		{
 			attachment_key key{};
@@ -105,6 +107,7 @@ namespace mtl
 			u32 index = 0;
 			bool loads = true;
 			bool stores = true;
+			bool store_unknown = true;
 			bool resolves = false;
 			// The image lives only in this pass's tile (a
 			// memoryless texture).  It has no contents to load and no memory to

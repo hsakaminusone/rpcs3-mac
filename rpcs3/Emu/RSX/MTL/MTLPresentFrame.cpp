@@ -388,7 +388,7 @@ namespace mtl
 			// the staging buffer is the middle of a texture→buffer→texture chain.
 			// Without this edge the second copy can observe rows the first has not
 			// written, which blacks both the compose and the F12 source.
-			emit_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false });
+			static_cast<void>(emit_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false }));
 
 			encoder->copyFromBuffer(staging, 0, row_pitch, row_pitch * convert_height,
 				MTL::Size::Make(convert_width, convert_height, 1),
@@ -996,8 +996,10 @@ namespace mtl
 					// destructive (it marks each section dirty and drops its host
 					// copy, so the next draw uploads it again), so it escalates only
 					// when the trim has twice freed less than five percent and the
-					// operating system itself reports critical pressure.  No texture
-					// is bound at a flip, so there is no exclusion list.
+					// operating system itself reports critical pressure.  No draw is
+					// in flight at a flip, so there is no live binding to exclude from
+					// the eviction; cached sampler bindings that still name a dropped
+					// image are invalidated below.
 					const u64 textures_after = m_frame_resources->textures.memory_in_use();
 					const u64 freed = textures_after < textures_before ? textures_before - textures_after : 0;
 

@@ -117,6 +117,13 @@ namespace mtl
 				continue;
 			}
 
+			// An explicit non-Unknown action is final, so it cannot be elided.
+			if (!use.store_unknown)
+			{
+				m_store_bytes += use.bytes;
+				continue;
+			}
+
 			const bool overwritten = next && !use.resolves && attach_overwritten(*next, use.key);
 
 			plan.color_store[index] = !overwritten;
@@ -140,18 +147,26 @@ namespace mtl
 			else if (m_open.depth.stores)
 			{
 				const attachment_use& use = m_open.depth;
-				const bool overwritten = next && !use.resolves && next->has_depth && next->depth.stores &&
-					!next->depth.loads && !next->depth.resolves && !next->depth.transient && next->depth.key == use.key;
 
-				plan.depth_store = !overwritten;
-
-				if (overwritten)
+				if (!use.store_unknown)
 				{
-					plan.elided_bytes += use.bytes;
+					m_store_bytes += use.bytes;
 				}
 				else
 				{
-					m_store_bytes += use.bytes;
+					const bool overwritten = next && !use.resolves && next->has_depth && next->depth.stores &&
+						!next->depth.loads && !next->depth.resolves && !next->depth.transient && next->depth.key == use.key;
+
+					plan.depth_store = !overwritten;
+
+					if (overwritten)
+					{
+						plan.elided_bytes += use.bytes;
+					}
+					else
+					{
+						m_store_bytes += use.bytes;
+					}
 				}
 			}
 		}
@@ -165,18 +180,26 @@ namespace mtl
 			else if (m_open.stencil.stores)
 			{
 				const attachment_use& use = m_open.stencil;
-				const bool overwritten = next && !use.resolves && next->has_stencil && next->stencil.stores &&
-					!next->stencil.loads && !next->stencil.resolves && !next->stencil.transient && next->stencil.key == use.key;
 
-				plan.stencil_store = !overwritten;
-
-				if (overwritten)
+				if (!use.store_unknown)
 				{
-					plan.elided_bytes += use.bytes;
+					m_store_bytes += use.bytes;
 				}
 				else
 				{
-					m_store_bytes += use.bytes;
+					const bool overwritten = next && !use.resolves && next->has_stencil && next->stencil.stores &&
+						!next->stencil.loads && !next->stencil.resolves && !next->stencil.transient && next->stencil.key == use.key;
+
+					plan.stencil_store = !overwritten;
+
+					if (overwritten)
+					{
+						plan.elided_bytes += use.bytes;
+					}
+					else
+					{
+						m_store_bytes += use.bytes;
+					}
 				}
 			}
 		}

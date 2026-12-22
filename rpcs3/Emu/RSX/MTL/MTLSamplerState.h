@@ -54,9 +54,9 @@ namespace mtl
 		u32 border_axis_mask = 0;
 		color4f border_value{};
 
-		// A shadow sampler compares instead of filtering.  The caller sets the flag
-		// from current_fp_texture_state.shadow_textures; the
-		// compare value is SET_TEXTURE_ADDRESS.zfunc.
+		// A sampler of a depth format compares instead of filtering.  The capture
+		// selects it from the sampled format, and the compare value is
+		// SET_TEXTURE_ADDRESS.zfunc.
 		bool depth_compare = false;
 		rsx::comparison_function compare = rsx::comparison_function::always;
 
@@ -103,8 +103,10 @@ namespace mtl
 	// Metal range [-16, 15.999].
 	f32 get_sampler_lod_bias(rsx::texture_minify_filter filter, f32 bias);
 
-	// The custom border colour falls back to the closest of the three Metal values
-	// The SNORM re-expansion runs first.
+	// Map a guest border colour to one of Metal's three presets.  Only an exact
+	// match is folded; any other colour is returned by the fragment shader from
+	// border_value, so the sampler only needs a valid placeholder (transparent
+	// black).  The SNORM re-expansion has already run.
 	MTL::SamplerBorderColor get_closest_border_color(const color4f& color);
 
 	// Build the immutable object.  The caller owns the result.

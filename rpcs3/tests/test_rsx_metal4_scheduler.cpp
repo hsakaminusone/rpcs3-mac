@@ -2511,6 +2511,63 @@ TEST(MTLTimeline, WaitTimesOutAtTheBoundedDeadline)
 	EXPECT_GT(waits, 0u);
 }
 
+TEST(MTLTimeline, WaitClampsTheDeadlineToOneSecondAndSlicesAtTwoMilliseconds)
+{
+	u64 signaled = 0;
+	u32 waits = 0;
+	u64 largest_slice = 0;
+	auto now = std::chrono::steady_clock::time_point{};
+
+	const mtl::wait_backend backend
+	{
+		[&] { return signaled; },
+		[&](u64, u64 timeout_ms)
+		{
+			++waits;
+			largest_slice = std::max(largest_slice, timeout_ms);
+			now += std::chrono::milliseconds(timeout_ms);
+		},
+		[] { return false; },
+		[] { return false; },
+		[&] { return now; },
+	};
+
+	// A zero timeout is clamped to one second instead of expiring at once.
+	EXPECT_EQ(mtl::wait_for_value(backend, 5, 0), mtl::wait_status::timeout);
+	EXPECT_EQ(now.time_since_epoch(), std::chrono::seconds(1));
+	EXPECT_EQ(largest_slice, 2u);
+	EXPECT_GE(waits, 1u);
+}
+
+TEST(MTLTimeline, WaitObservesDeviceLossWithinTheTwoMillisecondSlice)
+{
+	u64 signaled = 0;
+	u32 waits = 0;
+	u64 largest_slice = 0;
+	auto now = std::chrono::steady_clock::time_point{};
+
+	const mtl::wait_backend backend
+	{
+		[&] { return signaled; },
+		[&](u64, u64 timeout_ms)
+		{
+			++waits;
+			largest_slice = std::max(largest_slice, timeout_ms);
+			now += std::chrono::milliseconds(timeout_ms);
+		},
+		[&] { return waits >= 1; },
+		[] { return false; },
+		[&] { return now; },
+	};
+
+	// The device is declared lost while the wait is in flight.  The slice bounds
+	// how long the wait can keep blocking before it polls the loss predicate.
+	EXPECT_EQ(mtl::wait_for_value(backend, 5, 10), mtl::wait_status::lost);
+	EXPECT_EQ(waits, 1u);
+	EXPECT_LE(largest_slice, 2u);
+	EXPECT_EQ(now.time_since_epoch(), std::chrono::milliseconds(2));
+}
+
 TEST(MTLTimeline, WaitReturnsWhenTheCommitSignalsDuringTheWait)
 {
 	u64 signaled = 0;
@@ -2697,71 +2754,16 @@ TEST(MTLTimeline, OnlyARepeatHangInsideTheWindowRebuildsTheQueue)
 	EXPECT_TRUE(mtl::hang_is_a_repeat(first_ns, first_ns + window_ns - 1, window_ns));
 }
 
-TEST(MTLTimeline, DependencyAlreadyReachedRunsInline)
+TEST(MTLTimeline, ClearDropsPendingCommitRequests)
 {
 	mtl::dependency_timeline timeline;
-	timeline.advance(8);
-
-	u32 runs = 0;
-	timeline.request(8, [&] { ++runs; });
-
-	EXPECT_EQ(runs, 1u);
-	EXPECT_FALSE(timeline.pending());
-}
-
-TEST(MTLTimeline, DependencyRunsWhenTheTimelineReachesIt)
-{
-	mtl::dependency_timeline timeline;
-	std::vector<u64> order;
-
-	timeline.request(3, [&] { order.push_back(3); });
-	timeline.request(5, [&] { order.push_back(5); });
+	timeline.request_commit(9);
 	EXPECT_TRUE(timeline.pending());
-	EXPECT_EQ(timeline.next_value(), 3u);
 
-	timeline.advance(3);
-	EXPECT_EQ(order, std::vector<u64>{3});
-	EXPECT_EQ(timeline.next_value(), 5u);
-
-	timeline.advance(5);
-	EXPECT_EQ(order, (std::vector<u64>{3, 5}));
-	EXPECT_FALSE(timeline.pending());
-}
-
-TEST(MTLTimeline, CommitIsNeededOnlyBeyondTheOpenValue)
-{
-	mtl::dependency_timeline timeline;
-	timeline.request(4);
-
-	// The open commit will signal 4, so it makes the dependency reachable.
-	EXPECT_FALSE(timeline.commit_needed(4));
-	// The open commit signals 3, so the dependency needs one more.
-	EXPECT_TRUE(timeline.commit_needed(3));
-}
-
-TEST(MTLTimeline, ClearDropsDependenciesWithoutRunningThem)
-{
-	mtl::dependency_timeline timeline;
-	u32 runs = 0;
-
-	timeline.request(9, [&] { ++runs; });
 	timeline.clear();
-
 	EXPECT_FALSE(timeline.pending());
-	EXPECT_EQ(runs, 0u);
-
-	// A stale advance after the clear must not resurrect anything.
-	timeline.advance(9);
-	EXPECT_EQ(runs, 0u);
-}
-
-TEST(MTLTimeline, StaleAdvanceDoesNotMoveTheTimelineBackwards)
-{
-	mtl::dependency_timeline timeline;
-	timeline.advance(6);
-	timeline.advance(2);
-
-	EXPECT_EQ(timeline.signaled(), 6u);
+	EXPECT_EQ(timeline.next_value(), 0u);
+	EXPECT_EQ(timeline.size(), 0u);
 }
 
 TEST(MTLTimeline, CommitRequestIsIdempotent)
@@ -2814,24 +2816,6 @@ TEST(MTLTimeline, OverdueIsFalseWithNothingPending)
 {
 	EXPECT_FALSE(mtl::dependency_timeline{}.overdue(std::chrono::steady_clock::now()));
 	EXPECT_EQ(mtl::dependency_timeline{}.next_due(), mtl::dependency_timeline::clock::time_point{});
-}
-
-TEST(MTLTimeline, CallbackAndDeadlineCoexist)
-{
-	using clock = mtl::dependency_timeline::clock;
-
-	const clock::time_point due = clock::now() + std::chrono::milliseconds(5);
-	mtl::dependency_timeline timeline;
-
-	u32 runs = 0;
-	timeline.request(3, [&] { ++runs; }, due);
-
-	// A deadline is a scheduling hint, not a completion: only the value runs it.
-	EXPECT_TRUE(timeline.overdue(due));
-	EXPECT_EQ(runs, 0u);
-
-	timeline.advance(3);
-	EXPECT_EQ(runs, 1u);
 }
 
 TEST(MTLTimeline, DropPinsOnlyWhenSurfaceWritesWereLost)

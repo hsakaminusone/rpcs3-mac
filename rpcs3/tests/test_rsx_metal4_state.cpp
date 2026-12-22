@@ -1546,7 +1546,7 @@ TEST(MTLSamplerMapping, LodBiasRoundsNearestMipsAndClampsToMetal)
 	}
 }
 
-TEST(MTLSamplerMapping, BorderColorFallsBackToTheClosestOfThree)
+TEST(MTLSamplerMapping, BorderColorMatchesOnlyTheExactPresets)
 {
 	struct row
 	{
@@ -1557,12 +1557,13 @@ TEST(MTLSamplerMapping, BorderColorFallsBackToTheClosestOfThree)
 	const row table[] = {
 		{ color4f(0.0f, 0.0f, 0.0f, 0.0f), MTL::SamplerBorderColorTransparentBlack },
 		{ color4f(0.0f, 0.0f, 0.0f, 1.0f), MTL::SamplerBorderColorOpaqueBlack },
-		{ color4f(0.5f, 0.5f, 0.5f, 0.0f), MTL::SamplerBorderColorOpaqueWhite },
-		{ color4f(1.0f, 1.0f, 1.0f, 0.0f), MTL::SamplerBorderColorOpaqueWhite },
-		// A sum of exactly 1.35 is not bright, so the alpha decides.
-		{ color4f(0.45f, 0.45f, 0.45f, 0.5f), MTL::SamplerBorderColorTransparentBlack },
-		{ color4f(0.45f, 0.45f, 0.45f, 0.6f), MTL::SamplerBorderColorOpaqueBlack },
-		{ color4f(0.2f, 0.2f, 0.2f, 1.0f), MTL::SamplerBorderColorOpaqueBlack },
+		{ color4f(1.0f, 1.0f, 1.0f, 1.0f), MTL::SamplerBorderColorOpaqueWhite },
+		// White without alpha is not a Metal preset: the shader returns its exact
+		// border_value instead, and the sampler keeps the transparent placeholder.
+		{ color4f(1.0f, 1.0f, 1.0f, 0.0f), MTL::SamplerBorderColorTransparentBlack },
+		{ color4f(0.5f, 0.5f, 0.5f, 0.0f), MTL::SamplerBorderColorTransparentBlack },
+		{ color4f(0.45f, 0.45f, 0.45f, 0.6f), MTL::SamplerBorderColorTransparentBlack },
+		{ color4f(0.2f, 0.2f, 0.2f, 1.0f), MTL::SamplerBorderColorTransparentBlack },
 		{ color4f(1.0f, 0.0f, 0.0f, 0.4f), MTL::SamplerBorderColorTransparentBlack },
 	};
 
@@ -2283,6 +2284,26 @@ TEST(MTLFormatsDepthPlane, EncodesTheGuestDepthPack)
 	}
 }
 
+TEST(MTLFormatsDepthPlane, FloatDepthEncodeRoundsTheLowMantissaBits)
+{
+	// z24s8_float keeps the upper 24 bits of the host float.  Its seven dropped
+	// low mantissa bits round to nearest rather than truncate.
+	const u32 base = std::bit_cast<u32>(0.5f);
+	const u32 bits = base | 0x40u;
+	const f32 depth = std::bit_cast<f32>(bits);
+	const u32 expected_depth = ((bits + 0x40u) >> 7) & 0xFFFFFFu;
+	const u32 truncated_depth = (bits >> 7) & 0xFFFFFFu;
+
+	ASSERT_EQ(expected_depth, truncated_depth + 1u);
+
+	u8 packed[4]{};
+	mtl::encode_depth_plane(packed, &depth, 1, 1, 4, 4, rsx::surface_depth_format2::z24s8_float);
+
+	u8 expected[4]{};
+	write_to_ptr<be_t<u32>>(expected, 0, expected_depth << 8);
+	EXPECT_EQ(std::memcmp(packed, expected, sizeof(packed)), 0);
+}
+
 TEST(MTLFormatsDepthPlane, EncodesZeroWhenNoStencilPlaneIsNamed)
 {
 	// A depth-only read-back names no stencil plane, and the stencil byte of a z24s8
@@ -2399,7 +2420,7 @@ TEST(MTLFormatsTexelSize, AnUncompressedFormatNamesItsTexel)
 	for (const auto& entry : table)
 	{
 		SCOPED_TRACE(static_cast<u32>(entry.format));
-		EXPECT_EQ(mtl::get_texel_size(entry.format), entry.size);
+		EXPECT_EQ(mtl::guest_texel_size(entry.format), entry.size);
 	}
 
 	// The host texel of a Depth32Float_Stencil8 image is eight bytes even though
@@ -2521,8 +2542,8 @@ TEST(MTLFormatsSrgb, AGammaTextureHasAnSrgbViewOnlyWhenTheHostFormatDoes)
 
 TEST(MTLFormatsTexelSize, ACompressedBlockIsNotATexel)
 {
-	EXPECT_EQ(mtl::get_texel_size(MTL::PixelFormat::PixelFormatBC1_RGBA), 0u);
-	EXPECT_EQ(mtl::get_texel_size(MTL::PixelFormat::PixelFormatBC3_RGBA), 0u);
+	EXPECT_EQ(mtl::guest_texel_size(MTL::PixelFormat::PixelFormatBC1_RGBA), 0u);
+	EXPECT_EQ(mtl::guest_texel_size(MTL::PixelFormat::PixelFormatBC3_RGBA), 0u);
 }
 
 TEST(MTLTextureExtent, ZeroFieldsBecomeTheSmallestLegalTexture)

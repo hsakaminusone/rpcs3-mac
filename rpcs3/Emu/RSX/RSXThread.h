@@ -460,7 +460,7 @@ namespace rsx
 		// the physical page from the first import.  The handler runs on the
 		// guest's mapping thread; a backend must only queue work (R1-window).
 		// It is installed and dropped with set_guest_memory_mapped_handler(), which
-		// serialises against the mapping thread.
+		// serialises against the mapping thread and waits for an in-flight handler.
 		void notify_guest_mapping(u32 address_base, u32 size);
 		void set_guest_memory_mapped_handler(std::function<void(u32, u32)> handler);
 

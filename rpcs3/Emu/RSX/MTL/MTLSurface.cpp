@@ -128,7 +128,9 @@ namespace mtl
 		// the bit is granted only to the images that actually change their component
 		// layout: the stencil half of a combined depth-stencil surface.  The
 		// channel-swizzle view keeps the pixel format, and an sRGB view is not a
-		// layout change in Apple's classification, so neither needs it.
+		// layout change in Apple's classification, so neither needs it.  A stencil
+		// view of a combined depth texture still requires the bit: the validation
+		// layer aborts creating an X32_Stencil8 view without it.
 		MTL::TextureUsage usage = MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead;
 
 		if (m_depth && rsx::is_depth_stencil_format(get_surface_depth_format()))

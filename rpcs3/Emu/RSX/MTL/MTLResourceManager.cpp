@@ -17,29 +17,6 @@
 
 namespace mtl
 {
-	// The owner is swapped under a lock and the call happens under the same lock,
-	// so a notification that races with shutdown cannot reach a manager that is
-	// being destroyed.  The call only queues a range, so the lock is not held
-	// across real work.
-	static std::mutex g_guest_mapping_mutex;
-	static resource_manager* g_guest_mapping_owner = nullptr;
-
-	void set_guest_mapping_owner(resource_manager* owner)
-	{
-		std::lock_guard lock(g_guest_mapping_mutex);
-		g_guest_mapping_owner = owner;
-	}
-
-	void note_guest_mapping_range(u32 address, u32 size)
-	{
-		std::lock_guard lock(g_guest_mapping_mutex);
-
-		if (g_guest_mapping_owner)
-		{
-			g_guest_mapping_owner->note_guest_mapping(address, size);
-		}
-	}
-
 	MTL::ResourceOptions storage_options(MTL::StorageMode storage)
 	{
 		return storage == MTL::StorageModePrivate ? MTL::ResourceStorageModePrivate : MTL::ResourceStorageModeShared;
