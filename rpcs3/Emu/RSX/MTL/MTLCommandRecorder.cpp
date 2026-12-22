@@ -5279,7 +5279,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		};
 
 		// Only an Unknown store action can be chosen here; Metal treats an explicit
-		// Store, Resolve or DontCare as final and X-3 asserts on a rewrite.
+		// Store, Resolve or DontCare as final and asserts on a rewrite.
 		for (u32 index = 0; index < pass.color_count; ++index)
 		{
 			const pass_graph::attachment_use& use = pass.color[index];

@@ -232,9 +232,20 @@ namespace mtl
 		descriptor->setSampleCount(sample_count());
 		descriptor->setUsage(MTL::TextureUsageShaderRead);
 
-		m_depth_mirror = std::make_unique<texture>(m_resources);
-		m_depth_mirror->assign(m_resources->new_texture(descriptor, MTL::StorageModePrivate));
+		MTL::Texture* image = m_resources->new_texture(descriptor, MTL::StorageModePrivate);
 		descriptor->release();
+
+		if (!image)
+		{
+			// A failed allocation must not leave a non-null handle whose value()
+			// is null: mirror_depth() would try to enqueue a copy against it.
+			m_depth_mirror_serial = ~0ull;
+			m_depth_mirror_id = {};
+			return nullptr;
+		}
+
+		m_depth_mirror = std::make_unique<texture>(m_resources);
+		m_depth_mirror->assign(image);
 		m_depth_mirror_serial = ~0ull;
 		m_depth_mirror_id = {};
 
@@ -282,7 +293,7 @@ namespace mtl
 	MTL::ResourceID surface::mirror_depth(command_recorder& cmd, u32 pass_serial)
 	{
 		texture* mirror = depth_mirror();
-		if (!mirror)
+		if (!mirror || !mirror->value())
 		{
 			return {};
 		}

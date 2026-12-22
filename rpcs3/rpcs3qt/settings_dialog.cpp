@@ -1546,7 +1546,6 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 	ui->metalFramesInFlightGroup->setVisible(false);
 	ui->metalMemoryBudgetGroup->setVisible(false);
 	ui->metalDiagnosticsGroup->setVisible(false);
-	ui->metalCaptureGroup->setVisible(false);
 #endif
 
 	EnhanceCheckBox(emu_settings_type::DisableAsyncHostMM, ui->disableAsyncHostMM, tooltips.settings.disable_async_host_mm);

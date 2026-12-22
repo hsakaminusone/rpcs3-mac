@@ -2522,18 +2522,26 @@ u32 diagnostic_sampled_count = 0;
 
 				const MTL::ResourceID mirror = depth_surface->mirror_depth(frame.recorder, mirror_pass);
 
-				if (mirror._impl)
-				{
-					MTL::SamplerState* sampler = frame.samplers.get(stencil_mirror_sampler());
-					frame.depth_input = { mirror, sampler ? sampler->gpuResourceID() : MTL::ResourceID{} };
-				}
-
 				// The copy ran in its own encoder, so the open pass (if any) is gone.
 				if (frame.encoder &&
 					static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
 				{
 					frame.encoder = nullptr;
 				}
+
+				if (!mirror._impl)
+				{
+					// The draw's shader variant declares and fetches the
+					// samplerless depth input at slot 50.  Without a mirror that
+					// slot is unbound and reads zero, turning the emulated depth
+					// compare or bounds test into a bogus result.  Drop the
+					// draw rather than execute a test against missing depth data.
+					note_draw_dropped("depth-mirror-missing");
+					return false;
+				}
+
+				MTL::SamplerState* sampler = frame.samplers.get(stencil_mirror_sampler());
+				frame.depth_input = { mirror, sampler ? sampler->gpuResourceID() : MTL::ResourceID{} };
 			}
 		}
 
