@@ -1432,6 +1432,52 @@ namespace mtl
 		return value <= m_rsx_signaled;
 	}
 
+	u64 resource_manager::signaled_value() const
+	{
+		const u64 event_value = m_rsx_event ? static_cast<u64>(m_rsx_event->signaledValue()) : 0;
+		return std::max(m_rsx_signaled, event_value);
+	}
+
+#ifndef NDEBUG
+	void resource_manager::note_use(MTL::Resource* resource)
+	{
+		if (!resource || !m_open_commit_value)
+		{
+			return;
+		}
+
+		if (const auto found = m_spans.find(static_cast<MTL::Allocation*>(resource)); found != m_spans.end())
+		{
+			found->second.last_use = std::max(found->second.last_use, m_open_commit_value);
+		}
+	}
+
+	void resource_manager::cpu_write_check(MTL::Resource* resource) const
+	{
+		if (!resource)
+		{
+			return;
+		}
+
+		u64 last_use = 0;
+
+		if (const auto found = m_spans.find(static_cast<MTL::Allocation*>(resource)); found != m_spans.end())
+		{
+			last_use = found->second.last_use;
+		}
+
+		const u64 signaled = signaled_value();
+
+		if (last_use > signaled)
+		{
+			rsx_log.error("Metal 4: CPU write to a resource still in flight (last use %llu, signalled %llu)",
+				static_cast<unsigned long long>(last_use), static_cast<unsigned long long>(signaled));
+		}
+
+		ensure(last_use <= signaled);
+	}
+#endif
+
 	void resource_manager::check_residency(MTL::Heap* heap)
 	{
 		// TODO(excise): level 1; block timer.

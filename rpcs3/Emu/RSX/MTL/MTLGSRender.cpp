@@ -351,6 +351,9 @@ namespace mtl
 
 			resources.make_persistent(slot);
 
+			// The image is new, so no commit can name it yet.
+			resources.cpu_write_check(slot);
+
 			const MTL::Region region = MTL::Region::Make2D(0, 0, width, height);
 			const usz row_bytes = static_cast<usz>(width) * 4;
 

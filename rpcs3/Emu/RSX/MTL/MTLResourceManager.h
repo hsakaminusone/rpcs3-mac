@@ -376,6 +376,20 @@ namespace mtl
 		// object created now.
 		void set_open_commit_value(u64 value) { m_open_commit_value = value; }
 
+		// Debug-only CPU write guard.  note_use records the completion value of
+		// the commit being recorded when a tracked resource becomes visible to
+		// the GPU.  cpu_write_check asserts that the last such value has been
+		// reached by the completion event, so a CPU write cannot race work that
+		// still names the resource.
+#ifndef NDEBUG
+		void note_use(MTL::Resource* resource);
+		void cpu_write_check(MTL::Resource* resource) const;
+#else
+		void note_use(MTL::Resource*) {}
+		void cpu_write_check(MTL::Resource*) const {}
+#endif
+		u64 signaled_value() const;
+
 		// A composition's claim on what it samples.  The snapshot takes a
 		// ticket, the release of an object the composition reads names it,
 		// and the present thread settles it with the composition's timeline
@@ -444,6 +458,8 @@ namespace mtl
 			u64 offset = 0;
 			u64 size = 0;
 			mem_class type = mem_class::heap_shared;
+			// Debug-only last commit value that named this allocation.
+			u64 last_use = 0;
 		};
 
 		void track(MTL::Allocation* allocation, heap_pool& pool, u32 block, u64 offset, u64 size, mem_class type);

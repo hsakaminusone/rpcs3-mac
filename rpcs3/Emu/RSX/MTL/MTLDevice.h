@@ -17,6 +17,7 @@
 
 #include "Metal/Metal.hpp"
 #include "MTLDeviceLifecycle.h"
+#include "MTLRef.h"
 
 namespace rsx
 {
@@ -73,14 +74,16 @@ namespace mtl
 	// window against the working-set budget on small devices.  The buffer is
 	// the unprotected mirror (vm::g_sudo_addr): the no-copy import requires
 	// every page writable, and the protected guest view is not.
+	// The guest window covers the guest projection.  Its buffer is owned by
+	// this object and released with it.
 	struct guest_window
 	{
-		MTL::Buffer* buffer = nullptr;
+		ref<MTL::Buffer> buffer;
 		MTL::GPUAddress gpu_address = 0;
 		u32 base = 0;
 		u64 length = 0;
 
-		bool valid() const { return buffer != nullptr; }
+		bool valid() const { return buffer.get() != nullptr; }
 	};
 
 	// How many shader-job shutdowns timed out with the link worker still running.
@@ -175,14 +178,14 @@ namespace mtl
 		// device-wide compile pool would take both and starve them.
 		static u32 performance_core_count();
 
-		MTL::Device* dev() const { return m_device; }
-		MTL4::CommandQueue* queue() const { return m_queue; }
+		MTL::Device* dev() const { return m_device.get(); }
+		MTL4::CommandQueue* queue() const { return m_queue.get(); }
 
 		// The present side's queue when it runs on its own thread.  A drawable
 		// wait on this queue then stalls only the present side, not the RSX
 		// thread's commits, and the present side waits on the RSX completion event
 		// for the frame it composes.
-		MTL4::CommandQueue* present_queue() const { return m_present_queue; }
+		MTL4::CommandQueue* present_queue() const { return m_present_queue.get(); }
 
 		// Replace a queue the GPU stopped accepting.  An ignored queue fails
 		// every later commit in microseconds while a fresh one in the same process
@@ -196,8 +199,8 @@ namespace mtl
 		// They live for the whole session, so they get a compiler without a
 		// serializer and the archived compiler can be rotated and retired.  On a
 		// system without rotation there is only one compiler and this is it.
-		MTL4::Compiler* fixed_compiler() const { return m_fixed_compiler ? m_fixed_compiler : m_compiler; }
-		MTL4::CompilerTaskOptions* pipeline_task_options() const { return m_task_options; }
+		MTL4::Compiler* fixed_compiler() const { return m_fixed_compiler ? m_fixed_compiler.get() : m_compiler; }
+		MTL4::CompilerTaskOptions* pipeline_task_options() const { return m_task_options.get(); }
 		const features& f() const { return m_features; }
 		const guest_window& window() const { return m_window; }
 		std::atomic<bool>& lost_flag()
@@ -275,8 +278,8 @@ namespace mtl
 		// generation only when no job can still use it.
 		struct archive_generation
 		{
-			MTL4::Compiler* compiler = nullptr;
-			MTL4::PipelineDataSetSerializer* serializer = nullptr;
+			ref<MTL4::Compiler> compiler;
+			ref<MTL4::PipelineDataSetSerializer> serializer;
 			bool flushed = false;
 		};
 
@@ -286,7 +289,7 @@ namespace mtl
 		// finish a boot-storm file.
 		struct flush_task
 		{
-			MTL4::PipelineDataSetSerializer* serializer = nullptr;
+			ref<MTL4::PipelineDataSetSerializer> serializer;
 			std::string path;
 		};
 		bool flush_generation(archive_generation& generation);
@@ -303,12 +306,12 @@ namespace mtl
 		std::string m_session_stamp;
 		u32 m_flush_index = 0;
 
-		MTL::Device* m_device = nullptr;
-		MTL4::CommandQueue* m_queue = nullptr;
-		MTL4::CommandQueue* m_present_queue = nullptr;
+		ref<MTL::Device> m_device;
+		ref<MTL4::CommandQueue> m_queue;
+		ref<MTL4::CommandQueue> m_present_queue;
 		// Queues replaced after a GPU fault.  They are released at teardown,
 		// not at replacement, because their feedback blocks may still arrive.
-		std::vector<MTL4::CommandQueue*> m_retired_queues;
+		std::vector<ref<MTL4::CommandQueue>> m_retired_queues;
 		// The generation new work uses.  Generation zero is the archived
 		// compiler until the first rotation; after that it retires like any
 		// other because the interpreter holds `m_fixed_compiler` instead.
@@ -329,11 +332,11 @@ namespace mtl
 		// Aliases of the current generation, kept so the hot accessors stay one
 		// load.  They are reassigned only on the RSX thread.
 		MTL4::Compiler* m_compiler = nullptr;
-		MTL4::Compiler* m_fixed_compiler = nullptr;
+		ref<MTL4::Compiler> m_fixed_compiler;
 		MTL4::PipelineDataSetSerializer* m_serializer = nullptr;
 
-		MTL4::Archive* m_archive = nullptr;
-		MTL4::CompilerTaskOptions* m_task_options = nullptr;
+		ref<MTL4::Archive> m_archive;
+		ref<MTL4::CompilerTaskOptions> m_task_options;
 		features m_features{};
 		guest_window m_window{};
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MTLRef.h"
 #include "MTLResourceManager.h"
 
 #ifdef RSX_ENABLE_METAL4

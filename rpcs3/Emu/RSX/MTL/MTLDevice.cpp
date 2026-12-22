@@ -433,62 +433,22 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			m_removal_observer = nullptr;
 		}
 
-		// Release in dependency order: the task options name the archive, the
-		// compiler names the serializer, and the guest window is a view of the
-		// device's address space.
-		auto release = [](auto*& object)
-		{
-			if (object)
-			{
-				object->release();
-				object = nullptr;
-			}
-		};
-
-		release(m_task_options);
-		release(m_archive);
-
-		// The aliases name the current generation, so only the generations are
-		// released.
+		// Owned Metal objects release in reverse declaration order, which puts
+		// the task options before the archive, the compilers before the serializer
+		// generations that hold them, and the device last.
 		m_compiler = nullptr;
 		m_serializer = nullptr;
-		release(m_fixed_compiler);
 
-		for (archive_generation& generation : m_generations)
-		{
-			release(generation.serializer);
-			release(generation.compiler);
-		}
+		// The window import's charge ends with the buffer; release it here so
+		// the ledger drops the 256 MB before the device itself goes.
+		m_window.buffer.reset();
 
-		m_generations.clear();
-
-		release(m_window.buffer);
 		if (m_window.length)
 		{
 			memory_ledger::get().charge(mem_class::guest_import, -static_cast<s64>(m_window.length));
 		}
-		m_window.gpu_address = 0;
-		m_window.length = 0;
-		m_window_counted = 0;
 
-		// A replaced queue is released only here, so a feedback block that
-		// was delivered from it has finished by the time the device goes.
-		for (MTL4::CommandQueue* retired : m_retired_queues)
-		{
-			release(retired);
-		}
-
-		m_retired_queues.clear();
-
-		// A present fallback aliases the RSX queue, so it is released once.
-		if (m_present_queue == m_queue)
-		{
-			m_present_queue = nullptr;
-		}
-
-		release(m_present_queue);
-		release(m_queue);
-		release(m_device);
+		m_window = {};
 	}
 
 	MTL4::CommandQueue* device::recreate_queue(bool present)
@@ -511,9 +471,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		if (present)
 		{
-			if (m_present_queue && m_present_queue != m_queue)
+			if (m_present_queue && m_present_queue.get() != m_queue.get())
 			{
-				m_retired_queues.push_back(m_present_queue);
+				m_retired_queues.push_back(std::move(m_present_queue));
 			}
 
 			m_present_queue = queue;
@@ -522,17 +482,20 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		if (m_queue)
 		{
+			// The retired queue keeps its own reference until teardown.
 			m_retired_queues.push_back(m_queue);
 		}
 
 		// A present queue that fell back to the RSX queue follows the replacement;
 		// otherwise the present side keeps its own queue and is untouched.
-		if (m_present_queue == m_queue)
+		const bool present_follows = (m_present_queue.get() == m_queue.get());
+		m_queue = queue;
+
+		if (present_follows)
 		{
-			m_present_queue = queue;
+			m_present_queue = m_queue;
 		}
 
-		m_queue = queue;
 		return queue;
 	}
 
@@ -784,7 +747,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 			if (generation.serializer)
 			{
-				descriptor->setPipelineDataSetSerializer(generation.serializer);
+				descriptor->setPipelineDataSetSerializer(generation.serializer.get());
 			}
 			else
 			{
@@ -805,9 +768,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			return false;
 		}
 
-		m_generations.push_back(generation);
-		m_compiler = generation.compiler;
-		m_serializer = generation.serializer;
+		m_generations.push_back(std::move(generation));
+		m_compiler = m_generations.back().compiler.get();
+		m_serializer = m_generations.back().serializer.get();
 		m_next_rotation = std::chrono::steady_clock::now() + std::chrono::minutes(5);
 
 		// The interpreter and the fixed internal pipelines compile once and keep
@@ -992,7 +955,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		// session's boot storm lands in its own file rather than needing a
 		// larger window.
 		constexpr usz keep = 32;
-		std::vector<MTL4::Archive*> archives;
+		std::vector<ref<MTL4::Archive>> archives;
 
 		// The URL and array objects are autoreleased; the RSX thread has no pool.
 		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
@@ -1022,7 +985,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 				continue;
 			}
 
-			archives.push_back(archive);
+			archives.emplace_back(archive);
 		}
 
 		if (archives.empty())
@@ -1031,15 +994,19 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			return false;
 		}
 
-		m_task_options = MTL4::CompilerTaskOptions::alloc()->init();
-		m_task_options->setLookupArchives(NS::Array::array(
-			reinterpret_cast<const NS::Object* const*>(archives.data()), archives.size()));
+		std::vector<const NS::Object*> lookup;
+		lookup.reserve(archives.size());
 
-		// The array retains each archive; drop the +1 that newArchive returned.
-		for (MTL4::Archive* archive : archives)
+		for (const ref<MTL4::Archive>& archive : archives)
 		{
-			archive->release();
+			lookup.push_back(reinterpret_cast<const NS::Object*>(archive.get()));
 		}
+
+		m_task_options = MTL4::CompilerTaskOptions::alloc()->init();
+		m_task_options->setLookupArchives(NS::Array::array(lookup.data(), lookup.size()));
+
+		// The array retains each archive.  The local references release the
+		// creation references when this function returns.
 
 		// TODO(excise): level 2; a warm start, so the archive supplies shaders.
 		MTL_PROBE_LATCH(2, "session/archive loaded");
@@ -1064,9 +1031,8 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		++m_flush_index;
 
 		flush_task task;
-		task.serializer = generation.serializer;
 		task.path = path;
-		generation.serializer = nullptr;
+		task.serializer = std::move(generation.serializer);
 
 		start_flush_worker();
 
@@ -1173,7 +1139,6 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			rsx_log.error("Metal: the pipeline archive %s was not written: %s", temporary, archive_error_text(error));
 			std::filesystem::remove(temporary, error_code);
 			pool->release();
-			task.serializer->release();
 			return;
 		}
 
@@ -1185,14 +1150,12 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		{
 			rsx_log.error("Metal: the pipeline archive %s could not be moved into place: %s", task.path, error_code.message());
 			std::filesystem::remove(temporary, error_code);
-			task.serializer->release();
 			return;
 		}
 
 		// TODO(excise): level 2; the archive was written.
 		MTL_PROBE_LATCH(2, "session/archive written");
 		rsx_log.notice("Metal: pipeline archive written to %s", task.path);
-		task.serializer->release();
 	}
 
 	void device::flush_pipeline_archive()
@@ -1246,7 +1209,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		if (next.serializer)
 		{
-			descriptor->setPipelineDataSetSerializer(next.serializer);
+			descriptor->setPipelineDataSetSerializer(next.serializer.get());
 		}
 
 		next.compiler = m_device->newCompiler(descriptor, nullptr);
@@ -1263,10 +1226,10 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		// window.  The index is captured before the push, because the vector
 		// may reallocate and a reference would dangle.
 		const u32 retired_index = m_current_generation;
-		m_generations.push_back(next);
+		m_generations.push_back(std::move(next));
 		m_current_generation = static_cast<u32>(m_generations.size()) - 1;
-		m_compiler = next.compiler;
-		m_serializer = next.serializer;
+		m_compiler = m_generations.back().compiler.get();
+		m_serializer = m_generations.back().serializer.get();
 		m_pipelines_at_rotation = compiled_pipelines;
 		m_next_rotation = std::chrono::steady_clock::now() + std::chrono::minutes(5);
 
@@ -1276,18 +1239,8 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		{
 			archive_generation& retired = m_generations[retired_index];
 			flush_generation(retired);
-
-			if (retired.serializer)
-			{
-				retired.serializer->release();
-				retired.serializer = nullptr;
-			}
-
-			if (retired.compiler)
-			{
-				retired.compiler->release();
-				retired.compiler = nullptr;
-			}
+			retired.serializer.reset();
+			retired.compiler.reset();
 		}
 	}
 

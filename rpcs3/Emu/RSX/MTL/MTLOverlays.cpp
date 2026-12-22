@@ -344,6 +344,19 @@ namespace mtl
 			return;
 		}
 
+		// The source images are visible to the GPU for this commit, so a later
+		// CPU write into them must wait until that commit has signalled.
+		if (m_resources)
+		{
+			for (MTL::Texture* texture : src)
+			{
+				if (texture)
+				{
+					m_resources->note_use(texture);
+				}
+			}
+		}
+
 		const u64 key = (static_cast<u64>(target->pixelFormat()) << 24)
 			| (static_cast<u64>(topology) << 8)
 			| (vertex_input ? 2u : 0u)
@@ -548,12 +561,12 @@ namespace mtl
 			return nullptr;
 		}
 
-		upload(texture, pixels, width, height, layers, font);
+		upload(resources, texture, pixels, width, height, layers, font);
 		return texture;
 	}
 
-	void ui_overlay_renderer::upload(MTL::Texture* texture, const void* pixels, u32 width, u32 height,
-		u32 layers, bool font)
+	void ui_overlay_renderer::upload(resource_manager& resources, MTL::Texture* texture, const void* pixels,
+		u32 width, u32 height, u32 layers, bool font)
 	{
 		if (!texture || !width || !height || !layers)
 		{
@@ -567,6 +580,9 @@ namespace mtl
 		{
 			return;
 		}
+
+		// This write must not race a frame that still samples the image.
+		resources.cpu_write_check(texture);
 
 		// The source is tightly packed and the destination rows are the same width,
 		// so one region per layer carries it.

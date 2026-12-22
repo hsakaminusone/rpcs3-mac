@@ -230,6 +230,7 @@ if(BUILD_RPCS3_TESTS)
             tests/test_rsx_metal4_pass_batch.cpp
             tests/test_rsx_metal4_pipeline_prune.cpp
             tests/test_rsx_metal4_present_pacer.cpp
+            tests/test_rsx_metal4_ref.cpp
             tests/test_rsx_metal4_scheduler.cpp
             tests/test_rsx_metal4_state.cpp
             tests/test_rsx_metal4_texture_types.cpp
