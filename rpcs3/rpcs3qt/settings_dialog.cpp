@@ -1534,6 +1534,11 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 	ui->metalPipelineGroup->setVisible(false);
 	ui->metalFramesInFlightGroup->setVisible(false);
 #endif
+	if (!m_gui_settings->GetValue(gui::m_showDebugTab).toBool())
+	{
+		ui->metalInvariance->setVisible(false);
+		ui->metalPipelineGroup->setVisible(false);
+	}
 
 	EnhanceCheckBox(emu_settings_type::DisableAsyncHostMM, ui->disableAsyncHostMM, tooltips.settings.disable_async_host_mm);
 	EnhanceCheckBox(emu_settings_type::DisableSpinOptimization, ui->disableSpinOptimization, tooltips.settings.disable_spin_optimization);
