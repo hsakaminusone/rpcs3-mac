@@ -313,7 +313,9 @@ namespace vk
 	{
 		if (!driver_properties.driverID)
 		{
-			const auto gpu_name = get_name();
+			// Name-based vendor detection must not call get_name(), because on
+			// macOS get_name() consults the vendor to add the driver suffix.
+			const auto gpu_name = get_raw_name();
 
 			if (gpu_name.find("Microsoft Direct3D12") != umax)
 			{
@@ -429,6 +431,30 @@ namespace vk
 				// Mobile?
 				return driver_vendor::unknown;
 			}
+		}
+	}
+
+	driver_selection::driver_kind physical_device::get_driver_kind() const
+	{
+		const auto kind = driver_selection::classify_driver_id(static_cast<u32>(driver_properties.driverID));
+
+		if (kind != driver_selection::driver_kind::unknown)
+		{
+			return kind;
+		}
+
+		// Driver properties may report driverID 0 on older or incomplete ICDs.
+		// Fall back to the vendor detected from the raw device name.
+		switch (get_driver_vendor())
+		{
+		case driver_vendor::MVK:
+			return driver_selection::driver_kind::moltenvk;
+		case driver_vendor::KOSMICKRISP:
+			return driver_selection::driver_kind::kosmickrisp;
+		case driver_vendor::HONEYKRISP:
+			return driver_selection::driver_kind::honeykrisp;
+		default:
+			return kind;
 		}
 	}
 

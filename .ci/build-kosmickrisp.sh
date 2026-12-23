@@ -6,9 +6,9 @@
 # KosmicKrisp binary of its own, so the driver is built here from the same source
 # as the official LunarG macOS Vulkan SDK and bundled next to MoltenVK.
 #
-# A driver built by an earlier run is reused from KK_CACHE_DIR, so CI can cache it
-# between runs. The cache holds the two files Mesa produces, so deleting it forces
-# a rebuild.
+# A driver built by an earlier run is reused from KK_CACHE_DIR, so repeated
+# builds can reuse it. The cache holds the two files Mesa produces, so deleting
+# it forces a rebuild.
 #
 # Usage: .ci/build-kosmickrisp.sh [path/to/rpcs3.app]   (default build/bin/rpcs3.app)
 #

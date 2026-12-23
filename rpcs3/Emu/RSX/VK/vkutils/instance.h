@@ -61,6 +61,10 @@ namespace vk
 
 		swapchain_base* create_swapchain(display_handle_t window_handle, vk::physical_device& dev);
 
-		bool is_gpu(std::string_view name) const { return std::ranges::find(gpus, name, FN(x.get_name())) != gpus.end(); }
+		bool is_gpu(std::string_view name) const
+		{
+			return std::ranges::find(gpus, name, FN(x.get_name())) != gpus.end() ||
+				std::ranges::find(gpus, name, FN(x.get_raw_name())) != gpus.end();
+		}
 	};
 }

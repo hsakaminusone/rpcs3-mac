@@ -55,7 +55,7 @@ render_creator::render_creator()
 				{
 					vk::driver_selection::device_info info;
 					info.kind = gpu.get_driver_kind();
-					info.name = gpu.get_name();
+					info.name = gpu.get_raw_name();
 					info.driver_id = static_cast<std::uint32_t>(gpu.get_driver_id());
 					info.index = static_cast<int>(devices.size());
 					devices.push_back(std::move(info));

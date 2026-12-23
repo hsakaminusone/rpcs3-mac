@@ -127,13 +127,14 @@ namespace vk
 		void create(VkInstance context, VkPhysicalDevice pdev, bool allow_extensions);
 
 		std::string get_name() const;
+		std::string get_raw_name() const { return props.deviceName; }
 
 		driver_vendor get_driver_vendor() const;
 		std::string get_driver_version() const;
 		chip_class get_chip_class() const;
 
 		VkDriverId get_driver_id() const { return driver_properties.driverID; }
-		driver_selection::driver_kind get_driver_kind() const { return driver_selection::classify_driver_id(static_cast<u32>(driver_properties.driverID)); }
+		driver_selection::driver_kind get_driver_kind() const;
 
 		u32 get_queue_count() const;
 
