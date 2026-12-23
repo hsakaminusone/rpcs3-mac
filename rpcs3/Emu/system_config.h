@@ -196,8 +196,6 @@ struct cfg_root : cfg::node
 		// MR1's narrow form is the only form.  A-5 deletes the A/B switch: the
 		// producer side of every edge is named, so a missed narrow edge would be a
 		// bug the overlap set cannot express, not a mode worth shipping.
-		cfg::_bool metal_diagnostics{ this, "Metal Diagnostics Overlay", false, true };
-
 		cfg::uint<0, 65536> metal_memory_budget_mb{ this, "Metal GPU memory budget (MB)", 0, true };
 		cfg::_int<2, 3> metal_frames_in_flight{ this, "Metal Frames In Flight", 3 };
 		cfg::_bool disable_async_host_memory_manager{ this, "Disable Asynchronous Memory Manager", false, true };

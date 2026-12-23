@@ -1655,9 +1655,10 @@ namespace mtl
 
 		const bool result = submit_present_request(std::move(request));
 
-		// The diagnostics overlay's source, once per second at notice level.  A
-		// run without the setting pays one clock read per frame and nothing else.
-		if (g_cfg.video.metal_diagnostics)
+		// The diagnostics log, once per second at notice level when the
+		// performance overlay is enabled at High detail.  Everywhere else it
+		// pays one level compare per frame and nothing else.
+		if (mtl::diagnostics_enabled())
 		{
 			const auto now = std::chrono::steady_clock::now();
 
@@ -1764,7 +1765,7 @@ namespace mtl
 		// The segment's pass graph, on the same one-second clock.  The store
 		// bytes are what the tile traffic actually was; the elided bytes are what
 		// the next pass's clear made unnecessary.
-		if (g_cfg.video.metal_diagnostics && m_frame_resources)
+		if (mtl::diagnostics_enabled() && m_frame_resources)
 		{
 			const mtl::pass_graph& graph = m_frame_resources->recorder.graph();
 			rsx_log.notice("Metal 4 pass graph: passes %u, copies %u, load %llu B, store %llu B, "
@@ -1783,7 +1784,7 @@ namespace mtl
 		// held back by a texture state the ubershader does not model.  It prints
 		// on its own one-second clock, not per frame, and the release scrub
 		// removes it.
-		if (g_cfg.video.metal_diagnostics && m_frame_resources)
+		if (mtl::diagnostics_enabled() && m_frame_resources)
 		{
 			const auto now = std::chrono::steady_clock::now();
 

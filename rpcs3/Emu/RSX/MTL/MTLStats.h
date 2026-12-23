@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MTLDevice.h"
+#include "Emu/system_config.h"
 
 #ifdef RSX_ENABLE_METAL4
 
@@ -100,6 +101,13 @@ namespace mtl
 			}
 		}
 	};
+
+	// The performance overlay's High detail level owns the backend's
+	// diagnostics logging.  The default Medium level leaves it off.
+	inline bool diagnostics_enabled()
+	{
+		return g_cfg.video.perf_overlay.enabled && g_cfg.video.perf_overlay.level >= detail_level::high;
+	}
 
 	// GPU capture.  `frame` is compared with the frame counter; a matching
 	// frame is captured into a GPUTrace document under the cache directory when

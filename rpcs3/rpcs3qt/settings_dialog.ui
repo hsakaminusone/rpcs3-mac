@@ -3031,22 +3031,6 @@
                    </widget>
                   </item>
                   <item>
-                   <widget class="QGroupBox" name="metalDiagnosticsGroup">
-                    <property name="title">
-                     <string>Metal Diagnostics</string>
-                    </property>
-                    <layout class="QVBoxLayout" name="metalDiagnosticsGroup_layout">
-                     <item>
-                      <widget class="QCheckBox" name="metalDiagnostics">
-                       <property name="text">
-                        <string>Show Overlay And Stats</string>
-                       </property>
-                      </widget>
-                     </item>
-                    </layout>
-                   </widget>
-                  </item>
-                  <item>
                    <widget class="QCheckBox" name="disableVertexCache">
                     <property name="text">
                      <string>Disable Vertex Cache</string>

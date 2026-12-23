@@ -115,7 +115,6 @@ enum class emu_settings_type
 	MetalClipDistanceEmulation,
 	MetalMathMode,
 	MetalPipelineArchive,
-	MetalDiagnostics,
 	MetalMemoryBudget,
 	MetalFramesInFlight,
 	OutputScalingMode,

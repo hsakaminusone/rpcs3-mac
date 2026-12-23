@@ -1523,7 +1523,6 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 	EnhanceComboBox(emu_settings_type::MetalMathMode, ui->metalMathMode, tooltips.settings.metal_math_mode);
 
 	EnhanceCheckBox(emu_settings_type::MetalPipelineArchive, ui->metalPipelineArchive, tooltips.settings.metal_pipeline_archive);
-	EnhanceCheckBox(emu_settings_type::MetalDiagnostics, ui->metalDiagnostics, tooltips.settings.metal_diagnostics);
 	m_emu_settings->EnhanceSpinBox(ui->metalFramesInFlight, emu_settings_type::MetalFramesInFlight);
 	SubscribeTooltip(ui->metalFramesInFlight, tooltips.settings.metal_frames_in_flight);
 	m_emu_settings->EnhanceSpinBox(ui->metalMemoryBudget, emu_settings_type::MetalMemoryBudget, {}, tr(" MB"));
@@ -1535,7 +1534,6 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 	ui->metalPipelineGroup->setVisible(false);
 	ui->metalFramesInFlightGroup->setVisible(false);
 	ui->metalMemoryBudgetGroup->setVisible(false);
-	ui->metalDiagnosticsGroup->setVisible(false);
 #endif
 
 	EnhanceCheckBox(emu_settings_type::DisableAsyncHostMM, ui->disableAsyncHostMM, tooltips.settings.disable_async_host_mm);

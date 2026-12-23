@@ -58,7 +58,6 @@ public:
 		const QString metal_clip_distance_emulation = tr("Evaluates the guest's user clip planes in the fragment stage, because this backend does not route Metal's native clip distances.\nCosts fill rate on Apple GPUs; enable only for titles that need user clip planes.");
 		const QString metal_math_mode = tr("Selects the floating-point mode of the generated Metal shaders.\nRelaxed + Guards keeps fast reciprocal and rsqrt paths while integer guards preserve the NaN behaviour.\nFast lets the compiler assume finite values (it can drop geometry whose position is NaN), and Safe disables the fast-math substitutions outright.");
 		const QString metal_pipeline_archive = tr("Stores compiled Metal pipelines on disk so the next boot starts warm.\nDisabling it recompiles every pipeline each run.");
-		const QString metal_diagnostics = tr("Shows the Metal diagnostics overlay and writes the once-per-second statistics line.");
 		const QString metal_memory_budget = tr("Caps the Metal backend's GPU memory budget in megabytes.\n0 uses the device's recommended maximum working set.");
 		const QString metal_frames_in_flight = tr("Number of frames the Metal backend keeps in flight.\nTwo lowers latency, three gives the GPU more run-ahead.");
 		const QString vulkan_apple_driver          = tr("Selects which Vulkan driver is used on Apple Silicon.\nMoltenVK is used by default on all systems.\nKosmicKrisp can be selected on Apple Silicon running macOS 26 or newer.\nIf the selected driver is unavailable, RPCS3 falls back to the other one.");
