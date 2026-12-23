@@ -106,6 +106,7 @@ public:
 	bool RemoveCustomConfiguration(const std::string& serial, const game_info& game = nullptr, bool is_interactive = false);
 	bool RemoveCustomPadConfiguration(const std::string& serial, const game_info& game = nullptr, bool is_interactive = false);
 	bool RemoveShaderCache(const std::string& serial, bool is_interactive = false);
+	bool RemoveMetalCache(const std::string& serial, bool is_interactive = false);
 	bool RemovePPUCache(const std::string& serial, bool is_interactive = false);
 	bool RemoveSPUCache(const std::string& serial, bool is_interactive = false);
 	bool RemoveHDD1Cache(const std::string& serial, bool is_interactive = false);
@@ -116,6 +117,7 @@ public:
 	void BatchRemoveCustomConfigurations(const std::vector<game_info>& games = {}, bool is_interactive = false);
 	void BatchRemoveCustomPadConfigurations(const std::vector<game_info>& games = {}, bool is_interactive = false);
 	void BatchRemoveShaderCaches(const std::vector<game_info>& games = {}, bool is_interactive = false);
+	void BatchRemoveMetalCaches(const std::vector<game_info>& games = {}, bool is_interactive = false);
 	void BatchRemovePPUCaches(const std::vector<game_info>& games = {}, bool is_interactive = false);
 	void BatchRemoveSPUCaches(const std::vector<game_info>& games = {}, bool is_interactive = false);
 	void BatchRemoveHDD1Caches(const std::vector<game_info>& games = {}, bool is_interactive = false);

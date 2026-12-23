@@ -237,6 +237,13 @@ void game_list_context_menu::show_single_selection_context_menu(const game_info&
 			m_game_list_actions->RemoveShaderCache(serial, true);
 		});
 
+		QAction* remove_metal_cache = remove_menu->addAction(tr("&Remove Metal Cache"));
+		remove_metal_cache->setEnabled(!is_current_running_game);
+		connect(remove_metal_cache, &QAction::triggered, this, [this, serial]()
+		{
+			m_game_list_actions->RemoveMetalCache(serial, true);
+		});
+
 		QAction* remove_ppu_cache = remove_menu->addAction(tr("&Remove PPU Cache"));
 		remove_ppu_cache->setEnabled(!is_current_running_game);
 		connect(remove_ppu_cache, &QAction::triggered, this, [this, serial]()
@@ -902,6 +909,12 @@ void game_list_context_menu::show_multi_selection_context_menu(const std::vector
 	connect(remove_shader_cache, &QAction::triggered, this, [this, games]()
 	{
 		m_game_list_actions->BatchRemoveShaderCaches(games, true);
+	});
+
+	QAction* remove_metal_cache = remove_menu->addAction(tr("&Remove Metal Cache"));
+	connect(remove_metal_cache, &QAction::triggered, this, [this, games]()
+	{
+		m_game_list_actions->BatchRemoveMetalCaches(games, true);
 	});
 
 	QAction* remove_ppu_cache = remove_menu->addAction(tr("&Remove PPU Cache"));
