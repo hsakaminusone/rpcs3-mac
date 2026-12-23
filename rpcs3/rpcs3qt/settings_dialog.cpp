@@ -1518,19 +1518,10 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 		m_emu_settings->SetSetting(emu_settings_type::MFCCommandsShuffling, str);
 	});
 
-	EnhanceCheckBox(emu_settings_type::DisableMSLFastMath, ui->disableMslFastMath, tooltips.settings.disable_msl_fast_math);
 	EnhanceCheckBox(emu_settings_type::MetalInvariance, ui->metalInvariance, tooltips.settings.metal_invariance);
 	EnhanceCheckBox(emu_settings_type::MetalClipDistanceEmulation, ui->metalClipDistanceEmulation, tooltips.settings.metal_clip_distance_emulation);
 	EnhanceComboBox(emu_settings_type::MetalMathMode, ui->metalMathMode, tooltips.settings.metal_math_mode);
 
-	// Disabling fast math forces Safe at compile time, so the mode combo cannot
-	// change the generated shader while it is checked; grey it out rather than
-	// let it show a value the compiler ignores (R3-27).
-	connect(ui->disableMslFastMath, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state)
-	{
-		ui->metalMathMode->setEnabled(state == Qt::Unchecked);
-	});
-	ui->metalMathMode->setEnabled(ui->disableMslFastMath->checkState() == Qt::Unchecked);
 	EnhanceCheckBox(emu_settings_type::MetalPipelineArchive, ui->metalPipelineArchive, tooltips.settings.metal_pipeline_archive);
 	EnhanceCheckBox(emu_settings_type::MetalDiagnostics, ui->metalDiagnostics, tooltips.settings.metal_diagnostics);
 	m_emu_settings->EnhanceSpinBox(ui->metalFramesInFlight, emu_settings_type::MetalFramesInFlight);
@@ -1538,7 +1529,6 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 	m_emu_settings->EnhanceSpinBox(ui->metalMemoryBudget, emu_settings_type::MetalMemoryBudget, {}, tr(" MB"));
 	SubscribeTooltip(ui->metalMemoryBudget, tooltips.settings.metal_memory_budget);
 #ifndef __APPLE__
-	ui->disableMslFastMath->setVisible(false);
 	ui->metalInvariance->setVisible(false);
 	ui->metalClipDistanceEmulation->setVisible(false);
 	ui->metalMathModeGroup->setVisible(false);

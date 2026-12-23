@@ -75,14 +75,9 @@ namespace mtl
 
 	u32 msl_math_mode_id()
 	{
-		// The legacy checkbox pins Safe; otherwise the enum is the input.  The
-		// value is part of every archive and shader-cache key, so a settings
-		// experiment cannot load a binary built under another mode.
-		if (g_cfg.video.disable_msl_fast_math.get())
-		{
-			return 2;
-		}
-
+		// The enum is the input.  The value is part of every archive and
+		// shader-cache key, so a settings experiment cannot load a binary built
+		// under another mode.
 		switch (g_cfg.video.metal_math_mode.get())
 		{
 		case metal_math_mode::fast: return 1;
@@ -523,8 +518,8 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			// These name a facility the backend does not have, or a workaround that
 			// is already the permanent behaviour.  The rest of the old list is read
 			// by shared RSX code (readback, strict rendering, ZCULL sync) or is now
-			// wired into the Metal path (disable_msl_fast_math), so warning about it
-			// would be false.
+			// wired into the Metal path (the shader math mode replaces the legacy
+			// fast-math toggle), so warning about it would be false.
 			{ "force_high_precision_z_buffer", g_cfg.video.force_high_precision_z_buffer.get() },
 			{ "disable_vertex_cache", g_cfg.video.disable_vertex_cache.get() },
 		};

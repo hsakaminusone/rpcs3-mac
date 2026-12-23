@@ -221,7 +221,6 @@ namespace
 		EXPECT_TRUE(p.render_target_flags_noop);
 		EXPECT_TRUE(p.swapchain_noop);
 		EXPECT_TRUE(p.apply_mvk_instance_settings);
-		EXPECT_TRUE(p.disable_msl_fast_math_relevant); // MVK-only MSL knob
 	}
 
 	TEST(KKWorkaround, KosmicKrispProfileMatchesComputeAndFlags)
@@ -234,10 +233,9 @@ namespace
 		EXPECT_TRUE(p.render_target_flags_noop); // else logs "Unknown driver vendor!"
 		EXPECT_TRUE(p.swapchain_noop);
 
-		// KK is NOT MVK: conditional render speedhack is allowed, MVK settings/MSL knob are not.
+		// KK is NOT MVK: conditional render speedhack is allowed, MVK settings are not.
 		EXPECT_TRUE(p.supports_hw_conditional_render);
 		EXPECT_FALSE(p.apply_mvk_instance_settings);
-		EXPECT_FALSE(p.disable_msl_fast_math_relevant);
 
 		// shadPS4 KK quirk analogues.
 		EXPECT_FALSE(p.allows_primitive_restart); // KK unrolls => slow
@@ -264,8 +262,7 @@ namespace
 			EXPECT_TRUE(p.render_target_flags_noop);
 			EXPECT_TRUE(p.swapchain_noop);
 			EXPECT_FALSE(p.apply_mvk_instance_settings);
-			EXPECT_FALSE(p.disable_msl_fast_math_relevant);
-			EXPECT_GT(p.max_unique_samplers, 0u);
+				EXPECT_GT(p.max_unique_samplers, 0u);
 		}
 	}
 
@@ -277,9 +274,8 @@ namespace
 		{
 			const auto p = make_workaround_profile(k);
 
-			// MVK instance settings / MSL knob are strictly MVK-only.
+			// MVK instance settings are strictly MVK-only.
 			EXPECT_EQ(p.apply_mvk_instance_settings, k == driver_kind::moltenvk) << static_cast<int>(k);
-			EXPECT_EQ(p.disable_msl_fast_math_relevant, k == driver_kind::moltenvk) << static_cast<int>(k);
 
 			// No driver is ever left in the "unknown vendor" default for render targets.
 			EXPECT_TRUE(p.render_target_flags_noop) << static_cast<int>(k);

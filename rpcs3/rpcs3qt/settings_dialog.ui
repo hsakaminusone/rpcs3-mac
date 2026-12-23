@@ -2965,13 +2965,6 @@
                    </widget>
                   </item>
                   <item>
-                   <widget class="QCheckBox" name="disableMslFastMath">
-                    <property name="text">
-                     <string>Disable MSL Fast Math</string>
-                    </property>
-                   </widget>
-                  </item>
-                  <item>
                    <widget class="QCheckBox" name="metalInvariance">
                     <property name="text">
                      <string>Preserve Vertex Invariance</string>

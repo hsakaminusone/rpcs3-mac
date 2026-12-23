@@ -19,8 +19,7 @@ namespace mtl
 	// the pass does not have.
 	constexpr u32 rsx_push_slot = ~0u;
 
-	// The effective MSL math mode: the legacy "Disable MSL Fast Math" checkbox
-	// forces Safe, otherwise the Metal Shader Math Mode setting selects it.
+	// The MSL math mode selected by the Metal Shader Math Mode setting.
 	// The same value is folded into the code-generation key.
 	MTL::MathMode msl_math_mode();
 

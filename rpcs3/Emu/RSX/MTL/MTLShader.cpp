@@ -36,11 +36,6 @@ namespace mtl
 {
 	MTL::MathMode msl_math_mode()
 	{
-		if (g_cfg.video.disable_msl_fast_math.get())
-		{
-			return MTL::MathModeSafe;
-		}
-
 		switch (g_cfg.video.metal_math_mode.get())
 		{
 		case metal_math_mode::fast: return MTL::MathModeFast;

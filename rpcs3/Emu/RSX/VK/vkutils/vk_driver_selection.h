@@ -171,9 +171,6 @@ namespace vk::driver_selection
 		// MVK-only instance settings (MVK_CONFIG_*); inert/harmful for KK.
 		bool apply_mvk_instance_settings = false;
 
-		// MSL-only knob: must only apply to MoltenVK.
-		bool disable_msl_fast_math_relevant = false;
-
 		// KosmicKrisp unrolls => primitive-list restart is slow.
 		bool allows_primitive_restart = true;
 
@@ -194,7 +191,6 @@ namespace vk::driver_selection
 			p.render_target_flags_noop = true;
 			p.swapchain_noop = true;
 			p.apply_mvk_instance_settings = true;
-			p.disable_msl_fast_math_relevant = true;
 			p.allows_primitive_restart = true;
 			p.max_unique_samplers = 0xFFFFFFFFu;
 			break;
@@ -207,7 +203,6 @@ namespace vk::driver_selection
 			p.render_target_flags_noop = true;
 			p.swapchain_noop = true;
 			p.apply_mvk_instance_settings = false;
-			p.disable_msl_fast_math_relevant = false;
 			p.allows_primitive_restart = false;
 			p.max_unique_samplers = 1024;
 			break;

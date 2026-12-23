@@ -183,10 +183,7 @@ struct cfg_root : cfg::node
 		cfg::_bool vblank_ntsc{ this, "Vblank NTSC Fixup", true, true };
 		cfg::_bool decr_memory_layout{ this, "DECR memory layout", false}; // Force enable increased allowed main memory range as DECR console
 		cfg::_bool host_label_synchronization{ this, "Allow Host GPU Labels", false };
-		cfg::_bool disable_msl_fast_math{ this, "Disable MSL Fast Math", false };
 		cfg::_bool metal_invariance{this, "Metal Invariance", true};
-		// Review §10.2.  The legacy Disable MSL Fast Math checkbox still forces
-		// Safe, so an existing configuration keeps its meaning (C1).
 		cfg::_enum<metal_math_mode> metal_math_mode{ this, "Metal Shader Math Mode", metal_math_mode::relaxed };
 		cfg::_bool metal_pipeline_archive{ this, "Metal Pipeline Archive", true };
 		// Metal supports [[clip_distance]], but the SPIRV-Cross MSL path this

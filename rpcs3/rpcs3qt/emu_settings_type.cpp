@@ -112,7 +112,6 @@ const std::map<emu_settings_type, cfg_location> settings_location =
 	{ emu_settings_type::VBlankNTSCFixup,            get_cfg_location(local_cfg.video.vblank_ntsc) },
 	{ emu_settings_type::DriverWakeUpDelay,          get_cfg_location(local_cfg.video.driver_wakeup_delay) },
 	{ emu_settings_type::AllowHostGPULabels,         get_cfg_location(local_cfg.video.host_label_synchronization) },
-	{ emu_settings_type::DisableMSLFastMath,         get_cfg_location(local_cfg.video.disable_msl_fast_math) },
 	{ emu_settings_type::MetalInvariance,            get_cfg_location(local_cfg.video.metal_invariance) },
 	{ emu_settings_type::MetalClipDistanceEmulation, get_cfg_location(local_cfg.video.metal_clip_distance_emulation) },
 	{ emu_settings_type::MetalMathMode,              get_cfg_location(local_cfg.video.metal_math_mode) },

@@ -111,7 +111,6 @@ enum class emu_settings_type
 	VulkanAsyncTextureUploads,
 	VulkanAsyncSchedulerDriver,
 	AllowHostGPULabels,
-	DisableMSLFastMath,
 	MetalInvariance,
 	MetalClipDistanceEmulation,
 	MetalMathMode,
