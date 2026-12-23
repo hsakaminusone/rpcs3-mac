@@ -3019,13 +3019,13 @@
                    </widget>
                   </item>
                   <item>
-                   <widget class="QGroupBox" name="metalMemoryBudgetGroup">
+                   <widget class="QGroupBox" name="gpuMemoryLimitGroup">
                     <property name="title">
-                     <string>Metal Memory Budget</string>
+                     <string>GPU Memory Limit</string>
                     </property>
-                    <layout class="QVBoxLayout" name="metalMemoryBudgetGroup_layout">
+                    <layout class="QVBoxLayout" name="gpuMemoryLimitGroup_layout">
                      <item>
-                      <widget class="QSpinBox" name="metalMemoryBudget"/>
+                      <widget class="QSpinBox" name="gpuMemoryLimit"/>
                      </item>
                     </layout>
                    </widget>

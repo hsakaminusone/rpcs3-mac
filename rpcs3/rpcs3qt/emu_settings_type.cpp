@@ -116,7 +116,7 @@ const std::map<emu_settings_type, cfg_location> settings_location =
 	{ emu_settings_type::MetalClipDistanceEmulation, get_cfg_location(local_cfg.video.metal_clip_distance_emulation) },
 	{ emu_settings_type::MetalMathMode,              get_cfg_location(local_cfg.video.metal_math_mode) },
 	{ emu_settings_type::MetalPipelineArchive,       get_cfg_location(local_cfg.video.metal_pipeline_archive) },
-	{ emu_settings_type::MetalMemoryBudget,          get_cfg_location(local_cfg.video.metal_memory_budget_mb) },
+	{ emu_settings_type::GpuMemoryLimit,             get_cfg_location(local_cfg.video.vk.vram_allocation_limit) },
 	{ emu_settings_type::MetalFramesInFlight,        get_cfg_location(local_cfg.video.metal_frames_in_flight) },
 	{ emu_settings_type::OutputScalingMode,          get_cfg_location(local_cfg.video.output_scaling) },
 	{ emu_settings_type::ForceHwMSAAResolve,         get_cfg_location(local_cfg.video.force_hw_MSAA_resolve) },

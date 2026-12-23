@@ -1525,15 +1525,14 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 	EnhanceCheckBox(emu_settings_type::MetalPipelineArchive, ui->metalPipelineArchive, tooltips.settings.metal_pipeline_archive);
 	m_emu_settings->EnhanceSpinBox(ui->metalFramesInFlight, emu_settings_type::MetalFramesInFlight);
 	SubscribeTooltip(ui->metalFramesInFlight, tooltips.settings.metal_frames_in_flight);
-	m_emu_settings->EnhanceSpinBox(ui->metalMemoryBudget, emu_settings_type::MetalMemoryBudget, {}, tr(" MB"));
-	SubscribeTooltip(ui->metalMemoryBudget, tooltips.settings.metal_memory_budget);
+	m_emu_settings->EnhanceSpinBox(ui->gpuMemoryLimit, emu_settings_type::GpuMemoryLimit, {}, tr(" MB"));
+	SubscribeTooltip(ui->gpuMemoryLimit, tooltips.settings.gpu_memory_limit);
 #ifndef __APPLE__
 	ui->metalInvariance->setVisible(false);
 	ui->metalClipDistanceEmulation->setVisible(false);
 	ui->metalMathModeGroup->setVisible(false);
 	ui->metalPipelineGroup->setVisible(false);
 	ui->metalFramesInFlightGroup->setVisible(false);
-	ui->metalMemoryBudgetGroup->setVisible(false);
 #endif
 
 	EnhanceCheckBox(emu_settings_type::DisableAsyncHostMM, ui->disableAsyncHostMM, tooltips.settings.disable_async_host_mm);

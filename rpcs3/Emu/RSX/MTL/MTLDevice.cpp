@@ -578,13 +578,14 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		m_tier_multiplier = ::mtl::memory_tier_multiplier(m_device->recommendedMaxWorkingSetSize());
 
-		// One account for every charged byte.  The budget is the configured cap
-		// when there is one, the device recommendation otherwise; the ledger
-		// keeps 95% of it as the hard growth cap, so the two decisions agree.
+		// One account for every charged byte.  The budget is the unified GPU
+		// memory limit, capped by the device's recommended working set so a
+		// larger configured limit does not overcommit unified memory.  The
+		// ledger keeps 95% of it as the hard growth cap.
 		{
 			const u64 recommended = m_device->recommendedMaxWorkingSetSize();
-			const u64 configured = static_cast<u64>(g_cfg.video.metal_memory_budget_mb.get()) * 0x100000;
-			const u64 effective = configured ? (recommended ? std::min(configured, recommended) : configured) : recommended;
+			const u64 configured = static_cast<u64>(g_cfg.video.vk.vram_allocation_limit.get()) * 0x100000;
+			const u64 effective = recommended ? std::min(configured, recommended) : configured;
 			memory_ledger::get().reset();
 			memory_ledger::get().set_limits(effective, m_device->currentAllocatedSize());
 		}
