@@ -2,7 +2,7 @@
 
 **Baseline:** `metal4-dev` at `5222d4a07` (2026-12-22), plus the untracked
 `rpcs3/tests/test_ppu_partial_store.cpp` noted below. Refreshed 2026-12-24
-after the code-health and design-decision pass; the suite is green at 824
+after the code-health and design-decision pass; the suite is green at 832
 passed, 1 disabled.
 
 **Sources audited:** all documents in `docs/research/review/`
@@ -43,18 +43,20 @@ H-4 is a documented deferral.
 | ID | Test | Evidence | What remains |
 |---|---|---|---|
 | **T-H3a/T-H3b** | STVLX/STVRX byte-exactness and race tests | `rpcs3/tests/test_ppu_partial_store.cpp` exists **untracked** in the working tree and is not listed in `rpcs3/CMakeLists.txt`. Translator implementation exists at `PPUTranslator.cpp:4020,4063`. | Land the test through its owner, add it to CMake, and keep it out of unrelated commits until then. It cannot build/run in CI while untracked/unlisted. |
-| **T-3** | Flush queue under contention | No matching test found. REVIEW VII §9 describes N guest threads in `producer_wait`, simulated loss, all return (ST-4). | Add unit test covering contention, loss and all-return paths. |
 | **T-6** | `stream_ring` forced grow bumps generation | No matching unit test found (C-3). | Add the test asserting generation bump on forced growth. |
-| **T-11** | 3D/cube/mip copy-region span arithmetic | `MTLTextureCache.cpp:219-261` arithmetic not factored into a pure function; no table test found. | Factor span maths and table-test `bytesPerImage == row_pitch * image_rows` across 3D/cube/mip shapes. |
 | **T-13** | Full GPU upload → sample → readback harness | Only `test_rsx_metal4_device_lifecycle.cpp:208,252` (`DeviceQueueAndEmptyCommitSmoke`) exists; no full harness. | Build one device-backed test binary reused for packed formats, view retirement, readback clamp, dual-timeline fake event, sampler fields and heap-count stat. |
 | **T-14** | Golden-image cross-backend diff | No golden references/replay test found. | Headless capture replay rendering N frames on Metal and Vulkan (MoltenVK or KosmicKrisp); compare present source per channel with a tolerance mask; store references under `rpcs3/tests/data/rsx/`; run on the macOS runner. |
 | **T-16** | Capture hotkey and per-draw debug groups | Only `pushDebugGroup("RSX pass")` exists (`MTLCommandRecorder.cpp:4472`); no per-draw clause groups or capture hotkey. | Add the `gs_frame` key to arm next-frame capture and per-draw clause debug groups under `MTL_DEBUG_LOGS` using a static label table. |
 | **T-17** | AOT `.mtl4-json` pipeline export | Absent. | Add the debug action that walks `program_cache` and writes each `MTL4RenderPipelineDescriptor` as `.mtl4-json` for offline `metal-tt` archives. |
 | **T-18** | Shared `gcm_format_desc.h` | Absent. | Add the shared format description `{gcm, bpe, swap_width, guest_argb_bits}` and have backends supply `{host_format, swizzle}`; round-trip test derives swizzle. |
 | **T-H4** | IBTC / exec-table patch test | No test; IBTC is not merged. | Only relevant if IBTC is merged; check counter first and add patch test with the merge. |
-| **T-4 / T-5 partial** | Pipeline jobs / heap coalescing and ring concurrency | `pipeline_jobs` is covered at `test_rsx_metal4_state.cpp:2688`; heap coalescing/retire at `test_rsx_metal4_device_lifecycle.cpp:330`. Ring cap/rounding concurrency coverage is incomplete. | Add the missing ring cap/rounding concurrency cases; verify the existing tests still cover the latest state. |
+| **T-4 / T-5 partial** | Pipeline jobs / heap coalescing and ring concurrency | `pipeline_jobs` is covered at `test_rsx_metal4_state.cpp:2688`; heap coalescing/retire at `test_rsx_metal4_device_lifecycle.cpp:330`; pure ring rounding/alignment/overlap edges are covered in `test_rsx_metal4_state.cpp`. | Remaining coverage is the upload-ring cap/presize path and device/ring concurrency; those stay open. |
 
-**Already covered (do not duplicate):** T-1, T-B2, T-B4, T-B5, T-B7, T-B9,
+**Already covered (do not duplicate):** T-1, T-3 (flush-queue wait outcomes,
+loss/stop interruption and concurrent producers in
+`test_rsx_metal4_scheduler.cpp`), T-11 (upload-span table across 2-D, cube,
+mip, 3-D and compressed/expanded shapes in
+`test_rsx_metal4_texture_types.cpp`), T-B2, T-B4, T-B5, T-B7, T-B9,
 T-15, T-19 were found present/verified: matrix/step-cap tests
 (`test_rsx_metal4_interpreter.cpp:80-135`), source-order (`:63-74`), generator
 hash with bump message (`:542-575`), retire queue
