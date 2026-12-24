@@ -68,7 +68,7 @@ namespace mtl
 		u32& diagnostic_feedback_binding_count = mtl::capture::feedback_binding_count();
 		mtl::capture::frame_target_table& diagnostic_frame_targets = mtl::capture::frame_targets();
 		u32& diagnostic_frame_target_count = mtl::capture::frame_target_count();
-	}
+	} // namespace
 #endif // MTL_DEBUG_LOGS
 
 	// The freeze-present arm is the flip's own probe: it latches the source the
@@ -85,8 +85,8 @@ namespace mtl
 		// source is what alternates.  The automatic present/upscaled dumps are skipped
 		// while the arm is on, because they would show the live source and contradict
 		// the screen the run is judging.
-		present_source freeze_present_source(resource_manager& resources, command_recorder& recorder,
-			const present_source& source, bool capture_opened)
+		present_source freeze_present_source(
+			resource_manager& resources, command_recorder& recorder, const present_source& source, bool capture_opened)
 		{
 			static MTL::Texture* s_held = nullptr;
 			static u32 s_width = 0;
@@ -105,8 +105,7 @@ namespace mtl
 				return source;
 			}
 
-			if (!s_held || s_width != source.width || s_height != source.height ||
-				s_format != source.image->pixelFormat())
+			if (!s_held || s_width != source.width || s_height != source.height || s_format != source.image->pixelFormat())
 			{
 				if (s_held)
 				{
@@ -145,9 +144,8 @@ namespace mtl
 					return source;
 				}
 
-				emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
-				encoder->copyFromTexture(source.image, 0, 0, MTL::Origin::Make(0, 0, 0),
-					MTL::Size::Make(source.width, source.height, 1),
+				emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
+				encoder->copyFromTexture(source.image, 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(source.width, source.height, 1),
 					s_held, 0, 0, MTL::Origin::Make(0, 0, 0));
 				recorder.close_encoder();
 
@@ -155,9 +153,8 @@ namespace mtl
 				++s_latches;
 
 				MTL_NOTE(5, "Metal 4: freeze present latch %llu, frame %llu, %ux%u fmt 0x%x, holding %u presents",
-					static_cast<unsigned long long>(s_latches),
-					static_cast<unsigned long long>(diagnostic_frame_index),
-					source.width, source.height, static_cast<u32>(s_format), s_remaining);
+					static_cast<unsigned long long>(s_latches), static_cast<unsigned long long>(diagnostic_frame_index), source.width,
+					source.height, static_cast<u32>(s_format), s_remaining);
 			}
 			else
 			{
@@ -169,13 +166,12 @@ namespace mtl
 			return held;
 		}
 		// EXCISE-END freeze-present
-	}
+	} // namespace
 
 	// Resolve the image that carries the RSX output.  A surface at the display
 	// address wins, then a texture the cache already holds, then a copy of the guest
 	// bytes.  `width` and `height` come back as the image's own extent.
-	void MTLGSRender::get_present_source(u32 address, u32& width, u32& height, u32 pitch, u32 format, u8 eye,
-		MTL::Texture*& image)
+	void MTLGSRender::get_present_source(u32 address, u32& width, u32& height, u32 pitch, u32 format, u8 eye, MTL::Texture*& image)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "present/source");
@@ -214,9 +210,7 @@ namespace mtl
 			// view (sRGB <-> linear and the other view-compatible pairs), a cached
 			// texture view replaces the texture -> buffer -> texture copy that used
 			// to run every flip.
-			if (source_size == pixel_size &&
-				(tex->usage() & MTL::TextureUsagePixelFormatView) &&
-				tex->textureType() == MTL::TextureType2D)
+			if (source_size == pixel_size && (tex->usage() & MTL::TextureUsagePixelFormatView) && tex->textureType() == MTL::TextureType2D)
 			{
 				const u8 cache_eye = eye < m_flip_views.size() ? eye : 0;
 				auto& views = m_flip_views[cache_eye];
@@ -224,8 +218,7 @@ namespace mtl
 
 				for (const present_view& entry : views)
 				{
-					if (entry.source == tex && entry.format == wanted && entry.view &&
-						entry.view->parentTexture() == tex)
+					if (entry.source == tex && entry.format == wanted && entry.view && entry.view->parentTexture() == tex)
 					{
 						tex = entry.view;
 						return;
@@ -245,7 +238,7 @@ namespace mtl
 						views.erase(views.begin());
 					}
 
-					views.push_back({ tex, wanted, view });
+					views.push_back({tex, wanted, view});
 					tex = view;
 					return;
 				}
@@ -304,9 +297,9 @@ namespace mtl
 				// them into the conversion image instead of the frame being dropped.
 				if (MTL::Texture* target = ensure_convert())
 				{
-					const areai full_rect = { 0, 0, static_cast<s32>(convert_width), static_cast<s32>(convert_height) };
-					const command_recorder::typeless_region source_region{ tex, full_rect, 0, 0, 0, false };
-					const command_recorder::typeless_region target_region{ target, full_rect, 0, 0, 0, false };
+					const areai full_rect = {0, 0, static_cast<s32>(convert_width), static_cast<s32>(convert_height)};
+					const command_recorder::typeless_region source_region{tex, full_rect, 0, 0, 0, false};
+					const command_recorder::typeless_region target_region{target, full_rect, 0, 0, 0, false};
 
 					if (resources.recorder.copy_typeless(resources.recorder, source_region, target_region))
 					{
@@ -378,20 +371,18 @@ namespace mtl
 
 			// The source was written by this frame's encoders, so the read takes the
 			// queue form of the edge.
-			emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
+			emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
 
-			encoder->copyFromTexture(tex, 0, 0, MTL::Origin::Make(0, 0, 0),
-				MTL::Size::Make(convert_width, convert_height, 1),
-				staging, 0, row_pitch, row_pitch * convert_height);
+			encoder->copyFromTexture(tex, 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(convert_width, convert_height, 1), staging, 0,
+				row_pitch, row_pitch * convert_height);
 
 			// Metal 4 does not order two commands inside one compute encoder, and
 			// the staging buffer is the middle of a texture→buffer→texture chain.
 			// Without this edge the second copy can observe rows the first has not
 			// written, which blacks both the compose and the F12 source.
-			static_cast<void>(emit_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false }));
+			static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 
-			encoder->copyFromBuffer(staging, 0, row_pitch, row_pitch * convert_height,
-				MTL::Size::Make(convert_width, convert_height, 1),
+			encoder->copyFromBuffer(staging, 0, row_pitch, row_pitch * convert_height, MTL::Size::Make(convert_width, convert_height, 1),
 				convert, 0, 0, MTL::Origin::Make(0, 0, 0));
 
 			resources.recorder.close_encoder();
@@ -410,7 +401,10 @@ namespace mtl
 		// but its present is known-good on this title, so the
 		// guard stays on the Metal side.
 		const auto section_it = std::find_if(overlap_info.rbegin(), overlap_info.rend(),
-			[](const auto& section) { return section.surface && !section.surface->is_depth_surface(); });
+			[](const auto& section)
+			{
+				return section.surface && !section.surface->is_depth_surface();
+			});
 
 		if (section_it != overlap_info.rend())
 		{
@@ -436,8 +430,7 @@ namespace mtl
 					const u32 inset_y = inset_offset / pitch;
 					const u32 inset_x = (inset_offset % pitch) / format_bpp;
 
-					viable = ((surface_width + inset_x + inset_x) == width &&
-						(surface_height + inset_y + inset_y) == height);
+					viable = ((surface_width + inset_x + inset_x) == width && (surface_height + inset_y + inset_y) == height);
 				}
 
 				if (viable)
@@ -539,7 +532,8 @@ namespace mtl
 		}
 
 		// TODO(excise): level 3; per-event trace line.
-		MTL_NOTE(3, "Metal 4: flip image was not in the cache, uploading the surface from the CPU (address 0x%x, format 0x%x)", address, format);
+		MTL_NOTE(
+			3, "Metal 4: flip image was not in the cache, uploading the surface from the CPU (address 0x%x, format 0x%x)", address, format);
 
 		if (!pixel_size || !address || !pitch)
 		{
@@ -552,9 +546,7 @@ namespace mtl
 		// whole-image black or grey frame.
 		{
 			const auto read_range = utils::address_range32::start_length(address, pitch * height);
-			constexpr u32 lookup_mask =
-				rsx::texture_upload_context::blit_engine_dst |
-				rsx::texture_upload_context::framebuffer_storage;
+			constexpr u32 lookup_mask = rsx::texture_upload_context::blit_engine_dst | rsx::texture_upload_context::framebuffer_storage;
 			const auto overlapping = resources.textures.find_texture_from_range<true>(read_range, 0, lookup_mask);
 			bool flushed = false;
 
@@ -613,7 +605,8 @@ namespace mtl
 
 		// The guest pitch may not be the host row length, so the staging copy
 		// repacks each row.
-		MTL::Buffer* staging = m_frame_resources->resources.new_buffer(utils::align(length, 0x1000), MTL::StorageModeShared, mem_class::present);
+		MTL::Buffer* staging =
+			m_frame_resources->resources.new_buffer(utils::align(length, 0x1000), MTL::StorageModeShared, mem_class::present);
 
 		if (!staging)
 		{
@@ -688,8 +681,8 @@ namespace mtl
 			return;
 		}
 
-		encoder->copyFromBuffer(staging, 0, row_bytes, row_bytes * height, MTL::Size::Make(width, height, 1),
-			scratch, 0, 0, MTL::Origin::Make(0, 0, 0));
+		encoder->copyFromBuffer(
+			staging, 0, row_bytes, row_bytes * height, MTL::Size::Make(width, height, 1), scratch, 0, 0, MTL::Origin::Make(0, 0, 0));
 
 		m_frame_resources->recorder.close_encoder();
 		m_frame_resources->resources.defer_release(staging);
@@ -697,8 +690,8 @@ namespace mtl
 		image = scratch;
 	}
 
-	mtl::present_source MTLGSRender::snapshot_present_source(mtl::resource_manager& resources,
-		mtl::command_recorder& recorder, const mtl::present_source& source, u64& ticket)
+	mtl::present_source MTLGSRender::snapshot_present_source(
+		mtl::resource_manager& resources, mtl::command_recorder& recorder, const mtl::present_source& source, u64& ticket)
 	{
 		// The composition runs after the flip returns, so it may not sample a
 		// surface or a flip temporary that the next frame can rewrite.  Copy each
@@ -755,14 +748,13 @@ namespace mtl
 
 			const auto reusable = [&](const frame_resources::present_snapshot& entry)
 			{
-				return entry.image && !is_leased(entry.image) &&
-					resources.external_ticket_complete(entry.last_ticket);
+				return entry.image && !is_leased(entry.image) && resources.external_ticket_complete(entry.last_ticket);
 			};
 
 			for (frame_resources::present_snapshot& entry : m_frame_resources->present_snapshots)
 			{
-				if (reusable(entry) && entry.format == image->pixelFormat() &&
-					entry.width == image->width() && entry.height == image->height())
+				if (reusable(entry) && entry.format == image->pixelFormat() && entry.width == image->width() &&
+					entry.height == image->height())
 				{
 					entry.last_ticket = ticket;
 					return lease(entry.image);
@@ -799,7 +791,10 @@ namespace mtl
 			// only deepens the backlog, so the flip is dropped through the same
 			// path as a texture that could not be created.
 			std::erase_if(m_transient_snapshot_tickets,
-				[&](u64 pending_ticket) { return resources.external_ticket_complete(pending_ticket); });
+				[&](u64 pending_ticket)
+				{
+					return resources.external_ticket_complete(pending_ticket);
+				});
 
 			if (m_transient_snapshot_tickets.size() >= max_transient_snapshots)
 			{
@@ -848,11 +843,10 @@ namespace mtl
 			// The source was written by an earlier encoder of this frame, so the
 			// copy takes the queue form of the edge.  The composition waits on the
 			// request's value, which orders it behind the commit carrying this copy.
-			emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
+			emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
 
-			encoder->copyFromTexture(image, 0, 0, MTL::Origin::Make(0, 0, 0),
-				MTL::Size::Make(image->width(), image->height(), 1),
-				snapshot, 0, 0, MTL::Origin::Make(0, 0, 0));
+			encoder->copyFromTexture(image, 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(image->width(), image->height(), 1), snapshot,
+				0, 0, MTL::Origin::Make(0, 0, 0));
 
 			// A ring-owned snapshot stays in the ring; only the fallback copy is
 			// released through the present timeline.
@@ -961,7 +955,7 @@ namespace mtl
 		// pass boundary, so the retry can reuse the freed spans.  It never runs
 		// inline at the allocation site, where an encoder may be open.
 		const bool allocation_refused = m_frame_resources->resources.take_allocation_refused() ||
-			(m_present_resources && m_present_resources->resources.take_allocation_refused());
+		                                (m_present_resources && m_present_resources->resources.take_allocation_refused());
 
 		if (allocation_refused || (m_present_frame_count % memory_check_period_frames) == 0)
 		{
@@ -969,7 +963,7 @@ namespace mtl
 			// emptied still count in the total until the idle release, so
 			// the ratio would stay fatal no matter what the trim freed.
 			const u64 live_bytes = m_frame_resources->resources.live_span_bytes() +
-				(m_present_resources ? m_present_resources->resources.live_span_bytes() : 0);
+			                       (m_present_resources ? m_present_resources->resources.live_span_bytes() : 0);
 			const auto severity = allocation_refused ? rsx::problem_severity::fatal : m_device->memory_load_severity(live_bytes);
 
 			if (severity > rsx::problem_severity::low)
@@ -1034,8 +1028,7 @@ namespace mtl
 		// The resolution scale is a live setting.  A change clones the resident
 		// surfaces at the next flip, before the output pass reads them
 		//
-		const rsx::surface_scaling_config_t active_scaling_config =
-		{
+		const rsx::surface_scaling_config_t active_scaling_config = {
 			.scale_percent = static_cast<u16>(g_cfg.video.resolution_scale_percent),
 			.min_scalable_dimension = static_cast<u16>(g_cfg.video.min_scalable_dimension),
 		};
@@ -1050,7 +1043,7 @@ namespace mtl
 			const auto reclaim = [this]()
 			{
 				const u64 live_bytes = m_frame_resources->resources.live_span_bytes() +
-					(m_present_resources ? m_present_resources->resources.live_span_bytes() : 0);
+				                       (m_present_resources ? m_present_resources->resources.live_span_bytes() : 0);
 				const auto severity = m_device->memory_load_severity(live_bytes);
 
 				if (severity > rsx::problem_severity::low)
@@ -1106,8 +1099,7 @@ namespace mtl
 
 		if (diagnostic_flips < 16)
 		{
-			MTL_NOTE(3, "Metal 4: flip %u, buffer %u, skip %u",
-				diagnostic_flips, static_cast<u32>(info.buffer), info.skip_frame ? 1u : 0u);
+			MTL_NOTE(3, "Metal 4: flip %u, buffer %u, skip %u", diagnostic_flips, static_cast<u32>(info.buffer), info.skip_frame ? 1u : 0u);
 		}
 
 		diagnostic_flips++;
@@ -1200,13 +1192,12 @@ namespace mtl
 
 					if (now - diagnostic_census_last_ns >= 5'000'000'000ull)
 					{
-						const u32 draws = diagnostic_current_draw >= diagnostic_census_draws
-							? diagnostic_current_draw - diagnostic_census_draws
-							: diagnostic_current_draw;
+						const u32 draws = diagnostic_current_draw >= diagnostic_census_draws ?
+						                      diagnostic_current_draw - diagnostic_census_draws :
+						                      diagnostic_current_draw;
 
 						MTL_NOTE(3, "Metal 4: present census presents %u draws %u last address 0x%x %ux%u image %s",
-							diagnostic_census_presents, draws, address, buffer_width, buffer_height,
-							image ? "resolved" : "none");
+							diagnostic_census_presents, draws, address, buffer_width, buffer_height, image ? "resolved" : "none");
 
 						if (image && diagnostic_census_dumps < 48)
 						{
@@ -1247,9 +1238,8 @@ namespace mtl
 				// TODO(excise): level 3; the first presents of the run.
 				if (diagnostic_presents < 12)
 				{
-					MTL_NOTE(3, "Metal 4: present %u, display index %u, address 0x%x, %ux%u, pitch %u, image %s",
-						diagnostic_presents, info.buffer, address, buffer_width, buffer_height, buffer_pitch,
-						image ? "resolved" : "none");
+					MTL_NOTE(3, "Metal 4: present %u, display index %u, address 0x%x, %ux%u, pitch %u, image %s", diagnostic_presents,
+						info.buffer, address, buffer_width, buffer_height, buffer_pitch, image ? "resolved" : "none");
 				}
 
 				// TODO(excise): level 3; the present counter.
@@ -1261,9 +1251,8 @@ namespace mtl
 				// freezes the ring and one readback at that present writes it.
 				if (probe::tape_depth())
 				{
-					diagnostic_tape_copy(resources.recorder, resources.resources, image,
-						address, diagnostic_current_draw, 0, diagnostic_frame_index,
-						0, true, false);
+					diagnostic_tape_copy(resources.recorder, resources.resources, image, address, diagnostic_current_draw, 0,
+						diagnostic_frame_index, 0, true, false);
 				}
 
 				// TODO(excise): level 5; the per-frame witness, present in the log
@@ -1275,9 +1264,8 @@ namespace mtl
 				if (probe::at_least(5) && (diagnostic_feedback_live || diagnostic_feedback_copy))
 				{
 					MTL_NOTE_WITNESS(5, "Metal 4: frame witness %llu present %u draw %u, feedback live %u copy %u, black %u",
-						static_cast<unsigned long long>(diagnostic_frame_index), diagnostic_present_index,
-						diagnostic_current_draw, diagnostic_feedback_live, diagnostic_feedback_copy,
-						diagnostic_black_count);
+						static_cast<unsigned long long>(diagnostic_frame_index), diagnostic_present_index, diagnostic_current_draw,
+						diagnostic_feedback_live, diagnostic_feedback_copy, diagnostic_black_count);
 				}
 
 				// The witness and the black tally are per frame, so the count starts
@@ -1294,8 +1282,7 @@ namespace mtl
 				// image is what makes the dump a timeline instead of a single still.
 				const bool window_present = diagnostic_capture_active();
 
-				if (image && window_present && diagnostic_present_dumps < diagnostic_present_dump_budget &&
-					!freeze_present_armed())
+				if (image && window_present && diagnostic_present_dumps < diagnostic_present_dump_budget && !freeze_present_armed())
 				{
 					dump_host_image(resources.recorder, resources.resources, image, "present", diagnostic_present_index, address);
 					++diagnostic_present_dumps;
@@ -1314,8 +1301,7 @@ namespace mtl
 
 					for (u32 index = 0; index < diagnostic_frame_target_count && tally_used < sizeof(tally) - 40; ++index)
 					{
-						tally_used += std::snprintf(tally + tally_used, sizeof(tally) - tally_used,
-							" 0x%x/f0x%x/%u/%u",
+						tally_used += std::snprintf(tally + tally_used, sizeof(tally) - tally_used, " 0x%x/f0x%x/%u/%u",
 							diagnostic_frame_targets[index].address, diagnostic_frame_targets[index].format,
 							diagnostic_frame_targets[index].draws, diagnostic_frame_targets[index].world);
 					}
@@ -1335,19 +1321,21 @@ namespace mtl
 			{
 				// The second eye sits below the first, separated by the RSX blanking
 				// interval.
-				const auto [unused, min_expected_height] = rsx::apply_resolution_scale<true>(
-					RSX(m_ctx)->resolution_scaling_config, RSX_SURFACE_DIMENSION_IGNORED, static_cast<u32>(m_ctx->display_buffers[info.buffer].height) + 30);
+				const auto [unused, min_expected_height] = rsx::apply_resolution_scale<true>(RSX(m_ctx)->resolution_scaling_config,
+					RSX_SURFACE_DIMENSION_IGNORED, static_cast<u32>(m_ctx->display_buffers[info.buffer].height) + 30);
 
 				if (image->height() < min_expected_height)
 				{
-					const u32 image_offset = (m_ctx->display_buffers[info.buffer].height + 30) * buffer_pitch + m_ctx->display_buffers[info.buffer].offset;
+					const u32 image_offset =
+						(m_ctx->display_buffers[info.buffer].height + 30) * buffer_pitch + m_ctx->display_buffers[info.buffer].offset;
 
 					// The second eye is its own guest rectangle, so it is resolved
 					// from the guest extent and the result replaces the source extent
 					// only when it resolved.
 					u32 eye_width = guest_width;
 					u32 eye_height = guest_height;
-					get_present_source(rsx::get_address(m_ctx, image_offset, CELL_GCM_LOCATION_LOCAL), eye_width, eye_height, buffer_pitch, av_format, 1, image2);
+					get_present_source(rsx::get_address(m_ctx, image_offset, CELL_GCM_LOCATION_LOCAL), eye_width, eye_height, buffer_pitch,
+						av_format, 1, image2);
 
 					if (image2)
 					{
@@ -1367,7 +1355,7 @@ namespace mtl
 			}
 		}
 
-		present_source source{ image, image2, buffer_width, buffer_height };
+		present_source source{image, image2, buffer_width, buffer_height};
 
 		// The overlay list and the uids that left the active list are RSX
 		// core state, and the composition runs on the present thread.  Snapshot
@@ -1450,8 +1438,8 @@ namespace mtl
 		if (screenshot_requested && source.image)
 		{
 			const u32 shot = diagnostic_present_index;
-			MTL_NOTE(5, "Metal 4: screenshot surface %u, %ux%u", shot,
-				static_cast<u32>(source.image->width()), static_cast<u32>(source.image->height()));
+			MTL_NOTE(5, "Metal 4: screenshot surface %u, %ux%u", shot, static_cast<u32>(source.image->width()),
+				static_cast<u32>(source.image->height()));
 			dump_host_image(resources.recorder, resources.resources, source.image, "shot", shot, 0);
 
 			// The ring dump itself runs once, in the common pending path below,
@@ -1542,41 +1530,35 @@ namespace mtl
 			// or a frame boundary, so this is the work since the last of either.
 			const mtl::pass_graph& graph = resources.recorder.graph();
 
-			rsx::overlays::set_debug_overlay_text(fmt::format(
-				"Internal Resolution:      %s\n"
-				"RSX Load:                 %3u%%\n"
-				"draw calls: %17u\n"
-				"submits: %20u\n"
-				"draw call setup: %12lldus\n"
-				"vertex upload time: %9lldus\n"
-				"texture upload time: %8lldus\n"
-				"draw call execution: %8lldus\n"
-				"submit and flip: %12lldus\n"
-				"ring drops: %17llu\n"
-				"draws skipped: %14llu\n"
-				"pass restarts: %14llu\n"
-				"interpreter draws: %10llu\n"
-				"guest import evictions: %6llu\n"
-				"pass graph: %u passes, %u copies\n"
-				"attach load/store/elided KB: %llu/%llu/%llu\n"
-				"Program cache lookup ellision: %u/%u",
+			rsx::overlays::set_debug_overlay_text(fmt::format("Internal Resolution:      %s\n"
+															  "RSX Load:                 %3u%%\n"
+															  "draw calls: %17u\n"
+															  "submits: %20u\n"
+															  "draw call setup: %12lldus\n"
+															  "vertex upload time: %9lldus\n"
+															  "texture upload time: %8lldus\n"
+															  "draw call execution: %8lldus\n"
+															  "submit and flip: %12lldus\n"
+															  "ring drops: %17llu\n"
+															  "draws skipped: %14llu\n"
+															  "pass restarts: %14llu\n"
+															  "interpreter draws: %10llu\n"
+															  "guest import evictions: %6llu\n"
+															  "pass graph: %u passes, %u copies\n"
+															  "attach load/store/elided KB: %llu/%llu/%llu\n"
+															  "Program cache lookup ellision: %u/%u",
 				info.stats.framebuffer_stats.to_string(RSX(m_ctx)->resolution_scaling_config, !m_config.supports_hw_msaa),
-				RSX(m_ctx)->get_load(), info.stats.draw_calls, info.stats.submit_count,
-				static_cast<long long>(info.stats.setup_time),
-				static_cast<long long>(info.stats.vertex_upload_time),
-				static_cast<long long>(info.stats.textures_upload_time),
-				static_cast<long long>(info.stats.draw_exec_time),
-				static_cast<long long>(info.stats.flip_time),
-				static_cast<unsigned long long>(m_ring_drops),
-				static_cast<unsigned long long>(m_draws_skipped),
+				RSX(m_ctx)->get_load(), info.stats.draw_calls, info.stats.submit_count, static_cast<long long>(info.stats.setup_time),
+				static_cast<long long>(info.stats.vertex_upload_time), static_cast<long long>(info.stats.textures_upload_time),
+				static_cast<long long>(info.stats.draw_exec_time), static_cast<long long>(info.stats.flip_time),
+				static_cast<unsigned long long>(m_ring_drops), static_cast<unsigned long long>(m_draws_skipped),
 				static_cast<unsigned long long>(mtl::stats::get().pass_restarts.load(std::memory_order_relaxed)),
 				static_cast<unsigned long long>(mtl::stats::get().interpreter_draws.load(std::memory_order_relaxed)),
-				static_cast<unsigned long long>(mtl::stats::get().guest_import_evictions.load(std::memory_order_relaxed)),
-				graph.passes(), graph.copies(),
-				static_cast<unsigned long long>(graph.load_bytes() / 1024),
+				static_cast<unsigned long long>(mtl::stats::get().guest_import_evictions.load(std::memory_order_relaxed)), graph.passes(),
+				graph.copies(), static_cast<unsigned long long>(graph.load_bytes() / 1024),
 				static_cast<unsigned long long>(graph.store_bytes() / 1024),
-				static_cast<unsigned long long>(graph.elided_store_bytes() / 1024),
-				info.stats.program_cache_lookups_ellided, info.stats.program_cache_lookups_total));
+				static_cast<unsigned long long>(graph.elided_store_bytes() / 1024), info.stats.program_cache_lookups_ellided,
+				info.stats.program_cache_lookups_total));
 		}
 
 		// The present side runs on its own queue, so queue order no longer
@@ -1675,17 +1657,20 @@ namespace mtl
 				const f64 guest_fault_rate = fault_elapsed > 0.0 ? guest_faults / fault_elapsed : 0.0;
 
 				mtl::stats& counters = mtl::stats::get();
-				const mtl::flexible_pipeline_cache::stats flexible = m_frame_resources
-					? m_frame_resources->flexible_pipelines.snapshot() : mtl::flexible_pipeline_cache::stats{};
+				const mtl::flexible_pipeline_cache::stats flexible =
+					m_frame_resources ? m_frame_resources->flexible_pipelines.snapshot() : mtl::flexible_pipeline_cache::stats{};
 				const rsx::section_protection_counters protection = rsx::get_section_protection_counters();
 				const u32 pipeline_bodies = m_frame_resources ? m_frame_resources->pipeline_keys.body_count() : 0;
 				const u32 pipeline_outputs = m_frame_resources ? m_frame_resources->pipeline_keys.output_count() : 0;
-				rsx_log.notice("Metal 4 stats: renders %llu, computes %llu, commits %llu, waits %llu (%llu us), restarts %llu (failed %llu), "
-							   "ring drops %llu, skipped compiling %llu, interpreter %llu/%llu, latched %llu, upload %llu B (tex %llu surf %llu clear %llu conv %llu), readback %llu B, "
-							   "pressure %llu evictions %llu, freed surfaces %llu, allocated %llu B, "
-							   "pool waits %llu, readback commits %llu, hint commits %llu, "
-							   "deferred faults %llu, readbacks %llu, unknown formats %llu/%llu, partial pages %llu false faults %llu hash pages %llu, guest faults %.0f/s, "
-							   "pipelines bodies %u outputs %u, body builds %llu, specializations %llu, full %llu, fallbacks %llu",
+				rsx_log.notice(
+					"Metal 4 stats: renders %llu, computes %llu, commits %llu, waits %llu (%llu us), restarts %llu (failed %llu), "
+					"ring drops %llu, skipped compiling %llu, interpreter %llu/%llu, latched %llu, upload %llu B (tex %llu surf %llu clear "
+				    "%llu conv %llu), readback %llu B, "
+					"pressure %llu evictions %llu, freed surfaces %llu, allocated %llu B, "
+					"pool waits %llu, readback commits %llu, hint commits %llu, "
+					"deferred faults %llu, readbacks %llu, unknown formats %llu/%llu, partial pages %llu false faults %llu hash pages "
+				    "%llu, guest faults %.0f/s, "
+					"pipelines bodies %u outputs %u, body builds %llu, specializations %llu, full %llu, fallbacks %llu",
 					static_cast<unsigned long long>(counters.render_encoders.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.compute_encoders.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.commits.load(std::memory_order_relaxed)),
@@ -1717,13 +1702,9 @@ namespace mtl
 					static_cast<unsigned long long>(counters.unknown_texture_formats.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(protection.partial_sections),
 					static_cast<unsigned long long>(protection.false_share_faults),
-					static_cast<unsigned long long>(protection.hash_on_use_pages),
-					guest_fault_rate,
-					pipeline_bodies,
-					pipeline_outputs,
+					static_cast<unsigned long long>(protection.hash_on_use_pages), guest_fault_rate, pipeline_bodies, pipeline_outputs,
 					static_cast<unsigned long long>(flexible.unspecialized_builds),
-					static_cast<unsigned long long>(flexible.specializations),
-					static_cast<unsigned long long>(flexible.full_compiles),
+					static_cast<unsigned long long>(flexible.specializations), static_cast<unsigned long long>(flexible.full_compiles),
 					static_cast<unsigned long long>(flexible.fallbacks));
 
 				// The ledger's per-class totals beside the driver total.  The
@@ -1749,16 +1730,12 @@ namespace mtl
 				rsx_log.notice("Metal 4 memory: driver %llu B, budget %llu B, charged %lld B, "
 							   "guest %lld, private %lld, shared %lld, transient %lld, upload %lld, "
 							   "spill %lld, readback %lld, present %lld, text %lld, library %lld, archive %lld%s",
-					static_cast<unsigned long long>(driver_total),
-					static_cast<unsigned long long>(ledger.budget()),
-					static_cast<long long>(ledger.charged_total()),
-					total(mtl::mem_class::guest_import), total(mtl::mem_class::heap_private),
-					total(mtl::mem_class::heap_shared), total(mtl::mem_class::transient),
-					total(mtl::mem_class::upload_ring), total(mtl::mem_class::spill),
-					total(mtl::mem_class::readback), total(mtl::mem_class::present),
-					total(mtl::mem_class::shader_text), total(mtl::mem_class::library),
-					total(mtl::mem_class::archive),
-					switch_suffix.c_str());
+					static_cast<unsigned long long>(driver_total), static_cast<unsigned long long>(ledger.budget()),
+					static_cast<long long>(ledger.charged_total()), total(mtl::mem_class::guest_import),
+					total(mtl::mem_class::heap_private), total(mtl::mem_class::heap_shared), total(mtl::mem_class::transient),
+					total(mtl::mem_class::upload_ring), total(mtl::mem_class::spill), total(mtl::mem_class::readback),
+					total(mtl::mem_class::present), total(mtl::mem_class::shader_text), total(mtl::mem_class::library),
+					total(mtl::mem_class::archive), switch_suffix.c_str());
 			}
 		}
 
@@ -1770,12 +1747,9 @@ namespace mtl
 			const mtl::pass_graph& graph = m_frame_resources->recorder.graph();
 			rsx_log.notice("Metal 4 pass graph: passes %u, copies %u, load %llu B, store %llu B, "
 						   "elided %llu B (%u elisions), copy %llu B",
-				graph.passes(), graph.copies(),
-				static_cast<unsigned long long>(graph.load_bytes()),
-				static_cast<unsigned long long>(graph.store_bytes()),
-				static_cast<unsigned long long>(graph.elided_store_bytes()),
-				graph.elisions(),
-				static_cast<unsigned long long>(graph.copy_bytes()));
+				graph.passes(), graph.copies(), static_cast<unsigned long long>(graph.load_bytes()),
+				static_cast<unsigned long long>(graph.store_bytes()), static_cast<unsigned long long>(graph.elided_store_bytes()),
+				graph.elisions(), static_cast<unsigned long long>(graph.copy_bytes()));
 		}
 
 		// EXCISE-BEGIN interpreter-refusal-breakdown
@@ -1802,7 +1776,7 @@ namespace mtl
 				{
 					m_refusal_log_deadline = now + std::chrono::seconds(1);
 					rsx_log.notice("Metal 4 interpreter: refused vertex textures %llu, fragment control %llu, "
-						"texture state %llu, no output %llu, alpha never %llu",
+								   "texture state %llu, no output %llu, alpha never %llu",
 						static_cast<unsigned long long>(refusals[0]), static_cast<unsigned long long>(refusals[1]),
 						static_cast<unsigned long long>(refusals[2]), static_cast<unsigned long long>(refusals[3]),
 						static_cast<unsigned long long>(refusals[4]));
@@ -1905,8 +1879,7 @@ namespace mtl
 			{
 				// The dropped composition never reads its source, so its fence hold is
 				// abandoned without a value; leaving it held would stall releases.
-				if (mtl::present_request* const dropped = m_present_queue.front().get();
-					dropped && dropped->release_fence)
+				if (mtl::present_request* const dropped = m_present_queue.front().get(); dropped && dropped->release_fence)
 				{
 					dropped->release_fence->abandon_external(dropped->release_ticket);
 				}
@@ -1947,7 +1920,11 @@ namespace mtl
 
 		while (true)
 		{
-			m_present_ready.wait(lock, [this] { return m_present_quit || !m_present_queue.empty(); });
+			m_present_ready.wait(lock,
+				[this]
+				{
+					return m_present_quit || !m_present_queue.empty();
+				});
 
 			if (m_present_queue.empty())
 			{
@@ -2006,8 +1983,7 @@ namespace mtl
 					if (!request->retire_overlays.empty())
 					{
 						std::lock_guard lock(m_overlay_dispose_mutex);
-						m_overlay_dispose.insert(m_overlay_dispose.end(),
-							request->retire_overlays.begin(), request->retire_overlays.end());
+						m_overlay_dispose.insert(m_overlay_dispose.end(), request->retire_overlays.begin(), request->retire_overlays.end());
 					}
 				}
 
@@ -2025,8 +2001,7 @@ namespace mtl
 
 					if (request->release_fence)
 					{
-						request->release_fence->settle_external(request->release_ticket,
-							m_present_resources->recorder.completion_event(),
+						request->release_fence->settle_external(request->release_ticket, m_present_resources->recorder.completion_event(),
 							m_present_resources->recorder.last_committed_value());
 					}
 				}
@@ -2131,161 +2106,152 @@ namespace mtl
 		// derived here, because it belongs to the moment the drawable is acquired
 		// and not to the moment the flip was submitted.
 
-	MTL::Texture* drawable = nullptr;
-	// EXCISE-BEGIN fault-witness-present-source
-	MTL::Texture* diagnostic_composed_source = nullptr;
-	// EXCISE-END fault-witness-present-source
-
-	// The drawable is acquired even when the present source is missing, so the
-	// window shows this flip's black clear and not the previous image
-	//
-	if (!info.skip_frame && target_width && target_height &&
-		present_acquire(resources.recorder, target_width, target_height, drawable))
-	{
-		// TODO(excise): level 1; block timer.
-		MTL_PERF_SCOPE(1, "present/flip/compose");
-
-		// TODO(excise): level 2; the present audit.  A fault on this thread names
-		// no resource, so the snapshot the composition is about to read is written
-		// down first: the last line before a fault then names the image set (and
-		// the timeline value it waited for) that the fault happened on.
-		MTL_NOTE(2, "Metal 4: present compose %llu (frame %llu), drawable %p %ux%u, source %p %ux%u, wait %llu",
-			static_cast<unsigned long long>(diagnostic_present_index),
-			static_cast<unsigned long long>(diagnostic_frame_index),
-			static_cast<void*>(drawable), static_cast<u32>(drawable->width()), static_cast<u32>(drawable->height()),
-			static_cast<void*>(source.image), source.width, source.height,
-			static_cast<unsigned long long>(request.wait_value));
-
-		// The pass writes the drawable it was handed, so the size it covers is the
-		// drawable's and not the client area the acquire asked for: a resize leaves
-		// the drawables the layer already carries at the old size until they come
-		// back round the pool, and a pass that drew past its attachment would be a
-		// validation error.  VK measures the swapchain image after the acquire for
-		// the same reason.
-		const u32 present_width = static_cast<u32>(drawable->width());
-		const u32 present_height = static_cast<u32>(drawable->height());
-		const areau display_area{ 0, 0, present_width, present_height };
-		areau aspect = (g_cfg.video.stretch_to_display_area.get() || !source.width || !source.height)
-			? display_area
-			: avconfig.aspect_convert_region({ source.width, source.height }, { present_width, present_height });
-
-		// The converter can collapse a rectangle to zero width or height for an
-		// extreme or degenerate aspect ratio, and a zero rectangle makes the compose
-		// refuse the frame and leave the drawable black.  The whole drawable is the
-		// safe fallback: the source is still drawn, just without a letterbox.
-		if (!aspect.width() || !aspect.height())
-		{
-			aspect = display_area;
-		}
-
-		// FSR enlarges the guest image to the aspect rectangle before the output
-		// pass, exactly as VK and GL run it before calibration or the blit
-		// It encodes compute, so
-		// it has to run before the drawable's render pass opens.
-		const present_source output_source = resources.output.upscale_source(resources.recorder,
-			resources.constants, source, aspect);
+		MTL::Texture* drawable = nullptr;
 		// EXCISE-BEGIN fault-witness-present-source
-		diagnostic_composed_source = output_source.image;
+		MTL::Texture* diagnostic_composed_source = nullptr;
 		// EXCISE-END fault-witness-present-source
+
+		// The drawable is acquired even when the present source is missing, so the
+		// window shows this flip's black clear and not the previous image
+		//
+		if (!info.skip_frame && target_width && target_height && present_acquire(resources.recorder, target_width, target_height, drawable))
+		{
+			// TODO(excise): level 1; block timer.
+			MTL_PERF_SCOPE(1, "present/flip/compose");
+
+			// TODO(excise): level 2; the present audit.  A fault on this thread names
+			// no resource, so the snapshot the composition is about to read is written
+			// down first: the last line before a fault then names the image set (and
+			// the timeline value it waited for) that the fault happened on.
+			MTL_NOTE(2, "Metal 4: present compose %llu (frame %llu), drawable %p %ux%u, source %p %ux%u, wait %llu",
+				static_cast<unsigned long long>(diagnostic_present_index), static_cast<unsigned long long>(diagnostic_frame_index),
+				static_cast<void*>(drawable), static_cast<u32>(drawable->width()), static_cast<u32>(drawable->height()),
+				static_cast<void*>(source.image), source.width, source.height, static_cast<unsigned long long>(request.wait_value));
+
+			// The pass writes the drawable it was handed, so the size it covers is the
+			// drawable's and not the client area the acquire asked for: a resize leaves
+			// the drawables the layer already carries at the old size until they come
+			// back round the pool, and a pass that drew past its attachment would be a
+			// validation error.  VK measures the swapchain image after the acquire for
+			// the same reason.
+			const u32 present_width = static_cast<u32>(drawable->width());
+			const u32 present_height = static_cast<u32>(drawable->height());
+			const areau display_area{0, 0, present_width, present_height};
+			areau aspect = (g_cfg.video.stretch_to_display_area.get() || !source.width || !source.height) ?
+			                   display_area :
+			                   avconfig.aspect_convert_region({source.width, source.height}, {present_width, present_height});
+
+			// The converter can collapse a rectangle to zero width or height for an
+			// extreme or degenerate aspect ratio, and a zero rectangle makes the compose
+			// refuse the frame and leave the drawable black.  The whole drawable is the
+			// safe fallback: the source is still drawn, just without a letterbox.
+			if (!aspect.width() || !aspect.height())
+			{
+				aspect = display_area;
+			}
+
+			// FSR enlarges the guest image to the aspect rectangle before the output
+			// pass, exactly as VK and GL run it before calibration or the blit
+			// It encodes compute, so
+			// it has to run before the drawable's render pass opens.
+			const present_source output_source = resources.output.upscale_source(resources.recorder, resources.constants, source, aspect);
+			// EXCISE-BEGIN fault-witness-present-source
+			diagnostic_composed_source = output_source.image;
+			// EXCISE-END fault-witness-present-source
 
 #if MTL_DEBUG_LOGS
-		// TODO(excise): level 5; the post-chain middle.  `present-<n>` is the
-		// source before the upscaler and the F12 screenshot is the drawable after
-		// the compose; this is the image the upscaler produced.  A world that is
-		// lit in the source but dark here convicts the upscaler, one that is dark
-		// in both is the world shading, and one that is lit here but dark on
-		// screen convicts the compose.
-		if (diagnostic_capture_active() && output_source.image && output_source.image != source.image &&
-			!freeze_present_armed())
-		{
-			dump_host_image(resources.recorder, resources.resources, output_source.image,
-				"upscaled", diagnostic_present_index, 0);
-		}
-
-		// TODO(excise): level 5; the three formats of the output chain.  A
-		// world that is lit in the source but dark after the upscaler or the
-		// compose is a colour-space or range fault in the Metal output path,
-		// and the pixel format is where that starts.
-		{
-			static u32 s_format_lines = 0;
-
-			if (diagnostic_capture_active() && s_format_lines++ < 128)
+			// TODO(excise): level 5; the post-chain middle.  `present-<n>` is the
+			// source before the upscaler and the F12 screenshot is the drawable after
+			// the compose; this is the image the upscaler produced.  A world that is
+			// lit in the source but dark here convicts the upscaler, one that is dark
+			// in both is the world shading, and one that is lit here but dark on
+			// screen convicts the compose.
+			if (diagnostic_capture_active() && output_source.image && output_source.image != source.image && !freeze_present_armed())
 			{
-				MTL_NOTE(5, "Metal 4: present format frame %llu source %ux%u fmt 0x%x, upscaled %ux%u fmt 0x%x, drawable %ux%u fmt 0x%x",
-					static_cast<unsigned long long>(diagnostic_frame_index),
-					source.width, source.height,
-					source.image ? static_cast<u32>(source.image->pixelFormat()) : 0u,
-					output_source.width, output_source.height,
-					output_source.image ? static_cast<u32>(output_source.image->pixelFormat()) : 0u,
-					present_width, present_height, static_cast<u32>(drawable->pixelFormat()));
+				dump_host_image(resources.recorder, resources.resources, output_source.image, "upscaled", diagnostic_present_index, 0);
 			}
-		}
+
+			// TODO(excise): level 5; the three formats of the output chain.  A
+			// world that is lit in the source but dark after the upscaler or the
+			// compose is a colour-space or range fault in the Metal output path,
+			// and the pixel format is where that starts.
+			{
+				static u32 s_format_lines = 0;
+
+				if (diagnostic_capture_active() && s_format_lines++ < 128)
+				{
+					MTL_NOTE(5,
+						"Metal 4: present format frame %llu source %ux%u fmt 0x%x, upscaled %ux%u fmt 0x%x, drawable %ux%u fmt 0x%x",
+						static_cast<unsigned long long>(diagnostic_frame_index), source.width, source.height,
+						source.image ? static_cast<u32>(source.image->pixelFormat()) : 0u, output_source.width, output_source.height,
+						output_source.image ? static_cast<u32>(output_source.image->pixelFormat()) : 0u, present_width, present_height,
+						static_cast<u32>(drawable->pixelFormat()));
+				}
+			}
 #endif
 
-		MTL4::RenderPassDescriptor* pass = MTL4::RenderPassDescriptor::alloc()->init();
-		MTL::RenderPassColorAttachmentDescriptor* attachment = pass->colorAttachments()->object(0);
-		attachment->setTexture(drawable);
-		// The area outside the aspect rectangle is the letterbox, and it is black
-		//
-		attachment->setLoadAction(MTL::LoadActionClear);
-					// The recorder chooses the action at the pass close.
+			MTL4::RenderPassDescriptor* pass = MTL4::RenderPassDescriptor::alloc()->init();
+			MTL::RenderPassColorAttachmentDescriptor* attachment = pass->colorAttachments()->object(0);
+			attachment->setTexture(drawable);
+			// The area outside the aspect rectangle is the letterbox, and it is black
+			//
+			attachment->setLoadAction(MTL::LoadActionClear);
+			// The recorder chooses the action at the pass close.
 			attachment->setStoreAction(MTL::StoreActionUnknown);
-		attachment->setClearColor(MTL::ClearColor::Make(0.0, 0.0, 0.0, 1.0));
-		// The drawable is the pass's only attachment.  Metal sizes a pass from
-		// its attachments, but the fault record and the validation layer read the
-		// explicit render-target size, and a descriptor that leaves it at its
-		// default reports 1x1 for a full-screen compose.
-		pass->setRenderTargetWidth(present_width);
-		pass->setRenderTargetHeight(present_height);
+			attachment->setClearColor(MTL::ClearColor::Make(0.0, 0.0, 0.0, 1.0));
+			// The drawable is the pass's only attachment.  Metal sizes a pass from
+			// its attachments, but the fault record and the validation layer read the
+			// explicit render-target size, and a descriptor that leaves it at its
+			// default reports 1x1 for a full-screen compose.
+			pass->setRenderTargetWidth(present_width);
+			pass->setRenderTargetHeight(present_height);
 
-		if (MTL4::RenderCommandEncoder* encoder = resources.recorder.open_pass(pass))
-		{
-			// The output tier samples images that the frame's earlier encoders
-			// wrote, and it is not an RSX pass, so the scheduler does not hold
-			// this edge.  The read is a later encoder, so the queue form
-			// applies.
-			emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageFragment, MTL4::VisibilityOptionDevice, true });
+			if (MTL4::RenderCommandEncoder* encoder = resources.recorder.open_pass(pass))
+			{
+				// The output tier samples images that the frame's earlier encoders
+				// wrote, and it is not an RSX pass, so the scheduler does not hold
+				// this edge.  The read is a later encoder, so the queue form
+				// applies.
+				emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageFragment, MTL4::VisibilityOptionDevice, true});
 
-			resources.output.compose(encoder, resources.constants, drawable, output_source, aspect, display_area,
-				request.gamma, request.limited_range, request.stereo, request.overlays);
+				resources.output.compose(encoder, resources.constants, drawable, output_source, aspect, display_area, request.gamma,
+					request.limited_range, request.stereo, request.overlays);
+			}
+			else
+			{
+				// The output pass could not open, so the drawable stays empty.  It is
+				// still presented, because a drawable the queue signalled must reach
+				// the display or the layer keeps it.
+				rsx_log.error("Metal 4: the output pass could not open, so the frame presents empty");
+			}
+
+			pass->release();
+			// TODO(excise): level 1; running total.
+			MTL_PERF_COUNT(1, "present/flip/composed", 1);
 		}
+		// EXCISE-BEGIN flip-no-acquire
 		else
 		{
-			// The output pass could not open, so the drawable stays empty.  It is
-			// still presented, because a drawable the queue signalled must reach
-			// the display or the layer keeps it.
-			rsx_log.error("Metal 4: the output pass could not open, so the frame presents empty");
+			// TODO(excise): level 1; running total.
+			MTL_PERF_COUNT(1, "present/flip/no acquire", 1);
 		}
+		// EXCISE-END flip-no-acquire
 
-		pass->release();
-		// TODO(excise): level 1; running total.
-		MTL_PERF_COUNT(1, "present/flip/composed", 1);
-	}
-	// EXCISE-BEGIN flip-no-acquire
-	else
-	{
-		// TODO(excise): level 1; running total.
-		MTL_PERF_COUNT(1, "present/flip/no acquire", 1);
-	}
-	// EXCISE-END flip-no-acquire
-
-	// Present submits the frame and presents the drawable it holds, so a frame
-	// that acquired one always presents it and the ring advances.
-	{
-		// TODO(excise): level 1; block timer.
-		MTL_PERF_SCOPE(1, "present/flip/present");
-		// EXCISE-BEGIN fault-witness-present-source
-		resources.recorder.note_present_source(diagnostic_composed_source, request.wait_value);
-		// EXCISE-END fault-witness-present-source
-		present_submit(resources.recorder);
-	}
+		// Present submits the frame and presents the drawable it holds, so a frame
+		// that acquired one always presents it and the ring advances.
+		{
+			// TODO(excise): level 1; block timer.
+			MTL_PERF_SCOPE(1, "present/flip/present");
+			// EXCISE-BEGIN fault-witness-present-source
+			resources.recorder.note_present_source(diagnostic_composed_source, request.wait_value);
+			// EXCISE-END fault-witness-present-source
+			present_submit(resources.recorder);
+		}
 
 		return drawable != nullptr;
 	}
 
-	void MTLGSRender::post_present()
-	{
-	}
-}
+	void MTLGSRender::post_present() {}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

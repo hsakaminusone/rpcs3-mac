@@ -22,63 +22,53 @@ namespace mtl
 {
 	namespace
 	{
-	// TODO(excise): level 5; the bytes per pixel of one host format.
-	u32 diagnostic_pixel_size(MTL::PixelFormat format)
-	{
-		switch (format)
+		// TODO(excise): level 5; the bytes per pixel of one host format.
+		u32 diagnostic_pixel_size(MTL::PixelFormat format)
 		{
-		case MTL::PixelFormat::PixelFormatRGBA8Unorm:
-		case MTL::PixelFormat::PixelFormatRGBA8Unorm_sRGB:
-		case MTL::PixelFormat::PixelFormatBGRA8Unorm:
-		case MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB:
-		case MTL::PixelFormat::PixelFormatRGB10A2Unorm:
-		case MTL::PixelFormat::PixelFormatBGR10A2Unorm:
-		case MTL::PixelFormat::PixelFormatRGBA32Uint:
-		case MTL::PixelFormat::PixelFormatRGBA32Float:
-			return 4;
-		case MTL::PixelFormat::PixelFormatB5G6R5Unorm:
-		case MTL::PixelFormat::PixelFormatA1BGR5Unorm:
-		case MTL::PixelFormat::PixelFormatBGR5A1Unorm:
-		case MTL::PixelFormat::PixelFormatR16Unorm:
-		case MTL::PixelFormat::PixelFormatR16Float:
-		case MTL::PixelFormat::PixelFormatRG8Unorm:
-		case MTL::PixelFormat::PixelFormatRG16Unorm:
-		case MTL::PixelFormat::PixelFormatRG16Float:
-			return 2;
-		case MTL::PixelFormat::PixelFormatR8Unorm:
-			return 1;
-		default:
-			return 0;
+			switch (format)
+			{
+			case MTL::PixelFormat::PixelFormatRGBA8Unorm:
+			case MTL::PixelFormat::PixelFormatRGBA8Unorm_sRGB:
+			case MTL::PixelFormat::PixelFormatBGRA8Unorm:
+			case MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB:
+			case MTL::PixelFormat::PixelFormatRGB10A2Unorm:
+			case MTL::PixelFormat::PixelFormatBGR10A2Unorm:
+			case MTL::PixelFormat::PixelFormatRGBA32Uint:
+			case MTL::PixelFormat::PixelFormatRGBA32Float: return 4;
+			case MTL::PixelFormat::PixelFormatB5G6R5Unorm:
+			case MTL::PixelFormat::PixelFormatA1BGR5Unorm:
+			case MTL::PixelFormat::PixelFormatBGR5A1Unorm:
+			case MTL::PixelFormat::PixelFormatR16Unorm:
+			case MTL::PixelFormat::PixelFormatR16Float:
+			case MTL::PixelFormat::PixelFormatRG8Unorm:
+			case MTL::PixelFormat::PixelFormatRG16Unorm:
+			case MTL::PixelFormat::PixelFormatRG16Float: return 2;
+			case MTL::PixelFormat::PixelFormatR8Unorm: return 1;
+			default: return 0;
+			}
 		}
-	}
 
-	// TODO(excise): level 5; the block size of one host compressed format.  A
-	// compressed readback is sized in blocks, not in pixels, so it cannot use the
-	// scalar path above.
-	u32 diagnostic_block_size(MTL::PixelFormat format, u32& edge)
-	{
-		switch (format)
+		// TODO(excise): level 5; the block size of one host compressed format.  A
+		// compressed readback is sized in blocks, not in pixels, so it cannot use the
+		// scalar path above.
+		u32 diagnostic_block_size(MTL::PixelFormat format, u32& edge)
 		{
-		case MTL::PixelFormat::PixelFormatBC1_RGBA:
-		case MTL::PixelFormat::PixelFormatBC1_RGBA_sRGB:
-			edge = 4;
-			return 8;
-		case MTL::PixelFormat::PixelFormatBC2_RGBA:
-		case MTL::PixelFormat::PixelFormatBC2_RGBA_sRGB:
-		case MTL::PixelFormat::PixelFormatBC3_RGBA:
-		case MTL::PixelFormat::PixelFormatBC3_RGBA_sRGB:
-			edge = 4;
-			return 16;
-		default:
-			edge = 0;
-			return 0;
+			switch (format)
+			{
+			case MTL::PixelFormat::PixelFormatBC1_RGBA:
+			case MTL::PixelFormat::PixelFormatBC1_RGBA_sRGB: edge = 4; return 8;
+			case MTL::PixelFormat::PixelFormatBC2_RGBA:
+			case MTL::PixelFormat::PixelFormatBC2_RGBA_sRGB:
+			case MTL::PixelFormat::PixelFormatBC3_RGBA:
+			case MTL::PixelFormat::PixelFormatBC3_RGBA_sRGB: edge = 4; return 16;
+			default: edge = 0; return 0;
+			}
 		}
-	}
 
-	}
+	} // namespace
 
-	void dump_host_image(command_recorder& recorder, resource_manager& resources, MTL::Texture* image,
-		const char* label, u32 serial, u32 address)
+	void dump_host_image(
+		command_recorder& recorder, resource_manager& resources, MTL::Texture* image, const char* label, u32 serial, u32 address)
 	{
 		if (!image || !probe::at_least(5))
 		{
@@ -95,8 +85,7 @@ namespace mtl
 		if (!width || !height || (!pixel_size && !block_size) || width > 4096 || height > 4096)
 		{
 			// TODO(excise): level 5; sampled byte dump.
-			MTL_NOTE(5, "Metal 4: host image %s %u skipped, %ux%u format 0x%x",
-				label, serial, width, height, static_cast<u32>(format));
+			MTL_NOTE(5, "Metal 4: host image %s %u skipped, %ux%u format 0x%x", label, serial, width, height, static_cast<u32>(format));
 			return;
 		}
 
@@ -148,9 +137,9 @@ namespace mtl
 			return;
 		}
 
-		emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
-		encoder->copyFromTexture(image, 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(width, height, 1),
-			buffer, 0, row_pitch, row_pitch * row_count);
+		emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
+		encoder->copyFromTexture(
+			image, 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(width, height, 1), buffer, 0, row_pitch, row_pitch * row_count);
 		recorder.close_encoder();
 
 		// The copy must be observable, so the frame commits early and waits.
@@ -207,8 +196,8 @@ namespace mtl
 			}
 
 			char path[512];
-			std::snprintf(path, sizeof(path), "%s/host-%s-%u-addr%x-%ux%u-fmt%x.bin",
-				probe::dump_directory(), label, serial, address, width, height, static_cast<u32>(format));
+			std::snprintf(path, sizeof(path), "%s/host-%s-%u-addr%x-%ux%u-fmt%x.bin", probe::dump_directory(), label, serial, address,
+				width, height, static_cast<u32>(format));
 
 			std::error_code error;
 			std::filesystem::create_directories(probe::dump_directory(), error);
@@ -232,13 +221,15 @@ namespace mtl
 		}
 
 		// TODO(excise): level 5; sampled byte dump.
-		MTL_NOTE(5, "Metal 4: host image %s %u, address 0x%x, %ux%u format 0x%x, image %p, block %u/%u, rows %u, row bytes %u, hash 0x%llx, nonzero %u of %u words, distinct bytes %u, row 0 %08x %08x %08x %08x",
-			label, serial, address, width, height, static_cast<u32>(format), static_cast<const void*>(image),
-			block_edge, block_size, row_count, row_bytes,
-			static_cast<unsigned long long>(hash), nonzero, words * row_count, distinct, first[0], first[1], first[2], first[3]);
+		MTL_NOTE(5,
+			"Metal 4: host image %s %u, address 0x%x, %ux%u format 0x%x, image %p, block %u/%u, rows %u, row bytes %u, hash 0x%llx, "
+		    "nonzero %u of %u words, distinct bytes %u, row 0 %08x %08x %08x %08x",
+			label, serial, address, width, height, static_cast<u32>(format), static_cast<const void*>(image), block_edge, block_size,
+			row_count, row_bytes, static_cast<unsigned long long>(hash), nonzero, words * row_count, distinct, first[0], first[1], first[2],
+			first[3]);
 
 		resources.defer_release(buffer);
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

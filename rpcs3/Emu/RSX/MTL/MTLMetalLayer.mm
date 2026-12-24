@@ -41,7 +41,7 @@ namespace
 		void* ctx = nullptr;
 		std::atomic<bool>* stop = nullptr;
 	};
-}
+} // namespace
 
 @interface RPCMetalDisplayLinkDelegate : NSObject <CAMetalDisplayLinkDelegate>
 @property(nonatomic, assign) display_link_sink* sink;
@@ -53,8 +53,7 @@ namespace
 	(void)link;
 	display_link_sink* sink = self.sink;
 
-	if (!sink || !update.drawable || !sink->deliver ||
-		(sink->stop && sink->stop->load(std::memory_order_acquire)))
+	if (!sink || !update.drawable || !sink->deliver || (sink->stop && sink->stop->load(std::memory_order_acquire)))
 	{
 		return;
 	}
@@ -80,7 +79,7 @@ namespace mtl
 	{
 		// The layer the record belongs to.  One window is one layer, but recording it
 		// makes a read for a second layer an explicit miss instead of a wrong value
-		// 
+		//
 		std::atomic<void*> layer{nullptr};
 		// Width and height are one drawable size, so one atomic carries
 		// both.  Separate atomics let a reader see the new width with the old
@@ -187,13 +186,16 @@ namespace mtl
 	{
 		static std::once_flag once;
 
-		std::call_once(once, []
-		{
-			dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-			dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0), 2ull * NSEC_PER_MSEC, 1ull * NSEC_PER_MSEC);
-			dispatch_source_set_event_handler(timer, ^{ g_main_tick_ns.store(probe::now_ns(), std::memory_order_relaxed); });
-			dispatch_resume(timer);
-		});
+		std::call_once(once,
+			[]
+			{
+				dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+				dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0), 2ull * NSEC_PER_MSEC, 1ull * NSEC_PER_MSEC);
+				dispatch_source_set_event_handler(timer, ^{
+				  g_main_tick_ns.store(probe::now_ns(), std::memory_order_relaxed);
+				});
+				dispatch_resume(timer);
+			});
 	}
 
 	static f64 main_thread_gap_ms()
@@ -233,58 +235,58 @@ namespace mtl
 		__block bool result_owned = false;
 
 		const auto attach = ^{
-			NSView* ns_view = static_cast<NSView*>(view);
+		  NSView* ns_view = static_cast<NSView*>(view);
 
-			// The layer Qt gave the window is the one the display composites, so it is the
-			// one to configure and present with.  Only a view without one gets a layer
-			// from here, and only that layer is this backend's to release.
-			CAMetalLayer* layer = find_metal_layer(ns_view);
+		  // The layer Qt gave the window is the one the display composites, so it is the
+		  // one to configure and present with.  Only a view without one gets a layer
+		  // from here, and only that layer is this backend's to release.
+		  CAMetalLayer* layer = find_metal_layer(ns_view);
 
-			if (!layer)
-			{
-				layer = [[CAMetalLayer alloc] init];
-				ns_view.wantsLayer = YES;
-				ns_view.layer = layer;
-				result_owned = true;
-			}
+		  if (!layer)
+		  {
+			  layer = [[CAMetalLayer alloc] init];
+			  ns_view.wantsLayer = YES;
+			  ns_view.layer = layer;
+			  result_owned = true;
+		  }
 
-			// The adopted layer may belong to Qt, but this backend keeps it across the
-			// session, so it takes its own reference.  detach_metal_layer releases it.
-			[layer retain];
+		  // The adopted layer may belong to Qt, but this backend keeps it across the
+		  // session, so it takes its own reference.  detach_metal_layer releases it.
+		  [layer retain];
 
-			layer.device = static_cast<id<MTLDevice>>(device);
-			// The drawable is the output pass's render target and is never sampled, so
-			// the framebuffer-only fast path stays available.
-			layer.framebufferOnly = YES;
-			// The guest output is opaque and fills the whole drawable, and an opaque layer
-			// is what the direct-to-display path requires (Apple, presenting metal
-			// drawables); a non-opaque layer is always composited by the window server.
-			// KosmicKrisp sets this NO to work around a Metal 4 presentation bug,
-			// so the setting lets a developer A/B that behaviour against the direct path.
-			layer.opaque = g_cfg.video.metal_layer_opaque.get() ? YES : NO;
-			layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-			// One drawable per frame slot, so the ring never starves the pool; a vsynced
-			// present; and a bounded acquire, because a nil drawable is a dropped frame
-			// and not a stall on the RSX thread.
-			layer.maximumDrawableCount = 3;
-			layer.displaySyncEnabled = YES;
-			layer.allowsNextDrawableTimeout = YES;
+		  layer.device = static_cast<id<MTLDevice>>(device);
+		  // The drawable is the output pass's render target and is never sampled, so
+		  // the framebuffer-only fast path stays available.
+		  layer.framebufferOnly = YES;
+		  // The guest output is opaque and fills the whole drawable, and an opaque layer
+		  // is what the direct-to-display path requires (Apple, presenting metal
+		  // drawables); a non-opaque layer is always composited by the window server.
+		  // KosmicKrisp sets this NO to work around a Metal 4 presentation bug,
+		  // so the setting lets a developer A/B that behaviour against the direct path.
+		  layer.opaque = g_cfg.video.metal_layer_opaque.get() ? YES : NO;
+		  layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+		  // One drawable per frame slot, so the ring never starves the pool; a vsynced
+		  // present; and a bounded acquire, because a nil drawable is a dropped frame
+		  // and not a stall on the RSX thread.
+		  layer.maximumDrawableCount = 3;
+		  layer.displaySyncEnabled = YES;
+		  layer.allowsNextDrawableTimeout = YES;
 
-			// The guest output is sRGB-encoded, so the layer carries the sRGB colour
-			// space and the display applies no conversion.  Qt sets this same colour space
-			// on its display updates, from the view's colour space, and both agree.
-			CGColorSpaceRef colorspace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-			layer.colorspace = colorspace;
-			CGColorSpaceRelease(colorspace);
+		  // The guest output is sRGB-encoded, so the layer carries the sRGB colour
+		  // space and the display applies no conversion.  Qt sets this same colour space
+		  // on its display updates, from the view's colour space, and both agree.
+		  CGColorSpaceRef colorspace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+		  layer.colorspace = colorspace;
+		  CGColorSpaceRelease(colorspace);
 
-			result = layer;
+		  result = layer;
 
 #if MTL_DEBUG_LOGS
-			// TODO(excise): level 4; starts the main-thread heartbeat.
-			if (::mtl::probe::at_least(4))
-			{
-				start_main_heartbeat();
-			}
+		  // TODO(excise): level 4; starts the main-thread heartbeat.
+		  if (::mtl::probe::at_least(4))
+		  {
+			  start_main_heartbeat();
+		  }
 #endif // MTL_DEBUG_LOGS
 		};
 
@@ -299,7 +301,11 @@ namespace mtl
 			// and neither side can make progress.  The emulator's blocking call is
 			// stop-aware, so it returns without running the attach when the session
 			// is ending; the caller then presents nothing for this view.
-			Emu.BlockingCallFromMainThread([&attach] { attach(); });
+			Emu.BlockingCallFromMainThread(
+				[&attach]
+				{
+					attach();
+				});
 		}
 
 		owned = result_owned;
@@ -333,9 +339,9 @@ namespace mtl
 		CAMetalLayer* retained = [static_cast<CAMetalLayer*>(layer) retain];
 
 		dispatch_async(dispatch_get_main_queue(), ^{
-			retained.pixelFormat = static_cast<MTLPixelFormat>(format);
-			retained.drawableSize = CGSizeMake(width, height);
-			[retained release];
+		  retained.pixelFormat = static_cast<MTLPixelFormat>(format);
+		  retained.drawableSize = CGSizeMake(width, height);
+		  [retained release];
 		});
 	}
 
@@ -359,9 +365,9 @@ namespace mtl
 		CAMetalLayer* retained_layer = layer ? [static_cast<CAMetalLayer*>(layer) retain] : nil;
 
 		dispatch_async(dispatch_get_main_queue(), ^{
-			publish_layer_state(retained_view, retained_layer);
-			[retained_view release];
-			[retained_layer release];
+		  publish_layer_state(retained_view, retained_layer);
+		  [retained_view release];
+		  [retained_layer release];
 		});
 	}
 
@@ -384,8 +390,8 @@ namespace mtl
 		CAMetalLayer* retained = [static_cast<CAMetalLayer*>(layer) retain];
 
 		dispatch_async(dispatch_get_main_queue(), ^{
-			retained.displaySyncEnabled = enabled;
-			[retained release];
+		  retained.displaySyncEnabled = enabled;
+		  [retained release];
 		});
 	}
 
@@ -414,24 +420,24 @@ namespace mtl
 		CAMetalLayer* retained_layer = [static_cast<CAMetalLayer*>(layer) retain];
 
 		const auto detach = ^{
-			// The layer Qt gave the window belongs to Qt, which tears it down with the
-			// window, so only a layer from attach_metal_layer leaves the view here.  The
-			// reference attach took is released in both cases.
-			if (owned)
-			{
-				if (retained_view)
-				{
-					retained_view.layer = nil;
-				}
+		  // The layer Qt gave the window belongs to Qt, which tears it down with the
+		  // window, so only a layer from attach_metal_layer leaves the view here.  The
+		  // reference attach took is released in both cases.
+		  if (owned)
+		  {
+			  if (retained_view)
+			  {
+				  retained_view.layer = nil;
+			  }
 
-				// The creation reference.
-				[retained_layer release];
-			}
+			  // The creation reference.
+			  [retained_layer release];
+		  }
 
-			// The reference attach_metal_layer took, for an adopted Qt layer as well.
-			// It is released outside the `owned` branch so the two cases balance.
-			[retained_layer release];
-			[retained_view release];
+		  // The reference attach_metal_layer took, for an adopted Qt layer as well.
+		  // It is released outside the `owned` branch so the two cases balance.
+		  [retained_layer release];
+		  [retained_view release];
 		};
 
 		if ([NSThread isMainThread])
@@ -461,8 +467,8 @@ namespace mtl
 		return nullptr;
 	}
 
-	void metal_display_link_run(void* layer, void (*deliver)(void* ctx, void* drawable), void* ctx,
-		std::atomic<bool>* stop, const std::atomic<f64>* target_hz)
+	void metal_display_link_run(
+		void* layer, void (*deliver)(void* ctx, void* drawable), void* ctx, std::atomic<bool>* stop, const std::atomic<f64>* target_hz)
 	{
 		if (!layer || !deliver || !stop)
 		{
@@ -471,7 +477,7 @@ namespace mtl
 
 		@autoreleasepool
 		{
-			display_link_sink sink{ deliver, ctx, stop };
+			display_link_sink sink{deliver, ctx, stop};
 			CAMetalLayer* metal_layer = static_cast<CAMetalLayer*>(layer);
 
 			if (@available(macOS 14.0, *))
@@ -514,8 +520,7 @@ namespace mtl
 				{
 					@autoreleasepool
 					{
-						[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
-							beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+						[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
 					}
 
 					apply_target_rate();
@@ -568,8 +573,6 @@ namespace mtl
 		return g_published_layer_state.visible.load(std::memory_order_acquire);
 	}
 
-
-
 #if MTL_DEBUG_LOGS
 	// TODO(excise): level 4; the layer-state walk of one stall.
 	void metal_layer_log_state(void* view, void* layer)
@@ -586,21 +589,16 @@ namespace mtl
 
 		// TODO(excise): level 4; deep-probe line.
 		MTL_NOTE(4, "Metal 4: view hidden %d, window %p visible %d occluded %d, layer %.0fx%.0f drawable %.0fx%.0f max %u",
-			static_cast<int>(ns_view.hiddenOrHasHiddenAncestor),
-			static_cast<void*>(window),
-			window ? static_cast<int>(window.visible) : -1,
+			static_cast<int>(ns_view.hiddenOrHasHiddenAncestor), static_cast<void*>(window), window ? static_cast<int>(window.visible) : -1,
 			window ? static_cast<int>((window.occlusionState & NSWindowOcclusionStateVisible) == 0) : -1,
-			metal_layer ? metal_layer.bounds.size.width : 0.0,
-			metal_layer ? metal_layer.bounds.size.height : 0.0,
-			metal_layer ? metal_layer.drawableSize.width : 0.0,
-			metal_layer ? metal_layer.drawableSize.height : 0.0,
+			metal_layer ? metal_layer.bounds.size.width : 0.0, metal_layer ? metal_layer.bounds.size.height : 0.0,
+			metal_layer ? metal_layer.drawableSize.width : 0.0, metal_layer ? metal_layer.drawableSize.height : 0.0,
 			metal_layer ? static_cast<unsigned>(metal_layer.maximumDrawableCount) : 0u);
 
 		// TODO(excise): level 4; deep-probe line.
 		MTL_NOTE(4, "Metal 4: layer %p (%s), view layer %p (%s), view content layer %p, is content layer %d, delegate %s, transaction %d",
-			static_cast<void*>(metal_layer), object_getClassName(static_cast<id>(metal_layer)),
-			static_cast<void*>(ns_view.layer), object_getClassName(ns_view.layer),
-			static_cast<void*>(content_layer), static_cast<int>(content_layer == metal_layer),
+			static_cast<void*>(metal_layer), object_getClassName(static_cast<id>(metal_layer)), static_cast<void*>(ns_view.layer),
+			object_getClassName(ns_view.layer), static_cast<void*>(content_layer), static_cast<int>(content_layer == metal_layer),
 			object_getClassName(static_cast<id>(metal_layer ? metal_layer.delegate : nil)),
 			static_cast<int>(metal_layer ? metal_layer.presentsWithTransaction : -1));
 	}
@@ -693,10 +691,13 @@ namespace mtl
 		// TODO(excise): level 2; the stall, its magnitude, and the window state it
 		// happened in (area O hang/stall sampler, area L frontend surface).
 		MTL_PROBE_LATCH(2, "stall/acquire reported");
-		MTL_PROBE_LATCH(2, window && (window.occlusionState & NSWindowOcclusionStateVisible) == 0
-			? "window/occluded" : "window/visible");
+		MTL_PROBE_LATCH(2, window && (window.occlusionState & NSWindowOcclusionStateVisible) == 0 ? "window/occluded" : "window/visible");
 		MTL_PROBE_HISTOGRAM(2, "stall duration",
-			elapsed_ms <= 32.0 ? 0 : elapsed_ms <= 64.0 ? 1 : elapsed_ms <= 128.0 ? 2 : 3, "stall ms bucket");
+			elapsed_ms <= 32.0  ? 0 :
+			elapsed_ms <= 64.0  ? 1 :
+			elapsed_ms <= 128.0 ? 2 :
+								  3,
+			"stall ms bucket");
 
 		// Both ages carry a token when they have no value yet, so a sentinel never
 		// reaches the log as a negative age (Rule: two defects in the level-1 probe).
@@ -715,8 +716,7 @@ namespace mtl
 
 		if (displayed)
 		{
-			std::snprintf(since_display, sizeof(since_display), "%.1f ms",
-				static_cast<f64>(probe::now_ns() - displayed) * 1e-6);
+			std::snprintf(since_display, sizeof(since_display), "%.1f ms", static_cast<f64>(probe::now_ns() - displayed) * 1e-6);
 		}
 		else
 		{
@@ -732,16 +732,13 @@ namespace mtl
 			std::snprintf(main_gap, sizeof(main_gap), "none");
 		}
 
-		mtl_log.notice("Metal 4: acquire stall %u, %.1f ms, drawables in flight %llu, present gap %s, main gap %s, since display %s, view hidden %d, window visible %d occluded %d, bounds %.0fx%.0f drawable %.0fx%.0f max %u sync %d",
-			index, elapsed_ms, static_cast<unsigned long long>(drawables_in_flight), present_gap,
-			main_gap, since_display,
-			static_cast<int>(ns_view ? ns_view.hiddenOrHasHiddenAncestor : 1),
-			window ? static_cast<int>(window.visible) : -1,
+		mtl_log.notice("Metal 4: acquire stall %u, %.1f ms, drawables in flight %llu, present gap %s, main gap %s, since display %s, view "
+		               "hidden %d, window visible %d occluded %d, bounds %.0fx%.0f drawable %.0fx%.0f max %u sync %d",
+			index, elapsed_ms, static_cast<unsigned long long>(drawables_in_flight), present_gap, main_gap, since_display,
+			static_cast<int>(ns_view ? ns_view.hiddenOrHasHiddenAncestor : 1), window ? static_cast<int>(window.visible) : -1,
 			window ? static_cast<int>((window.occlusionState & NSWindowOcclusionStateVisible) == 0) : -1,
-			metal_layer ? metal_layer.bounds.size.width : 0.0,
-			metal_layer ? metal_layer.bounds.size.height : 0.0,
-			metal_layer ? metal_layer.drawableSize.width : 0.0,
-			metal_layer ? metal_layer.drawableSize.height : 0.0,
+			metal_layer ? metal_layer.bounds.size.width : 0.0, metal_layer ? metal_layer.bounds.size.height : 0.0,
+			metal_layer ? metal_layer.drawableSize.width : 0.0, metal_layer ? metal_layer.drawableSize.height : 0.0,
 			metal_layer ? static_cast<unsigned>(metal_layer.maximumDrawableCount) : 0u,
 			metal_layer ? static_cast<int>(metal_layer.displaySyncEnabled) : -1);
 	}
@@ -757,15 +754,15 @@ namespace mtl
 		}
 
 		static const MTLDrawablePresentedHandler handler = ^(id<MTLDrawable> presented) {
-			metal_layer_note_displayed(static_cast<void*>(presented));
-			// TODO(excise): level 4; deep-probe line.
-			MTL_NOTE(4, "Metal 4: display showed drawable %p", static_cast<void*>(presented));
+		  metal_layer_note_displayed(static_cast<void*>(presented));
+		  // TODO(excise): level 4; deep-probe line.
+		  MTL_NOTE(4, "Metal 4: display showed drawable %p", static_cast<void*>(presented));
 		};
 
 		[static_cast<id<MTLDrawable>>(drawable) addPresentedHandler:handler];
 	}
 #endif // MTL_DIAGNOSTICS
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4
 

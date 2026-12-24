@@ -86,8 +86,7 @@ namespace mtl
 		}
 
 		char list[320];
-		usz used = std::snprintf(list, sizeof(list), "Metal 4: msl constants %s id %u, fc refs %u, slots",
-			stage, id, references);
+		usz used = std::snprintf(list, sizeof(list), "Metal 4: msl constants %s id %u, fc refs %u, slots", stage, id, references);
 
 		for (u32 index = 0; index < std::size(slots) && used < sizeof(list); ++index)
 		{
@@ -112,8 +111,8 @@ namespace mtl
 		{
 			const usz start = at > 40 ? at - 40 : 0;
 			const usz span = std::min<usz>(at - start + 14, sizeof(buffers) - buffer_used - 2);
-			buffer_used += std::snprintf(buffers + buffer_used, sizeof(buffers) - buffer_used, " |%.*s",
-				static_cast<int>(span), msl.data() + start);
+			buffer_used +=
+				std::snprintf(buffers + buffer_used, sizeof(buffers) - buffer_used, " |%.*s", static_cast<int>(span), msl.data() + start);
 		}
 
 		MTL_NOTE(5, "%s", buffers);
@@ -148,8 +147,8 @@ namespace mtl
 		std::ofstream(base + ".ucode.bin", std::ios::binary).write(reinterpret_cast<const char*>(data), length);
 
 		std::ofstream map(base + ".const.txt");
-		map << "fp " << id << " ucode_length " << length << " total_length " << program.total_length
-			<< " program_offset " << program.offset << " constants " << offsets.size() << "\n";
+		map << "fp " << id << " ucode_length " << length << " total_length " << program.total_length << " program_offset " << program.offset
+			<< " constants " << offsets.size() << "\n";
 
 		for (usz index = 0; index < offsets.size() && index < 256; ++index)
 		{
@@ -233,9 +232,8 @@ namespace mtl
 		// diagnostic that names none of them as hard.
 		bool is_transient_compile_error(std::string_view error)
 		{
-			for (const char* marker : {"internal error", "out of memory", "out of resources",
-					 "resource limit", "timeout", "timed out", "interrupted", "device removed",
-					 "resource busy", "archive", "not available", "try again"})
+			for (const char* marker : {"internal error", "out of memory", "out of resources", "resource limit", "timeout", "timed out",
+					 "interrupted", "device removed", "resource busy", "archive", "not available", "try again"})
 			{
 				if (error.find(marker) != std::string_view::npos)
 				{
@@ -296,16 +294,9 @@ namespace mtl
 		// cached per pipeline_body_key; the output stage is specialized per full
 		// pipeline_properties.  A body or specialization failure falls back to a
 		// full compile so a driver limitation cannot drop geometry.
-		MTL::RenderPipelineState* build_render_pipeline_state(
-			MTL4::Compiler* compiler,
-			MTL4::CompilerTaskOptions* options,
-			const vertex_program& vertex,
-			const fragment_program& fragment,
-			const pipeline_properties& properties,
-			const std::string& vertex_entry,
-			const std::string& fragment_entry,
-			flexible_pipeline_cache* flexible,
-			NS::Error** error)
+		MTL::RenderPipelineState* build_render_pipeline_state(MTL4::Compiler* compiler, MTL4::CompilerTaskOptions* options,
+			const vertex_program& vertex, const fragment_program& fragment, const pipeline_properties& properties,
+			const std::string& vertex_entry, const std::string& fragment_entry, flexible_pipeline_cache* flexible, NS::Error** error)
 		{
 			if (!compiler || !vertex.library() || !fragment.library())
 			{
@@ -345,27 +336,28 @@ namespace mtl
 			}
 
 			const pipeline_body_key key = make_pipeline_body_key(vertex.id, fragment.id, properties);
-			MTL::RenderPipelineState* body = flexible->get_or_build(key, [&]() -> MTL::RenderPipelineState*
-			{
-				NS::Error* body_error = nullptr;
-				MTL4::RenderPipelineDescriptor* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
-				descriptor->setVertexFunctionDescriptor(functions.vertex_function);
-				descriptor->setFragmentFunctionDescriptor(functions.fragment_function);
-				apply_unspecialized_pipeline_properties(descriptor, properties);
-
-				MTL::RenderPipelineState* state = compiler->newRenderPipelineState(descriptor, options, &body_error);
-				descriptor->release();
-
-				if (!state)
+			MTL::RenderPipelineState* body = flexible->get_or_build(key,
+				[&]() -> MTL::RenderPipelineState*
 				{
-					const char* message = (body_error && body_error->localizedDescription())
-						? body_error->localizedDescription()->utf8String() : "unknown";
-					rsx_log.error("Metal: flexible pipeline body creation failed (vp %u, fp %u): %s",
-						vertex.id, fragment.id, message);
-				}
+					NS::Error* body_error = nullptr;
+					MTL4::RenderPipelineDescriptor* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+					descriptor->setVertexFunctionDescriptor(functions.vertex_function);
+					descriptor->setFragmentFunctionDescriptor(functions.fragment_function);
+					apply_unspecialized_pipeline_properties(descriptor, properties);
 
-				return state;
-			});
+					MTL::RenderPipelineState* state = compiler->newRenderPipelineState(descriptor, options, &body_error);
+					descriptor->release();
+
+					if (!state)
+					{
+						const char* message = (body_error && body_error->localizedDescription()) ?
+					                              body_error->localizedDescription()->utf8String() :
+					                              "unknown";
+						rsx_log.error("Metal: flexible pipeline body creation failed (vp %u, fp %u): %s", vertex.id, fragment.id, message);
+					}
+
+					return state;
+				});
 
 			if (body)
 			{
@@ -373,8 +365,7 @@ namespace mtl
 				apply_pipeline_output_properties(descriptor, properties);
 
 				NS::Error* specialization_error = nullptr;
-				MTL::RenderPipelineState* state = compiler->newRenderPipelineStateBySpecialization(
-					descriptor, body, &specialization_error);
+				MTL::RenderPipelineState* state = compiler->newRenderPipelineStateBySpecialization(descriptor, body, &specialization_error);
 				descriptor->release();
 
 				if (state)
@@ -383,15 +374,16 @@ namespace mtl
 					return state;
 				}
 
-				const char* message = (specialization_error && specialization_error->localizedDescription())
-					? specialization_error->localizedDescription()->utf8String() : "unknown";
+				const char* message = (specialization_error && specialization_error->localizedDescription()) ?
+				                          specialization_error->localizedDescription()->utf8String() :
+				                          "unknown";
 				flexible->note_specialization_failure(key, message);
 			}
 
 			flexible->note_fallback();
 			return compile_full();
 		}
-	}
+	} // namespace
 
 	flexible_pipeline_cache::~flexible_pipeline_cache()
 	{
@@ -407,8 +399,8 @@ namespace mtl
 		}
 	}
 
-	MTL::RenderPipelineState* flexible_pipeline_cache::get_or_build(const pipeline_body_key& key,
-		const std::function<MTL::RenderPipelineState*()>& build)
+	MTL::RenderPipelineState* flexible_pipeline_cache::get_or_build(
+		const pipeline_body_key& key, const std::function<MTL::RenderPipelineState*()>& build)
 	{
 		std::shared_ptr<entry> body_entry;
 		{
@@ -424,7 +416,11 @@ namespace mtl
 		}
 
 		std::unique_lock lock(body_entry->mutex);
-		body_entry->ready.wait(lock, [&] { return !body_entry->building; });
+		body_entry->ready.wait(lock,
+			[&]
+			{
+				return !body_entry->building;
+			});
 
 		if (body_entry->failed)
 		{
@@ -463,8 +459,8 @@ namespace mtl
 		std::strncpy(text.data(), message ? message : "unknown", text.size() - 1);
 		m_failure_messages.emplace(key, text);
 
-		rsx_log.error("Metal: pipeline specialization failed (vp %u, fp %u): %s; falling back to a full compile",
-			key.vertex_id, key.fragment_id, text.data());
+		rsx_log.error("Metal: pipeline specialization failed (vp %u, fp %u): %s; falling back to a full compile", key.vertex_id,
+			key.fragment_id, text.data());
 	}
 
 	flexible_pipeline_cache::stats flexible_pipeline_cache::snapshot() const noexcept
@@ -608,7 +604,8 @@ namespace mtl
 	library_state library_slot::wait(std::chrono::milliseconds timeout)
 	{
 		std::unique_lock lock(m_mutex);
-		m_cv.wait_for(lock, timeout, [this]
+		m_cv.wait_for(lock, timeout,
+			[this]
 			{
 				return m_library_state.load(std::memory_order_acquire) != library_state::compiling;
 			});
@@ -624,7 +621,9 @@ namespace mtl
 	}
 
 	shader_program::shader_program(shader_program&& other) noexcept
-		: spv(std::move(other.spv)), msl(std::move(other.msl)), color_output_mask(other.color_output_mask), constant_offsets(std::move(other.constant_offsets)), m_library_slot(std::move(other.m_library_slot)), m_translation_state(other.m_translation_state.load(std::memory_order_acquire))
+		: spv(std::move(other.spv)), msl(std::move(other.msl)), color_output_mask(other.color_output_mask),
+		  constant_offsets(std::move(other.constant_offsets)), m_library_slot(std::move(other.m_library_slot)),
+		  m_translation_state(other.m_translation_state.load(std::memory_order_acquire))
 	{
 	}
 
@@ -888,7 +887,11 @@ namespace mtl
 	{
 		auto worker = std::make_unique<link_worker>();
 		link_worker* const self = worker.get();
-		worker->thread = std::thread([this, self] { link_worker_main(self); });
+		worker->thread = std::thread(
+			[this, self]
+			{
+				link_worker_main(self);
+			});
 		m_link_workers.push_back(std::move(worker));
 		++m_link_active_workers;
 	}
@@ -948,8 +951,7 @@ namespace mtl
 		// recommendation was missing.
 		if (m_link_active_workers != before)
 		{
-			rsx_log.notice("Metal 4: shader compiler pool has %u worker(s) (requested %u)",
-				m_link_active_workers, count);
+			rsx_log.notice("Metal 4: shader compiler pool has %u worker(s) (requested %u)", m_link_active_workers, count);
 		}
 	}
 
@@ -992,14 +994,16 @@ namespace mtl
 					{
 						// The last worker stays for the life of the registry, so
 						// new work is picked up without a spawn latency.
-						m_link_condition.wait(lock, [this]
+						m_link_condition.wait(lock,
+							[this]
 							{
 								return m_link_stop || !m_link_queue.empty();
 							});
 						continue;
 					}
 
-					const bool ready = m_link_condition.wait_for(lock, idle_timeout, [this]
+					const bool ready = m_link_condition.wait_for(lock, idle_timeout,
+						[this]
 						{
 							return m_link_stop || !m_link_queue.empty();
 						});
@@ -1110,9 +1114,8 @@ namespace mtl
 		}
 	}
 
-	bool pipeline_jobs::submit(const vertex_program& vertex, const fragment_program& fragment,
-		const pipeline_properties& properties, const shader_context& context,
-		std::function<pipeline* (std::unique_ptr<pipeline>&)> callback)
+	bool pipeline_jobs::submit(const vertex_program& vertex, const fragment_program& fragment, const pipeline_properties& properties,
+		const shader_context& context, std::function<pipeline*(std::unique_ptr<pipeline>&)> callback)
 	{
 		std::lock_guard lock(m_mutex);
 
@@ -1121,7 +1124,7 @@ namespace mtl
 			return false;
 		}
 
-		const key id{ vertex.id, fragment.id, properties };
+		const key id{vertex.id, fragment.id, properties};
 
 		if (m_failures.find(id) != m_failures.end() || m_jobs.find(id) != m_jobs.end())
 		{
@@ -1147,7 +1150,7 @@ namespace mtl
 	bool pipeline_jobs::permanently_failed(u32 vertex_id, u32 fragment_id, const pipeline_properties& properties) const
 	{
 		std::lock_guard lock(m_mutex);
-		const key id{ vertex_id, fragment_id, properties };
+		const key id{vertex_id, fragment_id, properties};
 		return m_failures.find(id) != m_failures.end();
 	}
 
@@ -1191,8 +1194,7 @@ namespace mtl
 			return false;
 		}
 
-		MTL::NewLibraryCompletionHandlerFunction handler =
-			[slot, generation](MTL::Library* library, NS::Error* error)
+		MTL::NewLibraryCompletionHandlerFunction handler = [slot, generation](MTL::Library* library, NS::Error* error)
 		{
 			NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
 			if (library)
@@ -1234,8 +1236,7 @@ namespace mtl
 
 			// Grow back towards the ceiling when a burst arrives, but only as
 			// many workers as the queued and running links can use.
-			const usz wanted = std::min<usz>(m_link_target,
-				std::max<usz>(1, m_link_queue.size() + m_link_busy_workers));
+			const usz wanted = std::min<usz>(m_link_target, std::max<usz>(1, m_link_queue.size() + m_link_busy_workers));
 			ensure_link_workers_locked(wanted);
 		}
 
@@ -1299,33 +1300,33 @@ namespace mtl
 
 		pool->release();
 
-		const bool queued = enqueue_link([this, work, owner, effective]
-		{
-			NS::AutoreleasePool* compile_pool = NS::AutoreleasePool::alloc()->init();
-
-			NS::Error* error = nullptr;
-			MTL::RenderPipelineState* state = build_render_pipeline_state(
-				work->context.compiler, owner->options, *work->vertex, *work->fragment, effective,
-				work->context.vertex_entry, work->context.fragment_entry, work->context.flexible, &error);
-
-			// The synchronous call returns +1.  finish_link retains the state for
-			// the pipeline; drop the compiler's reference afterwards.
-			work->finish_link(state, error);
-			if (state)
+		const bool queued = enqueue_link(
+			[this, work, owner, effective]
 			{
-				state->release();
+				NS::AutoreleasePool* compile_pool = NS::AutoreleasePool::alloc()->init();
 
-				// Publish the completed link through the ready queue.  advance()
-				// does not have to walk the in-flight set to discover it.
-				std::lock_guard lock(m_mutex);
-				if (!m_shutting_down && !m_abandoned)
+				NS::Error* error = nullptr;
+				MTL::RenderPipelineState* state = build_render_pipeline_state(work->context.compiler, owner->options, *work->vertex,
+					*work->fragment, effective, work->context.vertex_entry, work->context.fragment_entry, work->context.flexible, &error);
+
+				// The synchronous call returns +1.  finish_link retains the state for
+			    // the pipeline; drop the compiler's reference afterwards.
+				work->finish_link(state, error);
+				if (state)
 				{
-					m_ready.push_back(work);
-				}
-			}
+					state->release();
 
-			compile_pool->release();
-		});
+					// Publish the completed link through the ready queue.  advance()
+				    // does not have to walk the in-flight set to discover it.
+					std::lock_guard lock(m_mutex);
+					if (!m_shutting_down && !m_abandoned)
+					{
+						m_ready.push_back(work);
+					}
+				}
+
+				compile_pool->release();
+			});
 
 		if (!queued)
 		{
@@ -1393,7 +1394,7 @@ namespace mtl
 
 				if (phase == job_phase::libraries)
 				{
-					const shader_program* programs[2] = { work->vertex, work->fragment };
+					const shader_program* programs[2] = {work->vertex, work->fragment};
 					bool ready = true;
 
 					for (u32 index = 0; index < 2; ++index)
@@ -1418,12 +1419,13 @@ namespace mtl
 							// translation and the library start are compiler work, so
 							// they run on the link pool while the draw path keeps
 							// recording.  The job holds the programs it names.
-							if (!enqueue_link([this, work, program, compiler = work->context.compiler]
-							{
-								NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
-								submit_library(*program, compiler);
-								pool->release();
-							}))
+							if (!enqueue_link(
+									[this, work, program, compiler = work->context.compiler]
+									{
+										NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+										submit_library(*program, compiler);
+										pool->release();
+									}))
 							{
 								std::strncpy(work->error, "library worker stopped", sizeof(work->error) - 1);
 								work->phase.store(job_phase::link_failed, std::memory_order_release);
@@ -1449,9 +1451,8 @@ namespace mtl
 				}
 				else if (phase == job_phase::link_failed)
 				{
-					const bool libraries_done =
-						work->vertex->library_compilation_state() != library_state::compiling &&
-						work->fragment->library_compilation_state() != library_state::compiling;
+					const bool libraries_done = work->vertex->library_compilation_state() != library_state::compiling &&
+					                            work->fragment->library_compilation_state() != library_state::compiling;
 
 					// The link stage cannot reliably tell a transient driver
 					// failure from a deterministic descriptor error, because both
@@ -1531,8 +1532,7 @@ namespace mtl
 				// prints this count next to the interpreter refusals.
 				stats::get().latched_failures.fetch_add(1, std::memory_order_relaxed);
 
-				rsx_log.error("Metal: asynchronous pipeline failed (vp %u, fp %u): %s",
-					work->id.vertex_id, work->id.fragment_id,
+				rsx_log.error("Metal: asynchronous pipeline failed (vp %u, fp %u): %s", work->id.vertex_id, work->id.fragment_id,
 					work->error[0] ? work->error : "unknown");
 				// TODO(excise): level 2; one asynchronous link failed.
 				MTL_PROBE_LATCH(2, "program/async failed");
@@ -1553,9 +1553,8 @@ namespace mtl
 		}
 	}
 
-	bool pipeline_jobs::wait_for_idle(std::chrono::milliseconds timeout,
-		const std::function<void(u32, u32)>& progress,
-		const std::function<bool()>& stop)
+	bool pipeline_jobs::wait_for_idle(
+		std::chrono::milliseconds timeout, const std::function<void(u32, u32)>& progress, const std::function<bool()>& stop)
 	{
 		const auto deadline = std::chrono::steady_clock::now() + timeout;
 
@@ -1692,7 +1691,11 @@ namespace mtl
 
 		// A single stuck driver call must not hold the loading screen forever.
 		// The draw path can still submit later, and teardown abandons the rest.
-		if (!m_preload_jobs->wait_for_idle(std::chrono::minutes(10), progress, [] { return Emu.IsStopped(); }))
+		if (!m_preload_jobs->wait_for_idle(std::chrono::minutes(10), progress,
+				[]
+				{
+					return Emu.IsStopped();
+				}))
 		{
 			// TODO(excise): level 1; the preload did not drain.
 			MTL_PROBE_LATCH(1, "preload/aborted");
@@ -1785,7 +1788,8 @@ namespace mtl
 		data.msl.clear();
 		data.color_output_mask = 0;
 		data.constant_offsets.clear();
-		data.has_pack_instructions = program.get_data() &&
+		data.has_pack_instructions =
+			program.get_data() &&
 			program_hash_util::fragment_program_utils::analyse_fragment_program(program.get_data()).has_pack_instructions;
 
 		// The cache miss only copies the guest program; see the vertex sibling.
@@ -1888,7 +1892,8 @@ namespace mtl
 		return true;
 	}
 
-	void MTLTraits::validate_pipeline_properties(const vertex_program_type&, const fragment_program_type& fragment, pipeline_properties& properties)
+	void MTLTraits::validate_pipeline_properties(
+		const vertex_program_type&, const fragment_program_type& fragment, pipeline_properties& properties)
 	{
 		// A program without a finished translation carries no reflection, so its
 		// properties are left alone and the descriptor is trimmed from the mask
@@ -1909,9 +1914,8 @@ namespace mtl
 		if (diagnostic_validate++ < 12)
 		{
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: validate fp id %u, reflected output mask 0x%x, write mask before 0x%x 0x%x 0x%x 0x%x",
-				fragment.id, fragment.color_output_mask,
-				static_cast<u32>(properties.write_mask[0]), static_cast<u32>(properties.write_mask[1]),
+			MTL_NOTE(3, "Metal 4: validate fp id %u, reflected output mask 0x%x, write mask before 0x%x 0x%x 0x%x 0x%x", fragment.id,
+				fragment.color_output_mask, static_cast<u32>(properties.write_mask[0]), static_cast<u32>(properties.write_mask[1]),
 				static_cast<u32>(properties.write_mask[2]), static_cast<u32>(properties.write_mask[3]));
 		}
 		// EXCISE-END pipeline-validate-trace
@@ -1928,20 +1932,15 @@ namespace mtl
 		if (diagnostic_validate <= 12)
 		{
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: validate fp id %u, write mask after 0x%x 0x%x 0x%x 0x%x, attachment count %u",
-				fragment.id, static_cast<u32>(properties.write_mask[0]), static_cast<u32>(properties.write_mask[1]),
-				static_cast<u32>(properties.write_mask[2]), static_cast<u32>(properties.write_mask[3]),
-				properties.attachment_count);
+			MTL_NOTE(3, "Metal 4: validate fp id %u, write mask after 0x%x 0x%x 0x%x 0x%x, attachment count %u", fragment.id,
+				static_cast<u32>(properties.write_mask[0]), static_cast<u32>(properties.write_mask[1]),
+				static_cast<u32>(properties.write_mask[2]), static_cast<u32>(properties.write_mask[3]), properties.attachment_count);
 		}
 		// EXCISE-END pipeline-validate-after
 	}
 
-	MTLTraits::pipeline_type* MTLTraits::build_pipeline(
-		const vertex_program_type& vertex,
-		const fragment_program_type& fragment,
-		const pipeline_properties& properties,
-		bool compile_async,
-		std::function<pipeline_type*(pipeline_storage_type&)> callback,
+	MTLTraits::pipeline_type* MTLTraits::build_pipeline(const vertex_program_type& vertex, const fragment_program_type& fragment,
+		const pipeline_properties& properties, bool compile_async, std::function<pipeline_type*(pipeline_storage_type&)> callback,
 		const ExtraData& extra)
 	{
 		// TODO(excise): level 1; block timer for the submission only.
@@ -1977,12 +1976,8 @@ namespace mtl
 		return nullptr;
 	}
 
-	MTLTraits::pipeline_type* MTLTraits::build_pipeline_sync(
-		const vertex_program_type& vertex,
-		const fragment_program_type& fragment,
-		const pipeline_properties& properties,
-		std::function<pipeline_type*(pipeline_storage_type&)> callback,
-		const ExtraData& extra)
+	MTLTraits::pipeline_type* MTLTraits::build_pipeline_sync(const vertex_program_type& vertex, const fragment_program_type& fragment,
+		const pipeline_properties& properties, std::function<pipeline_type*(pipeline_storage_type&)> callback, const ExtraData& extra)
 	{
 		if (!extra.compiler)
 		{
@@ -2015,8 +2010,7 @@ namespace mtl
 
 		NS::Error* error = nullptr;
 		MTL::RenderPipelineState* state = build_render_pipeline_state(
-			extra.compiler, extra.options, vertex, fragment, effective,
-			extra.vertex_entry, extra.fragment_entry, extra.flexible, &error);
+			extra.compiler, extra.options, vertex, fragment, effective, extra.vertex_entry, extra.fragment_entry, extra.flexible, &error);
 
 		if (!state)
 		{
@@ -2032,6 +2026,6 @@ namespace mtl
 		pool->release();
 		return compiled;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -136,7 +136,10 @@ namespace mtl
 			return ++m_count > 3;
 		}
 
-		u32 count() const { return m_count; }
+		u32 count() const
+		{
+			return m_count;
+		}
 
 	private:
 		std::chrono::steady_clock::time_point m_first{};
@@ -195,7 +198,10 @@ namespace mtl
 			m_entries.push_back(entry{value, due});
 		}
 
-		bool pending() const { return !m_entries.empty(); }
+		bool pending() const
+		{
+			return !m_entries.empty();
+		}
 
 		// The earliest deadline a pending request carries.  A request with no
 		// deadline reads as "now": it is due at the next service.  With nothing
@@ -253,9 +259,15 @@ namespace mtl
 
 		// Drop every request (the commit that served them was submitted, or
 		// device loss/shutdown).
-		void clear() { m_entries.clear(); }
+		void clear()
+		{
+			m_entries.clear();
+		}
 
-		usz size() const { return m_entries.size(); }
+		usz size() const
+		{
+			return m_entries.size();
+		}
 
 	private:
 		struct entry
@@ -266,4 +278,4 @@ namespace mtl
 
 		std::vector<entry> m_entries;
 	};
-}
+} // namespace mtl

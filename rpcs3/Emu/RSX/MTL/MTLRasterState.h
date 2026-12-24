@@ -15,7 +15,7 @@ namespace rsx
 	struct framebuffer_layout;
 	struct scissor_state;
 	struct surface_scaling_config_t;
-}
+} // namespace rsx
 
 namespace mtl
 {
@@ -106,14 +106,14 @@ namespace mtl
 	// Scale the core-resolved guest scissor to attachment pixels.  The origin uses
 	// the unclamped scale and the far edge the clamped one, exactly as Vulkan's
 	// set_scissor does.
-	areau scaled_scissor(const rsx::scissor_state& region, const rsx::framebuffer_layout& layout,
-		const rsx::surface_scaling_config_t& scaling);
+	areau scaled_scissor(
+		const rsx::scissor_state& region, const rsx::framebuffer_layout& layout, const rsx::surface_scaling_config_t& scaling);
 
 	// The MTLScissorRect from the resolved region.  The region
 	// comes from the core's graph_engine::resolve_scissor, which owns the
 	// viewport-rect intersection, the window clamp and the invalid case.  It is in
 	// guest window coordinates, which the flipped viewport maps straight across.
 	MTL::ScissorRect build_scissor_rect(u32 x1, u32 y1, u32 x2, u32 y2, u32 rt_width, u32 rt_height);
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -43,7 +43,8 @@ namespace mtl
 		// per-channel write mask: a partial clear writes only the channels the
 		// format stores, and ColorWriteMaskNone leaves colour alone.  The caller
 		// sets the scissor, opens the pass and passes its sample count.
-		void fill(MTL4::ArgumentTable* table, MTL4::RenderCommandEncoder* encoder, MTL::GPUAddress values, MTL::PixelFormat color_format, u8 sample_count, MTL::ColorWriteMask color_mask, bool write_depth, fill_stencil stencil = {});
+		void fill(MTL4::ArgumentTable* table, MTL4::RenderCommandEncoder* encoder, MTL::GPUAddress values, MTL::PixelFormat color_format,
+			u8 sample_count, MTL::ColorWriteMask color_mask, bool write_depth, fill_stencil stencil = {});
 
 	private:
 		// The output set of the fragment shader, which is what a Metal 4 pipeline
@@ -69,6 +70,6 @@ namespace mtl
 		depth_stencil_cache m_stencil_states;
 		std::unordered_map<u64, MTL::RenderPipelineState*> m_pipelines;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

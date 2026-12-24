@@ -98,7 +98,6 @@
 extern atomic_t<bool> g_user_asked_for_screenshot;
 extern atomic_t<recording_mode> g_recording_mode;
 
-
 namespace mtl
 {
 	// The capture unit owns the tape and the window; the draw path addresses
@@ -125,9 +124,8 @@ namespace mtl
 		// a 16-bit array.  The strip array is widened instead.
 		bool strip_topology(rsx::primitive_type primitive)
 		{
-			return primitive == rsx::primitive_type::line_strip ||
-				primitive == rsx::primitive_type::triangle_strip ||
-				primitive == rsx::primitive_type::quad_strip;
+			return primitive == rsx::primitive_type::line_strip || primitive == rsx::primitive_type::triangle_strip ||
+			       primitive == rsx::primitive_type::quad_strip;
 		}
 		// Metal always restarts a strip at the maximum index and has no toggle,
 		// so a u32 strip that uses 0xFFFFFFFF as a real vertex cannot stay a strip.
@@ -149,8 +147,8 @@ namespace mtl
 		// Convert a line or triangle strip to an independent list, keeping the
 		// winding of every triangle.  The destination is host-endian u32, the same
 		// form the shared writer produces.  Quad strips are left to the native path.
-		u32 convert_strip_to_list(std::span<std::byte> dst, std::span<const std::byte> src,
-			rsx::primitive_type primitive, u32 index_base, u32& min_index, u32& max_index)
+		u32 convert_strip_to_list(std::span<std::byte> dst, std::span<const std::byte> src, rsx::primitive_type primitive, u32 index_base,
+			u32& min_index, u32& max_index)
 		{
 			const u32 count = static_cast<u32>(std::min(dst.size() / sizeof(u32), src.size() / sizeof(u32)));
 			u32 written = 0;
@@ -232,7 +230,7 @@ namespace mtl
 				max_index = i ? std::max(max_index, index) : index;
 			}
 
-			return { min_index, max_index, count };
+			return {min_index, max_index, count};
 		}
 
 		// The bounds of a guest index array without converting it.  The GPU
@@ -240,8 +238,8 @@ namespace mtl
 		// dispatch can be read back, so the CPU computes the same min/max the
 		// untouched uploader would.  A restart value is excluded when the host draw
 		// keeps it as a restart (a list compacts instead and stays on the CPU).
-		std::pair<u32, u32> index_bounds_guest(std::span<const std::byte> src, u32 stride,
-			bool restart_enabled, u32 restart_value, u32 empty_min)
+		std::pair<u32, u32> index_bounds_guest(
+			std::span<const std::byte> src, u32 stride, bool restart_enabled, u32 restart_value, u32 empty_min)
 		{
 			u32 min_index = empty_min;
 			u32 max_index = 0;
@@ -273,7 +271,7 @@ namespace mtl
 				max_index = std::max(max_index, value);
 			}
 
-			return { min_index, max_index };
+			return {min_index, max_index};
 		}
 		struct draw_command_visitor
 		{
@@ -376,11 +374,14 @@ namespace mtl
 						if (diagnostic_expansions < 12)
 						{
 							const u32* expanded = static_cast<const u32*>(dst);
-							const auto at = [&](u32 slot) -> u32 { return slot < written ? expanded[slot] : 0u; };
+							const auto at = [&](u32 slot) -> u32
+							{
+								return slot < written ? expanded[slot] : 0u;
+							};
 
 							MTL_NOTE(3, "Metal 4: expansion %u, primitive %u, vertices %u, indices %u, min %u, first %u %u %u %u %u %u",
-								diagnostic_expansions, static_cast<u32>(clause.primitive), vertex_count, written, min_index,
-								at(0), at(1), at(2), at(3), at(4), at(5));
+								diagnostic_expansions, static_cast<u32>(clause.primitive), vertex_count, written, min_index, at(0), at(1),
+								at(2), at(3), at(4), at(5));
 						}
 
 						diagnostic_expansions++;
@@ -404,15 +405,11 @@ namespace mtl
 			vertex_input_state operator()(const rsx::draw_indexed_array_command& command) const
 			{
 				const auto& clause = ctx.register_state->current_draw_clause;
-				const rsx::index_array_type type = clause.is_immediate_draw
-					? rsx::index_array_type::u32
-					: ctx.register_state->index_type();
+				const rsx::index_array_type type = clause.is_immediate_draw ? rsx::index_array_type::u32 : ctx.register_state->index_type();
 
 				const u32 vertex_count = clause.get_elements_count();
 				const bool expand = expands(clause.primitive);
-				const u32 index_count = expand
-					? ::get_index_count(clause.primitive, vertex_count, flat)
-					: vertex_count;
+				const u32 index_count = expand ? ::get_index_count(clause.primitive, vertex_count, flat) : vertex_count;
 
 				if (!index_count)
 				{
@@ -425,10 +422,8 @@ namespace mtl
 				// 2-byte offset.  Metal's 16-bit out-of-bounds guarantee is not
 				// documented for an offset that is not 32-bit aligned, so a u16
 				// clause with subranges is widened like the strip case.
-				const bool widen = type == rsx::index_array_type::u16 &&
-					!ctx.register_state->restart_index_enabled() &&
-					!expand &&
-					(strip_topology(clause.primitive) || !clause.is_single_draw());
+				const bool widen = type == rsx::index_array_type::u16 && !ctx.register_state->restart_index_enabled() && !expand &&
+				                   (strip_topology(clause.primitive) || !clause.is_single_draw());
 
 				// A u32 strip with restart disabled keeps 0xFFFFFFFF as a real
 				// index, but Metal restarts a strip at its maximum index.  A strip
@@ -442,18 +437,17 @@ namespace mtl
 				// each list stands on its own.  The reservation is sized from the whole
 				// buffer, which is an upper bound: the joined conversion drops at least as
 				// many vertices as the subranges do between them.
-				const bool convert_strip = !expand && !widen &&
-					type == rsx::index_array_type::u32 &&
-					!ctx.register_state->restart_index_enabled() &&
+				const bool convert_strip =
+					!expand && !widen && type == rsx::index_array_type::u32 && !ctx.register_state->restart_index_enabled() &&
 					(clause.primitive == rsx::primitive_type::line_strip || clause.primitive == rsx::primitive_type::triangle_strip) &&
 					strip_uses_max_index(command.raw_index_buffer);
 
 				if (convert_strip)
 				{
 					const u32 source_count = static_cast<u32>(command.raw_index_buffer.size() / sizeof(u32));
-					const u32 list_count = clause.primitive == rsx::primitive_type::line_strip
-						? (source_count > 1 ? 2 * (source_count - 1) : 0u)
-						: (source_count > 2 ? 3 * (source_count - 2) : 0u);
+					const u32 list_count = clause.primitive == rsx::primitive_type::line_strip ?
+					                           (source_count > 1 ? 2 * (source_count - 1) : 0u) :
+					                           (source_count > 2 ? 3 * (source_count - 2) : 0u);
 
 					if (!list_count)
 					{
@@ -486,16 +480,15 @@ namespace mtl
 							return;
 						}
 
-						const u32 source_bytes = std::min<u32>(
-							element_count * sizeof(u32),
-							static_cast<u32>(command.raw_index_buffer.size()) - source_offset);
+						const u32 source_bytes =
+							std::min<u32>(element_count * sizeof(u32), static_cast<u32>(command.raw_index_buffer.size()) - source_offset);
 
 						u32 range_min = 0;
 						u32 range_max = 0;
 						const u32 written = convert_strip_to_list(
-							{ static_cast<std::byte*>(list_dst) + cursor * sizeof(u32), (list_count - cursor) * sizeof(u32) },
-							command.raw_index_buffer.subspan(source_offset, source_bytes),
-							clause.primitive, index_base, range_min, range_max);
+							{static_cast<std::byte*>(list_dst) + cursor * sizeof(u32), (list_count - cursor) * sizeof(u32)},
+							command.raw_index_buffer.subspan(source_offset, source_bytes), clause.primitive, index_base, range_min,
+							range_max);
 
 						if (written)
 						{
@@ -553,12 +546,10 @@ namespace mtl
 				// maximum index), so only a list needs the CPU.
 				const bool restart_enabled = ctx.register_state->restart_index_enabled();
 				const u32 restart_value = ctx.register_state->restart_index();
-				const bool restart_is_active = restart_enabled &&
-					!(type == rsx::index_array_type::u16 && restart_value > 0xffffu);
+				const bool restart_is_active = restart_enabled && !(type == rsx::index_array_type::u16 && restart_value > 0xffffu);
 				const u32 source_count = static_cast<u32>(command.raw_index_buffer.size() / ::get_index_type_size(type));
 
-				if (conversions && recorder && recorder->can_convert_indices() &&
-					!expand && source_count >= gpu_index_threshold &&
+				if (conversions && recorder && recorder->can_convert_indices() && !expand && source_count >= gpu_index_threshold &&
 					!(restart_is_active && is_primitive_disjointed(clause.primitive)))
 				{
 					const auto [guest_address, is_guest] = vm::try_get_addr(command.raw_index_buffer.data());
@@ -579,9 +570,8 @@ namespace mtl
 						const u32 dst_stride = widen ? 4u : static_cast<u32>(::get_index_type_size(type));
 						const u32 src_stride = static_cast<u32>(::get_index_type_size(type));
 
-						const auto [min_index, max_index] = index_bounds_guest(
-							command.raw_index_buffer, src_stride, restart_is_active, restart_value,
-							type == rsx::index_array_type::u16 ? 0xffffu : 0xffffffffu);
+						const auto [min_index, max_index] = index_bounds_guest(command.raw_index_buffer, src_stride, restart_is_active,
+							restart_value, type == rsx::index_array_type::u16 ? 0xffffu : 0xffffffffu);
 
 						vertex_input_state result;
 						result.min_index = min_index;
@@ -601,8 +591,7 @@ namespace mtl
 						}
 
 						conversions->push_back(index_conversion{
-							static_cast<u32>(guest_address), count, src_stride, dst_stride, offset,
-							restart_is_active, restart_value });
+							static_cast<u32>(guest_address), count, src_stride, dst_stride, offset, restart_is_active, restart_value});
 
 						result.index_rebase = true;
 						result.vertex_index_offset = ctx.register_state->vertex_data_base_index();
@@ -630,9 +619,8 @@ namespace mtl
 
 				if (widen)
 				{
-					std::tie(min_index, max_index, written) = widen_index_array(
-						{ static_cast<std::byte*>(dst), length },
-						command.raw_index_buffer);
+					std::tie(min_index, max_index, written) =
+						widen_index_array({static_cast<std::byte*>(dst), length}, command.raw_index_buffer);
 				}
 				else if (flat && expand && !clause.is_single_draw())
 				{
@@ -651,23 +639,17 @@ namespace mtl
 							break;
 						}
 
-						const u32 source_bytes = std::min<u32>(
-							range.count * type_size,
-							static_cast<u32>(command.raw_index_buffer.size()) - source_offset);
+						const u32 source_bytes =
+							std::min<u32>(range.count * type_size, static_cast<u32>(command.raw_index_buffer.size()) - source_offset);
 
 						u32 range_min = 0;
 						u32 range_max = 0;
 						u32 range_written = 0;
 
 						std::tie(range_min, range_max, range_written) = ::write_index_array_data_to_buffer(
-							{ static_cast<std::byte*>(dst) + cursor * type_size, length - cursor * type_size },
-							command.raw_index_buffer.subspan(source_offset, source_bytes),
-							type,
-							clause.primitive,
-							ctx.register_state->restart_index_enabled(),
-							ctx.register_state->restart_index(),
-							expands_lambda,
-							flat);
+							{static_cast<std::byte*>(dst) + cursor * type_size, length - cursor * type_size},
+							command.raw_index_buffer.subspan(source_offset, source_bytes), type, clause.primitive,
+							ctx.register_state->restart_index_enabled(), ctx.register_state->restart_index(), expands_lambda, flat);
 
 						if (range_written)
 						{
@@ -683,15 +665,9 @@ namespace mtl
 				}
 				else
 				{
-					std::tie(min_index, max_index, written) = ::write_index_array_data_to_buffer(
-						{ static_cast<std::byte*>(dst), length },
-						command.raw_index_buffer,
-						type,
-						clause.primitive,
-						ctx.register_state->restart_index_enabled(),
-						ctx.register_state->restart_index(),
-						expands_lambda,
-						flat);
+					std::tie(min_index, max_index, written) = ::write_index_array_data_to_buffer({static_cast<std::byte*>(dst), length},
+						command.raw_index_buffer, type, clause.primitive, ctx.register_state->restart_index_enabled(),
+						ctx.register_state->restart_index(), expands_lambda, flat);
 				}
 
 #if MTL_DEBUG_LOGS
@@ -707,10 +683,11 @@ namespace mtl
 						const u32* long_indices = static_cast<const u32*>(dst);
 						const bool wide = widen || (type == rsx::index_array_type::u32);
 
-						MTL_NOTE(3, "Metal 4: indices %u, primitive %u, wide %u, count %u, written %u, length %u, min %u max %u, first %u %u %u %u %u %u",
-							diagnostic_indices, static_cast<u32>(clause.primitive), wide ? 1u : 0u, index_count, written, length,
-							min_index, max_index,
-							wide ? long_indices[0] : short_indices[0], wide ? long_indices[1] : short_indices[1],
+						MTL_NOTE(3,
+							"Metal 4: indices %u, primitive %u, wide %u, count %u, written %u, length %u, min %u max %u, first %u %u %u %u "
+						    "%u %u",
+							diagnostic_indices, static_cast<u32>(clause.primitive), wide ? 1u : 0u, index_count, written, length, min_index,
+							max_index, wide ? long_indices[0] : short_indices[0], wide ? long_indices[1] : short_indices[1],
 							wide ? long_indices[2] : short_indices[2], wide ? long_indices[3] : short_indices[3],
 							wide ? long_indices[4] : short_indices[4], wide ? long_indices[5] : short_indices[5]);
 					}
@@ -803,8 +780,7 @@ namespace mtl
 		// here, a missing glyph is visible in the atlas dump.
 		void diagnostic_dump_indices(const char* label, const void* data, u32 count, bool wide)
 		{
-			if (!diagnostic_capture_active() || !data || !count ||
-				diagnostic_capture_index_dumps >= 16)
+			if (!diagnostic_capture_active() || !data || !count || diagnostic_capture_index_dumps >= 16)
 			{
 				return;
 			}
@@ -813,13 +789,12 @@ namespace mtl
 
 			const u32 shown = std::min(count, 12u);
 			char text[512];
-			usz length = std::snprintf(text, sizeof(text), "Metal 4: capture indices %s, wide %u, count %u, first",
-				label, wide ? 1u : 0u, count);
+			usz length =
+				std::snprintf(text, sizeof(text), "Metal 4: capture indices %s, wide %u, count %u, first", label, wide ? 1u : 0u, count);
 
 			for (u32 index = 0; index < shown && length < sizeof(text); ++index)
 			{
-				const u32 value = wide ? static_cast<const u32*>(data)[index]
-					: static_cast<u32>(static_cast<const u16*>(data)[index]);
+				const u32 value = wide ? static_cast<const u32*>(data)[index] : static_cast<u32>(static_cast<const u16*>(data)[index]);
 				length += std::snprintf(text + length, sizeof(text) - length, " %u", value);
 			}
 
@@ -829,8 +804,7 @@ namespace mtl
 
 				for (u32 index = std::max(shown, count - 2u); index < count && length < sizeof(text); ++index)
 				{
-					const u32 value = wide ? static_cast<const u32*>(data)[index]
-						: static_cast<u32>(static_cast<const u16*>(data)[index]);
+					const u32 value = wide ? static_cast<const u32*>(data)[index] : static_cast<u32>(static_cast<const u16*>(data)[index]);
 					length += std::snprintf(text + length, sizeof(text) - length, " %u", value);
 				}
 			}
@@ -838,7 +812,7 @@ namespace mtl
 			MTL_NOTE(5, "%s", text);
 		}
 
-		#if MTL_DEBUG_LOGS
+#if MTL_DEBUG_LOGS
 		u32 diagnostic_world_state_lines = 0;
 		// TODO(excise): level 5; formats a byte block for the deep dumps.
 		std::string dump_bytes(const void* data, usz size)
@@ -893,7 +867,7 @@ namespace mtl
 
 			return result;
 		}
-		#endif
+#endif
 
 		// The programmable-blend push constant.  The
 		// factor and equation fields pack the RSX enums, RGB in the low half and
@@ -902,9 +876,9 @@ namespace mtl
 		{
 			return (rgb & 0xffff) | (a << 16);
 		}
-	}
+	} // namespace
 
-	#if MTL_DEBUG_LOGS
+#if MTL_DEBUG_LOGS
 	// EXCISE-BEGIN literal-provenance allow-control-flow: the provenance arm returns before the fill continues
 	// TODO(excise): level 5; MTL_PROBE_VARIANT=literal-provenance.  The fill and the
 	// draw are two different moments, and the dark-world work could not say which
@@ -965,8 +939,8 @@ namespace mtl
 		static const bool armed = probe::variant("literal-provenance");
 		return armed;
 	}
-	void literal_provenance_fill(u32 id, u32 count, u32 fill_index, MTL::GPUAddress ring,
-		const vec4_block* blocks, const u8* image, u32 length, const u32* compiled_tail, u32 compiled_words)
+	void literal_provenance_fill(u32 id, u32 count, u32 fill_index, MTL::GPUAddress ring, const vec4_block* blocks, const u8* image,
+		u32 length, const u32* compiled_tail, u32 compiled_words)
 	{
 		literal_provenance_record* record = literal_provenance_record_for(id);
 
@@ -1012,8 +986,8 @@ namespace mtl
 			}
 		}
 	}
-	void literal_provenance_draw(u32 id, u32 count, u32 offset, MTL::GPUAddress ring,
-		const vec4_block* ring_base, const u8* live, u32 live_length, u64 draw_id, u32 frame)
+	void literal_provenance_draw(u32 id, u32 count, u32 offset, MTL::GPUAddress ring, const vec4_block* ring_base, const u8* live,
+		u32 live_length, u64 draw_id, u32 frame)
 	{
 		literal_provenance_record* record = literal_provenance_record_for(id);
 
@@ -1022,7 +996,15 @@ namespace mtl
 			return;
 		}
 
-		enum : u32 { class_no_fill, class_offset, class_replaced, class_rewritten, class_patched, class_stable };
+		enum : u32
+		{
+			class_no_fill,
+			class_offset,
+			class_replaced,
+			class_rewritten,
+			class_patched,
+			class_stable
+		};
 
 		u32 code = class_no_fill;
 		u32 words[8] = {};
@@ -1085,16 +1067,15 @@ namespace mtl
 			return;
 		}
 
-		static const char* const names[] = { "no-fill", "offset-mismatch", "ring-replaced", "ring-rewritten", "image-patched", "stable" };
+		static const char* const names[] = {"no-fill", "offset-mismatch", "ring-replaced", "ring-rewritten", "image-patched", "stable"};
 
-		MTL_NOTE(5, "Metal 4: literal provenance fp %u draw %llu frame %u class %s fills %u fill %u off %u count %u ring 0x%llx/0x%llx age-us %llu authored %02x ring %08x %08x %08x %08x %08x %08x %08x %08x",
-			id, static_cast<unsigned long long>(draw_id), frame,
-			(code < std::size(names)) ? names[code] : "?",
-			record->fills, record->fill_index, offset, record->count,
-			static_cast<unsigned long long>(record->fill_ring), static_cast<unsigned long long>(ring),
-			static_cast<unsigned long long>((probe::now_ns() - record->fill_time) / 1000),
-			record->authored,
-			words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7]);
+		MTL_NOTE(5,
+			"Metal 4: literal provenance fp %u draw %llu frame %u class %s fills %u fill %u off %u count %u ring 0x%llx/0x%llx age-us %llu "
+		    "authored %02x ring %08x %08x %08x %08x %08x %08x %08x %08x",
+			id, static_cast<unsigned long long>(draw_id), frame, (code < std::size(names)) ? names[code] : "?", record->fills,
+			record->fill_index, offset, record->count, static_cast<unsigned long long>(record->fill_ring),
+			static_cast<unsigned long long>(ring), static_cast<unsigned long long>((probe::now_ns() - record->fill_time) / 1000),
+			record->authored, words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7]);
 	}
 	// EXCISE-END literal-provenance
 	// EXCISE-BEGIN freeze-fc allow-control-flow: the frozen arm returns before the program is bound
@@ -1157,12 +1138,9 @@ namespace mtl
 		{
 			frozen->count = std::min<u32>(count, 256);
 			std::memcpy(frozen->blocks, blocks, frozen->count * sizeof(vec4_block));
-			MTL_NOTE(5, "Metal 4: freeze fc fp %u, latched %u of %u quads, tail %08x %08x %08x %08x",
-				id, frozen->count, count,
-				std::bit_cast<u32>(frozen->blocks[frozen->count - 1].v[0]),
-				std::bit_cast<u32>(frozen->blocks[frozen->count - 1].v[1]),
-				std::bit_cast<u32>(frozen->blocks[frozen->count - 1].v[2]),
-				std::bit_cast<u32>(frozen->blocks[frozen->count - 1].v[3]));
+			MTL_NOTE(5, "Metal 4: freeze fc fp %u, latched %u of %u quads, tail %08x %08x %08x %08x", id, frozen->count, count,
+				std::bit_cast<u32>(frozen->blocks[frozen->count - 1].v[0]), std::bit_cast<u32>(frozen->blocks[frozen->count - 1].v[1]),
+				std::bit_cast<u32>(frozen->blocks[frozen->count - 1].v[2]), std::bit_cast<u32>(frozen->blocks[frozen->count - 1].v[3]));
 			return;
 		}
 
@@ -1188,15 +1166,16 @@ namespace mtl
 	}
 	u32 freeze_fs_offset_value()
 	{
-		static const u32 value = [] {
+		static const u32 value = []
+		{
 			const std::string arg = probe::variant_arg("freeze-fs-offset");
 			return arg.empty() ? 0u : static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10));
 		}();
 
 		return value;
 	}
-	// EXCISE-END freeze-fs-offset
-	#endif
+// EXCISE-END freeze-fs-offset
+#endif
 
 	vertex_input_state MTLGSRender::build_draw_command(bool& ring_dropped, std::vector<index_conversion>* conversions)
 	{
@@ -1205,9 +1184,8 @@ namespace mtl
 		// shading unrolls every rotating topology to a list.
 		const bool flat = (m_ctx->program.vertex_program.ctrl & RSX_SHADER_CONTROL_FLAT_SHADING) != 0;
 
-		return std::visit(
-			draw_command_visitor{ *m_ctx, frame.constants.index_ring(), frame.vertex_layout, flat, ring_dropped,
-				conversions, conversions ? &frame.recorder : nullptr },
+		return std::visit(draw_command_visitor{*m_ctx, frame.constants.index_ring(), frame.vertex_layout, flat, ring_dropped, conversions,
+							  conversions ? &frame.recorder : nullptr},
 			RSX(m_ctx)->GRAPH_frontend().get_draw_command(*m_ctx->register_state));
 	}
 
@@ -1220,14 +1198,13 @@ namespace mtl
 		// the ring offsets travel per draw.  The window is the
 		// resolve stage's pure decision; the ring allocation
 		// below is the only device-facing part.
-		const draw::window window = draw::stage_window({
-			input.min_index, input.max_index, input.index_rebase, input.converted_to_list,
-			m_ctx->register_state->vertex_data_base_index() });
+		const draw::window window = draw::stage_window({input.min_index, input.max_index, input.index_rebase, input.converted_to_list,
+			m_ctx->register_state->vertex_data_base_index()});
 		const u32 vertex_count = window.count;
 		const u32 vertex_base = window.base;
 
-		const std::pair<u32, u32> required = RSX(m_ctx)->GRAPH_frontend().calculate_memory_requirements(
-			frame.vertex_layout, vertex_base, vertex_count);
+		const std::pair<u32, u32> required =
+			RSX(m_ctx)->GRAPH_frontend().calculate_memory_requirements(frame.vertex_layout, vertex_base, vertex_count);
 
 		u32 persistent_base = 0;
 		u32 volatile_base = 0;
@@ -1242,9 +1219,7 @@ namespace mtl
 		// several interleaved blocks or a range no import covers keeps the copy.
 		MTL::Texture* persistent_view = nullptr;
 
-		if (required.first &&
-			frame.vertex_layout.interleaved_blocks.size() == 1 &&
-			draw_call.command != rsx::draw_command::inlined_array)
+		if (required.first && frame.vertex_layout.interleaved_blocks.size() == 1 && draw_call.command != rsx::draw_command::inlined_array)
 		{
 			rsx::interleaved_range_info* block = frame.vertex_layout.interleaved_blocks[0];
 
@@ -1275,8 +1250,7 @@ namespace mtl
 		bool persistent_cached = false;
 		u32 cache_address = 0;
 		bool cacheable = !persistent_view && required.first && !g_cfg.video.disable_vertex_cache &&
-			frame.vertex_layout.interleaved_blocks.size() == 1 &&
-			draw_call.command != rsx::draw_command::inlined_array;
+		                 frame.vertex_layout.interleaved_blocks.size() == 1 && draw_call.command != rsx::draw_command::inlined_array;
 
 		if (cacheable)
 		{
@@ -1344,32 +1318,23 @@ namespace mtl
 		// this subdraw's now.  The draw parameters carry a copy.
 		std::array<s32, 32> layout_data{};
 		RSX(m_ctx)->GRAPH_frontend().fill_vertex_layout_state(
-			frame.vertex_layout,
-			m_ctx->program.vp_metadata,
-			vertex_base,
-			vertex_count,
-			layout_data.data(),
-			persistent_base,
-			volatile_base);
+			frame.vertex_layout, m_ctx->program.vp_metadata, vertex_base, vertex_count, layout_data.data(), persistent_base, volatile_base);
 
 		// The rings can grow between subdraws, so each subdraw carries the
 		// resource id its own reservation was made in.  A retired ring
 		// lives until the next begin_frame.  A zero-copy draw binds the view
 		// over the guest import in the same slot instead.
-		const u64 persistent_stream_id = persistent_view
-			? persistent_view->gpuResourceID()._impl
-			: frame.constants.persistent_stream().resource_id()._impl;
+		const u64 persistent_stream_id =
+			persistent_view ? persistent_view->gpuResourceID()._impl : frame.constants.persistent_stream().resource_id()._impl;
 		const u64 volatile_stream_id = frame.constants.volatile_stream().resource_id()._impl;
 
 		// The transform constants this subdraw reads, uploaded now,
 		// while its own registers are live.  The block is latched across draws;
 		// only a change, a ring grow or a fresh frame re-uploads it.
-		const bool transform_changed =
-			(dependencies & rsx::transform_constants_changed) ||
-			m_ctx->draw_state.dirty.test(rsx::draw_state_t::group::transform_constants);
+		const bool transform_changed = (dependencies & rsx::transform_constants_changed) ||
+		                               m_ctx->draw_state.dirty.test(rsx::draw_state_t::group::transform_constants);
 
-		if (transform_changed ||
-			!frame.transform_constants_valid ||
+		if (transform_changed || !frame.transform_constants_valid ||
 			frame.transform_constants_ring != frame.constants.vertex_constants_address())
 		{
 			vec4_block* block = frame.constants.alloc_transform_constants();
@@ -1381,9 +1346,9 @@ namespace mtl
 				return {};
 			}
 
-			const std::span<const u16> reloc_table = (frame.compiled_vertex && !frame.compiled_vertex->has_indexed_constants)
-				? std::span<const u16>(frame.compiled_vertex->constant_ids)
-				: std::span<const u16>{};
+			const std::span<const u16> reloc_table = (frame.compiled_vertex && !frame.compiled_vertex->has_indexed_constants) ?
+			                                             std::span<const u16>(frame.compiled_vertex->constant_ids) :
+			                                             std::span<const u16>{};
 
 			RSX(m_ctx)->GRAPH_frontend().fill_vertex_program_constants_data(block, reloc_table);
 
@@ -1404,8 +1369,8 @@ namespace mtl
 		{
 			// TODO(excise): level 1; block timer.
 			MTL_PERF_SCOPE(1, "draw/vertex upload");
-			RSX(m_ctx)->GRAPH_frontend().write_vertex_data_to_memory(frame.vertex_layout, vertex_base,
-				vertex_count, persistent_data, volatile_data);
+			RSX(m_ctx)->GRAPH_frontend().write_vertex_data_to_memory(
+				frame.vertex_layout, vertex_base, vertex_count, persistent_data, volatile_data);
 		}
 
 		m_ctx->stats.vertex_upload_time += m_profiler.duration();
@@ -1446,9 +1411,8 @@ namespace mtl
 		// 7.1 resolve stage: the host topology and the encode mode are a pure
 		// decision, so they live beside the flat-rotation predicate and are
 		// unit-tested without a device.
-		const draw::plan draw_plan = draw::resolve({
-			draw_call.primitive, input.converted_to_list, flat,
-			draw_call.is_single_draw(), draw_call.is_trivial_instanced_draw, draw_call.pass_count() });
+		const draw::plan draw_plan = draw::resolve({draw_call.primitive, input.converted_to_list, flat, draw_call.is_single_draw(),
+			draw_call.is_trivial_instanced_draw, draw_call.pass_count()});
 		const MTL::PrimitiveType primitive = get_primitive_type(draw_plan.primitive, flat);
 
 		// A ZCULL query that started or ended between draws takes effect on the
@@ -1493,8 +1457,7 @@ namespace mtl
 			witness.draw_id = diagnostic_global_draw_id;
 			witness.subdraw = encode.sub_index;
 			witness.primitive = static_cast<u32>(draw_call.primitive);
-			witness.flags = (input.has_index_buffer ? 1u : 0u) | (input.index_rebase ? 2u : 0u) |
-				(frame.interpreter_active ? 4u : 0u);
+			witness.flags = (input.has_index_buffer ? 1u : 0u) | (input.index_rebase ? 2u : 0u) | (frame.interpreter_active ? 4u : 0u);
 			witness.index_type = static_cast<u32>(input.index_type);
 			witness.index_length = input.index_length;
 			witness.index_count = input.vertex_draw_count;
@@ -1538,13 +1501,13 @@ namespace mtl
 
 				if (draw_plan.mode == draw::encode_mode::instanced)
 				{
-					encoder->drawIndexedPrimitives(primitive, input.vertex_draw_count, index_type,
-						index_buffer_address, input.index_length, draw_plan.instance_count, 0, 0);
+					encoder->drawIndexedPrimitives(primitive, input.vertex_draw_count, index_type, index_buffer_address, input.index_length,
+						draw_plan.instance_count, 0, 0);
 				}
 				else if (draw_plan.mode == draw::encode_mode::single)
 				{
-					encoder->drawIndexedPrimitives(primitive, input.vertex_draw_count, index_type,
-						index_buffer_address, input.index_length, 1, 0, 0);
+					encoder->drawIndexedPrimitives(
+						primitive, input.vertex_draw_count, index_type, index_buffer_address, input.index_length, 1, 0, 0);
 				}
 				else
 				{
@@ -1560,8 +1523,8 @@ namespace mtl
 						// The subrange comes from the guest, so it can name more indices
 						// than the index buffer still holds.  The resolve stage clamps it
 						// to the bytes that remain.
-						const u32 count = draw::clamped_index_count(
-							draw_call.primitive, range.count, input.index_length, byte_offset, type_size);
+						const u32 count =
+							draw::clamped_index_count(draw_call.primitive, range.count, input.index_length, byte_offset, type_size);
 
 						if (!count)
 						{
@@ -1569,8 +1532,8 @@ namespace mtl
 						}
 
 						MTL::GPUAddress subrange_address = index_buffer_address + byte_offset;
-						const auto span = draw::aligned_subrange(byte_offset, count, type_size, input.index_length,
-							workaround_enabled(workaround::unaligned_index_copy));
+						const auto span = draw::aligned_subrange(
+							byte_offset, count, type_size, input.index_length, workaround_enabled(workaround::unaligned_index_copy));
 						u32 subrange_length = span.length;
 
 						// A 16-bit subrange after an odd-count subrange starts at a
@@ -1586,7 +1549,10 @@ namespace mtl
 							const u32 copy_length = count * type_size;
 							const u64 copy_key = (static_cast<u64>(byte_offset) << 32) | copy_length;
 							const auto cached = std::find_if(aligned_copies.begin(), aligned_copies.end(),
-								[&](const auto& entry) { return entry.first == copy_key; });
+								[&](const auto& entry)
+								{
+									return entry.first == copy_key;
+								});
 
 							if (cached != aligned_copies.end())
 							{
@@ -1603,15 +1569,13 @@ namespace mtl
 									break;
 								}
 
-								std::memcpy(dst, input.index_cpu + byte_offset,
-									static_cast<usz>(count) * type_size);
+								std::memcpy(dst, input.index_cpu + byte_offset, static_cast<usz>(count) * type_size);
 								subrange_address = ring.address() + aligned_offset;
 								aligned_copies.emplace_back(copy_key, subrange_address);
 							}
 						}
 
-						encoder->drawIndexedPrimitives(primitive, count, index_type, subrange_address,
-							subrange_length, 1, 0, 0);
+						encoder->drawIndexedPrimitives(primitive, count, index_type, subrange_address, subrange_length, 1, 0, 0);
 						index_offset += count;
 					}
 				}
@@ -1646,15 +1610,11 @@ namespace mtl
 		// N instances run the shader N times, so they weigh N times in the
 		// budget; see tile_cost_for_draw for the unfilled-metadata case.
 		const u32 step_limit = g_cfg.video.metal_interpreter_step_limit.get();
-		const u32 tile_cost = draw::tile_cost_for_draw(
-			m_ctx->program.fp_metadata.weighted_instruction_count, draw_plan.instance_count, step_limit);
+		const u32 tile_cost =
+			draw::tile_cost_for_draw(m_ctx->program.fp_metadata.weighted_instruction_count, draw_plan.instance_count, step_limit);
 
-		const draw::tile_plan tiles = draw::plan_tiles({
-			frame.interpreter_active,
-			static_cast<u32>(frame.last_scissor.width),
-			static_cast<u32>(frame.last_scissor.height),
-			tile_cost,
-			step_limit });
+		const draw::tile_plan tiles = draw::plan_tiles({frame.interpreter_active, static_cast<u32>(frame.last_scissor.width),
+			static_cast<u32>(frame.last_scissor.height), tile_cost, step_limit});
 
 		if (!tiles.active())
 		{
@@ -1679,7 +1639,7 @@ namespace mtl
 						continue;
 					}
 
-					encoder->setScissorRect(MTL::ScissorRect{ x0, y0, x1 - x0, y1 - y0 });
+					encoder->setScissorRect(MTL::ScissorRect{x0, y0, x1 - x0, y1 - y0});
 					emit_draw();
 				}
 			}
@@ -1714,9 +1674,9 @@ namespace mtl
 		// program many times and the block is identical for each visit.
 		params->fs_constants_offset = 0;
 		fragment_constant_count = frame.compiled_fragment ? frame.compiled_fragment->constant_offsets.size() : 0;
-		const bool update_fragment_constants = fragment_constant_count &&
-			(!frame.fragment_constants_valid ||
-				frame.fragment_constants_ring != frame.constants.fragment_constants_address() ||
+		const bool update_fragment_constants =
+			fragment_constant_count &&
+			(!frame.fragment_constants_valid || frame.fragment_constants_ring != frame.constants.fragment_constants_address() ||
 				m_ctx->draw_state.dirty.test(rsx::draw_state_t::group::fragment_constants));
 
 		if (update_fragment_constants)
@@ -1728,11 +1688,8 @@ namespace mtl
 				return false;
 			}
 
-			rsx::write_fragment_constants_to_buffer(
-				{ reinterpret_cast<f32*>(constants), fragment_constant_count * 4 },
-				m_ctx->program.fragment_program,
-				frame.compiled_fragment->constant_offsets,
-				false);
+			rsx::write_fragment_constants_to_buffer({reinterpret_cast<f32*>(constants), fragment_constant_count * 4},
+				m_ctx->program.fragment_program, frame.compiled_fragment->constant_offsets, false);
 
 			frame.fragment_constants_index = frame.constants.fragment_constants_index();
 			frame.fragment_constants_ring = frame.constants.fragment_constants_address();
@@ -1806,8 +1763,8 @@ namespace mtl
 
 					for (u32 q = 0; q < count; ++q)
 					{
-						const u32 offset = q < frame.compiled_fragment->constant_offsets.size()
-							? frame.compiled_fragment->constant_offsets[q] : 0;
+						const u32 offset =
+							q < frame.compiled_fragment->constant_offsets.size() ? frame.compiled_fragment->constant_offsets[q] : 0;
 
 						for (u32 lane = 0; lane < 4; ++lane)
 						{
@@ -1827,11 +1784,11 @@ namespace mtl
 									}
 
 									const u32 alt = std::byteswap(cur);
-									MTL_NOTE(5, "Metal 4: literal scan fp %u draw %llu base %u count %u sample %u quad %u lane %u guest %08x ring %08x %.6g alt %08x %.6g",
-										id, static_cast<unsigned long long>(s_watch_draws),
-										frame.constants.fragment_constants_index(), count,
-										watcher->samples, q, lane, guest, cur,
-										static_cast<f64>(constants[q].v[lane]), alt,
+									MTL_NOTE(5,
+										"Metal 4: literal scan fp %u draw %llu base %u count %u sample %u quad %u lane %u guest %08x ring "
+									    "%08x %.6g alt %08x %.6g",
+										id, static_cast<unsigned long long>(s_watch_draws), frame.constants.fragment_constants_index(),
+										count, watcher->samples, q, lane, guest, cur, static_cast<f64>(constants[q].v[lane]), alt,
 										static_cast<f64>(std::bit_cast<f32>(alt)));
 									++s_watch_lines;
 								}
@@ -1844,11 +1801,9 @@ namespace mtl
 
 					if (first && s_watch_lines++ < 4096)
 					{
-						MTL_NOTE(5, "Metal 4: literal scan fp %u draw %llu base %u count %u first nonuniform %u ptr %p off %u",
-							id, static_cast<unsigned long long>(s_watch_draws),
-							frame.constants.fragment_constants_index(), count, changed,
-							static_cast<const void*>(image),
-							m_ctx->program.fragment_program.offset);
+						MTL_NOTE(5, "Metal 4: literal scan fp %u draw %llu base %u count %u first nonuniform %u ptr %p off %u", id,
+							static_cast<unsigned long long>(s_watch_draws), frame.constants.fragment_constants_index(), count, changed,
+							static_cast<const void*>(image), m_ctx->program.fragment_program.offset);
 					}
 
 					++watcher->samples;
@@ -1904,11 +1859,11 @@ namespace mtl
 				if (!key && s_key_count < std::size(s_keys))
 				{
 					key = &s_keys[s_key_count++];
-					*key = { id, 0, 0 };
+					*key = {id, 0, 0};
 				}
 
 				const bool fresh = key && key->hash != live_hash && key->count < (diagnostic_capture_active() ? 8u : 1u) &&
-					(!diagnostic_capture_active() || s_window_reports < 64);
+				                   (!diagnostic_capture_active() || s_window_reports < 64);
 
 				if (fresh)
 				{
@@ -1939,17 +1894,17 @@ namespace mtl
 					}
 
 					usz tail_length = std::snprintf(tail, sizeof(tail),
-						"Metal 4: ucode image fp %u, compile offset %u length %u hash %016llx, live offset %u length %u hash %016llx, same %u, tail compile",
+						"Metal 4: ucode image fp %u, compile offset %u length %u hash %016llx, live offset %u length %u hash %016llx, same "
+					    "%u, tail compile",
 						id, compiled_image.diagnostic_ucode_offset, compiled_image.diagnostic_ucode_length,
-						static_cast<unsigned long long>(compiled_image.diagnostic_ucode_hash),
-						m_ctx->program.fragment_program.offset, live_length,
-						static_cast<unsigned long long>(live_hash),
+						static_cast<unsigned long long>(compiled_image.diagnostic_ucode_hash), m_ctx->program.fragment_program.offset,
+						live_length, static_cast<unsigned long long>(live_hash),
 						(live && compiled_image.diagnostic_ucode_hash == live_hash) ? 1u : 0u);
 
 					for (u32 i = 0; i < words; ++i)
 					{
-						tail_length += std::snprintf(tail + tail_length, sizeof(tail) - tail_length,
-							" %08x", compiled_image.diagnostic_ucode_tail[i]);
+						tail_length +=
+							std::snprintf(tail + tail_length, sizeof(tail) - tail_length, " %08x", compiled_image.diagnostic_ucode_tail[i]);
 					}
 
 					tail_length += std::snprintf(tail + tail_length, sizeof(tail) - tail_length, ", live");
@@ -1980,18 +1935,22 @@ namespace mtl
 			if (trace)
 			{
 				const auto& offsets = frame.compiled_fragment->constant_offsets;
-				const auto offset_at = [&](usz index) { return (index < offsets.size()) ? offsets[index] : 0u; };
-				const auto value_at = [&](usz index, usz channel) -> f64 {
+				const auto offset_at = [&](usz index)
+				{
+					return (index < offsets.size()) ? offsets[index] : 0u;
+				};
+				const auto value_at = [&](usz index, usz channel) -> f64
+				{
 					return (index < fragment_constant_count) ? static_cast<f64>(constants[index].v[channel]) : 0.0;
 				};
 
 				// TODO(excise): level 5; sampled byte dump.
-				MTL_NOTE(5, "Metal 4: fragment constants, count %u, index %u, fp id %u, ucode offsets %u %u %u, values [0] %.4f %.4f %.4f %.4f [1] %.4f %.4f %.4f %.4f [2] %.4f %.4f %.4f %.4f",
+				MTL_NOTE(5,
+					"Metal 4: fragment constants, count %u, index %u, fp id %u, ucode offsets %u %u %u, values [0] %.4f %.4f %.4f %.4f [1] "
+				    "%.4f %.4f %.4f %.4f [2] %.4f %.4f %.4f %.4f",
 					static_cast<u32>(fragment_constant_count), params->fs_constants_offset,
-					frame.compiled_fragment ? frame.compiled_fragment->id : 0u,
-					offset_at(0), offset_at(1), offset_at(2),
-					value_at(0, 0), value_at(0, 1), value_at(0, 2), value_at(0, 3),
-					value_at(1, 0), value_at(1, 1), value_at(1, 2), value_at(1, 3),
+					frame.compiled_fragment ? frame.compiled_fragment->id : 0u, offset_at(0), offset_at(1), offset_at(2), value_at(0, 0),
+					value_at(0, 1), value_at(0, 2), value_at(0, 3), value_at(1, 0), value_at(1, 1), value_at(1, 2), value_at(1, 3),
 					value_at(2, 0), value_at(2, 1), value_at(2, 2), value_at(2, 3));
 
 				// TODO(excise): level 5; the car's lighting terms are not in [0]..[2]
@@ -2005,8 +1964,7 @@ namespace mtl
 					static u64 block_hashes[block_capacity] = {};
 					static u32 block_count = 0;
 
-					const u64 block_hash = probe::fnv1a(constants,
-						static_cast<usz>(fragment_constant_count) * sizeof(vec4_block));
+					const u64 block_hash = probe::fnv1a(constants, static_cast<usz>(fragment_constant_count) * sizeof(vec4_block));
 					bool seen = false;
 
 					for (u32 i = 0; i < block_count; ++i)
@@ -2060,10 +2018,13 @@ namespace mtl
 								}
 							}
 
-							const auto slot_at = [&](usz index) {
-								return index < fragment_constant_count ? static_cast<u32>(index) : static_cast<u32>(fragment_constant_count - 1);
+							const auto slot_at = [&](usz index)
+							{
+								return index < fragment_constant_count ? static_cast<u32>(index) :
+								                                         static_cast<u32>(fragment_constant_count - 1);
 							};
-							const auto guest_at = [&](const u8* data, u32 size, u32 offset, u32 word) -> u32 {
+							const auto guest_at = [&](const u8* data, u32 size, u32 offset, u32 word) -> u32
+							{
 								const u32 byte = offset + word * 4;
 								u32 value = 0;
 
@@ -2074,33 +2035,35 @@ namespace mtl
 
 								return value;
 							};
-							const auto ring_at = [&](u32 index, u32 word) -> u32 {
+							const auto ring_at = [&](u32 index, u32 word) -> u32
+							{
 								u32 value = 0;
 								std::memcpy(&value, &constants[index].v[word], 4);
 								return value;
 							};
-							const u32 slots[4] = { slot_at(0), slot_at(fragment_constant_count > 1 ? 1 : 0),
-								slot_at(fragment_constant_count > 1 ? fragment_constant_count - 2 : 0), slot_at(fragment_constant_count - 1) };
+							const u32 slots[4] = {slot_at(0), slot_at(fragment_constant_count > 1 ? 1 : 0),
+								slot_at(fragment_constant_count > 1 ? fragment_constant_count - 2 : 0),
+								slot_at(fragment_constant_count - 1)};
 							char text[768];
 							usz length = std::snprintf(text, sizeof(text),
-								"Metal 4: fragment constants source fp %u, count %u, guest length %u total length %u program offset %u, map [0] %u [1] %u [last] %u, out of bounds %u",
+								"Metal 4: fragment constants source fp %u, count %u, guest length %u total length %u program offset %u, "
+							    "map [0] %u [1] %u [last] %u, out of bounds %u",
 								source_id, static_cast<u32>(fragment_constant_count), guest_length,
-								m_ctx->program.fragment_program.total_length, m_ctx->program.fragment_program.offset,
-								offset_at(0), offset_at(1), offset_at(offsets.empty() ? 0 : offsets.size() - 1), out_of_bounds);
+								m_ctx->program.fragment_program.total_length, m_ctx->program.fragment_program.offset, offset_at(0),
+								offset_at(1), offset_at(offsets.empty() ? 0 : offsets.size() - 1), out_of_bounds);
 
 							for (u32 slot = 0; slot < 4; ++slot)
 							{
 								const u32 index = slots[slot];
-								length += std::snprintf(text + length, sizeof(text) - length, ", ring[%u] %08x %08x %08x %08x",
-									index, ring_at(index, 0), ring_at(index, 1), ring_at(index, 2), ring_at(index, 3));
+								length += std::snprintf(text + length, sizeof(text) - length, ", ring[%u] %08x %08x %08x %08x", index,
+									ring_at(index, 0), ring_at(index, 1), ring_at(index, 2), ring_at(index, 3));
 							}
 
 							for (u32 slot = 0; slot < 4; ++slot)
 							{
 								const u32 index = slots[slot];
 								const u32 at = (index < offsets.size()) ? offsets[index] : 0u;
-								length += std::snprintf(text + length, sizeof(text) - length, ", guest[%u] %08x %08x %08x %08x",
-									index,
+								length += std::snprintf(text + length, sizeof(text) - length, ", guest[%u] %08x %08x %08x %08x", index,
 									guest_at(guest, guest_length, at, 0), guest_at(guest, guest_length, at, 1),
 									guest_at(guest, guest_length, at, 2), guest_at(guest, guest_length, at, 3));
 							}
@@ -2116,8 +2079,8 @@ namespace mtl
 
 							for (usz index = row; index < std::min(row + 4, fragment_constant_count); ++index)
 							{
-								length += std::snprintf(text + length, sizeof(text) - length, " %.4f %.4f %.4f %.4f",
-									value_at(index, 0), value_at(index, 1), value_at(index, 2), value_at(index, 3));
+								length += std::snprintf(text + length, sizeof(text) - length, " %.4f %.4f %.4f %.4f", value_at(index, 0),
+									value_at(index, 1), value_at(index, 2), value_at(index, 3));
 							}
 
 							MTL_NOTE(5, "%s", text);
@@ -2128,35 +2091,30 @@ namespace mtl
 #endif // MTL_DEBUG_LOGS
 
 #if MTL_DEBUG_LOGS
-		// EXCISE-BEGIN freeze-fc-variant
-		// TODO(excise): level 5; MTL_PROBE_VARIANT=freeze-fc.  Replay the first fill
-		// of this program over the one just written, so the guest's per-frame patch
-		// cannot reach the shader.  The fill has already logged the live bytes, so
-		// the two sides are both in the archive.
-		if (frame.compiled_fragment && freeze_fc_armed())
-		{
-			freeze_fragment_constants(frame.compiled_fragment->id,
-				static_cast<u32>(fragment_constant_count), constants);
-		}
-		// EXCISE-END freeze-fc-variant
+			// EXCISE-BEGIN freeze-fc-variant
+			// TODO(excise): level 5; MTL_PROBE_VARIANT=freeze-fc.  Replay the first fill
+			// of this program over the one just written, so the guest's per-frame patch
+			// cannot reach the shader.  The fill has already logged the live bytes, so
+			// the two sides are both in the archive.
+			if (frame.compiled_fragment && freeze_fc_armed())
+			{
+				freeze_fragment_constants(frame.compiled_fragment->id, static_cast<u32>(fragment_constant_count), constants);
+			}
+			// EXCISE-END freeze-fc-variant
 
-		// EXCISE-BEGIN literal-provenance-fill
-		// TODO(excise): level 5; MTL_PROBE_VARIANT=literal-provenance.  Snapshot the
-		// block the shader will read, its ring identity and the image it came from.
-		// The draw compares against this record.
-		if (frame.compiled_fragment && literal_provenance_armed())
-		{
-			literal_provenance_fill(frame.compiled_fragment->id,
-				static_cast<u32>(fragment_constant_count),
-				frame.fragment_constants_index,
-				frame.constants.fragment_constants_address(),
-				constants,
-				static_cast<const u8*>(m_ctx->program.fragment_program.get_data()),
-				m_ctx->program.fragment_program.ucode_length,
-				frame.compiled_fragment->diagnostic_ucode_tail,
-				std::min<u32>(frame.compiled_fragment->diagnostic_ucode_length / 4, 16));
-		}
-		// EXCISE-END literal-provenance-fill
+			// EXCISE-BEGIN literal-provenance-fill
+			// TODO(excise): level 5; MTL_PROBE_VARIANT=literal-provenance.  Snapshot the
+			// block the shader will read, its ring identity and the image it came from.
+			// The draw compares against this record.
+			if (frame.compiled_fragment && literal_provenance_armed())
+			{
+				literal_provenance_fill(frame.compiled_fragment->id, static_cast<u32>(fragment_constant_count),
+					frame.fragment_constants_index, frame.constants.fragment_constants_address(), constants,
+					static_cast<const u8*>(m_ctx->program.fragment_program.get_data()), m_ctx->program.fragment_program.ucode_length,
+					frame.compiled_fragment->diagnostic_ucode_tail,
+					std::min<u32>(frame.compiled_fragment->diagnostic_ucode_length / 4, 16));
+			}
+			// EXCISE-END literal-provenance-fill
 #endif // MTL_DEBUG_LOGS
 		}
 
@@ -2185,17 +2143,14 @@ namespace mtl
 		{
 			static bool diagnostic_entry_reported = false;
 
-			if (!diagnostic_entry_reported &&
-				(encoder != static_cast<MTL4::RenderCommandEncoder*>(frame.recorder.current_encoder()) ||
-					frame.encoder_stamp != frame.recorder.encoder_stamp()))
+			if (!diagnostic_entry_reported && (encoder != static_cast<MTL4::RenderCommandEncoder*>(frame.recorder.current_encoder()) ||
+												  frame.encoder_stamp != frame.recorder.encoder_stamp()))
 			{
 				diagnostic_entry_reported = true;
-				rsx_log.error("Metal 4: the draw entered with a stale encoder %p: recorder %p, frame.encoder %p, stamp %u, recorder stamp %u, slot %u, draw %u",
-					static_cast<void*>(encoder),
-					static_cast<void*>(frame.recorder.current_encoder()),
-					static_cast<void*>(frame.encoder),
-					frame.encoder_stamp, frame.recorder.encoder_stamp(), frame.recorder.slot(),
-					diagnostic_global_draw_id);
+				rsx_log.error("Metal 4: the draw entered with a stale encoder %p: recorder %p, frame.encoder %p, stamp %u, recorder stamp "
+				              "%u, slot %u, draw %u",
+					static_cast<void*>(encoder), static_cast<void*>(frame.recorder.current_encoder()), static_cast<void*>(frame.encoder),
+					frame.encoder_stamp, frame.recorder.encoder_stamp(), frame.recorder.slot(), diagnostic_global_draw_id);
 				frame.recorder.dump_encoder_events("draw entered with a stale encoder");
 			}
 		}
@@ -2208,8 +2163,11 @@ namespace mtl
 		struct encoder_watch_scope
 		{
 			command_recorder& recorder;
-			~encoder_watch_scope() { recorder.watch_encoder(nullptr, 0); }
-		} diagnostic_encoder_watch{ frame.recorder };
+			~encoder_watch_scope()
+			{
+				recorder.watch_encoder(nullptr, 0);
+			}
+		} diagnostic_encoder_watch{frame.recorder};
 
 		frame.recorder.watch_encoder(encoder, diagnostic_global_draw_id);
 		// EXCISE-END encoder-watch-scope
@@ -2225,9 +2183,7 @@ namespace mtl
 		// here, exactly as VK does.
 		const rsx::flags32_t vertex_state_mask = rsx::vertex_base_changed | rsx::vertex_arrays_changed;
 		const rsx::flags32_t dependencies = (sub_index == 0) ? 0u : draw_call.execute_pipeline_dependencies(m_ctx);
-		const rsx::flags32_t vertex_state = (sub_index == 0)
-			? rsx::vertex_arrays_changed
-			: (dependencies & vertex_state_mask);
+		const rsx::flags32_t vertex_state = (sub_index == 0) ? rsx::vertex_arrays_changed : (dependencies & vertex_state_mask);
 
 		if (vertex_state & rsx::vertex_arrays_changed)
 		{
@@ -2239,7 +2195,8 @@ namespace mtl
 			{
 				info->vertex_range.second = 0;
 				const u32 vertex_base_offset = m_ctx->register_state->vertex_data_base_offset();
-				info->real_offset_address = rsx::get_address(m_ctx, rsx::get_vertex_offset_from_base(vertex_base_offset, info->base_offset), info->memory_location);
+				info->real_offset_address =
+					rsx::get_address(m_ctx, rsx::get_vertex_offset_from_base(vertex_base_offset, info->base_offset), info->memory_location);
 			}
 		}
 		else
@@ -2350,8 +2307,8 @@ namespace mtl
 
 		if (diagnostic_geometry < 20)
 		{
-			MTL_NOTE(3, "Metal 4: geometry %u, subdraw %u, first %u, count %u",
-				diagnostic_geometry, sub_index, draw_call.min_index(), draw_call.get_elements_count());
+			MTL_NOTE(3, "Metal 4: geometry %u, subdraw %u, first %u, count %u", diagnostic_geometry, sub_index, draw_call.min_index(),
+				draw_call.get_elements_count());
 		}
 
 		diagnostic_geometry++;
@@ -2368,13 +2325,13 @@ namespace mtl
 			{
 				const f32* stream = (persistent_data && required.first >= 24u) ? static_cast<const f32*>(persistent_data) : nullptr;
 
-				MTL_NOTE(5, "Metal 4: upload %u, persistent %llu bytes base %u, volatile %llu bytes base %u, first %.6f %.6f %.6f %.6f %.6f %.6f",
-					diagnostic_uploads,
-					static_cast<unsigned long long>(required.first), persistent_base,
-					static_cast<unsigned long long>(required.second), volatile_base,
-					stream ? static_cast<f64>(stream[0]) : 0.0, stream ? static_cast<f64>(stream[1]) : 0.0,
-					stream ? static_cast<f64>(stream[2]) : 0.0, stream ? static_cast<f64>(stream[3]) : 0.0,
-					stream ? static_cast<f64>(stream[4]) : 0.0, stream ? static_cast<f64>(stream[5]) : 0.0);
+				MTL_NOTE(5,
+					"Metal 4: upload %u, persistent %llu bytes base %u, volatile %llu bytes base %u, first %.6f %.6f %.6f %.6f %.6f %.6f",
+					diagnostic_uploads, static_cast<unsigned long long>(required.first), persistent_base,
+					static_cast<unsigned long long>(required.second), volatile_base, stream ? static_cast<f64>(stream[0]) : 0.0,
+					stream ? static_cast<f64>(stream[1]) : 0.0, stream ? static_cast<f64>(stream[2]) : 0.0,
+					stream ? static_cast<f64>(stream[3]) : 0.0, stream ? static_cast<f64>(stream[4]) : 0.0,
+					stream ? static_cast<f64>(stream[5]) : 0.0);
 			}
 
 			diagnostic_uploads++;
@@ -2399,8 +2356,8 @@ namespace mtl
 					break;
 				}
 
-				const int written = std::snprintf(strides + strides_len, remaining, " b%u=%u",
-					block_index++, static_cast<u32>(info->attribute_stride));
+				const int written =
+					std::snprintf(strides + strides_len, remaining, " b%u=%u", block_index++, static_cast<u32>(info->attribute_stride));
 				if (written <= 0)
 				{
 					break;
@@ -2409,64 +2366,62 @@ namespace mtl
 				strides_len += static_cast<u32>(written);
 			}
 
-			const f32* persistent = (persistent_data && required.first >= sizeof(f32))
-				? static_cast<const f32*>(persistent_data) : nullptr;
-			const f32* volatile_stream = (volatile_data && required.second >= sizeof(f32))
-				? static_cast<const f32*>(volatile_data) : nullptr;
+			const f32* persistent = (persistent_data && required.first >= sizeof(f32)) ? static_cast<const f32*>(persistent_data) : nullptr;
+			const f32* volatile_stream =
+				(volatile_data && required.second >= sizeof(f32)) ? static_cast<const f32*>(volatile_data) : nullptr;
 			const u32 persistent_floats = persistent ? std::min<u32>(static_cast<u32>(required.first / sizeof(f32)), 16u) : 0u;
 			const u32 volatile_floats = volatile_stream ? std::min<u32>(static_cast<u32>(required.second / sizeof(f32)), 8u) : 0u;
 
 			char values[512];
-			usz values_len = std::snprintf(values, sizeof(values), "Metal 4: capture vertices %u, draw %u, subdraw %u, base %u, count %u, persistent %llu, volatile %llu, strides:%s, first",
+			usz values_len = std::snprintf(values, sizeof(values),
+				"Metal 4: capture vertices %u, draw %u, subdraw %u, base %u, count %u, persistent %llu, volatile %llu, strides:%s, first",
 				diagnostic_capture_vertex_dumps - 1, diagnostic_current_draw, sub_index, vertex_base, vertex_count,
 				static_cast<unsigned long long>(required.first), static_cast<unsigned long long>(required.second),
 				strides_len ? strides : " none");
 
 			for (u32 index = 0; index < persistent_floats && values_len < sizeof(values); ++index)
 			{
-				values_len += std::snprintf(values + values_len, sizeof(values) - values_len, " %.3f",
-					static_cast<f64>(persistent[index]));
+				values_len += std::snprintf(values + values_len, sizeof(values) - values_len, " %.3f", static_cast<f64>(persistent[index]));
 			}
 
 			for (u32 index = 0; index < volatile_floats && values_len < sizeof(values); ++index)
 			{
-				values_len += std::snprintf(values + values_len, sizeof(values) - values_len, " | %.3f",
-					static_cast<f64>(volatile_stream[index]));
+				values_len +=
+					std::snprintf(values + values_len, sizeof(values) - values_len, " | %.3f", static_cast<f64>(volatile_stream[index]));
 			}
 
 			MTL_NOTE(5, "%s", values);
 		}
 
-		// TODO(excise): level 5; MTL_PROBE_VARIANT=dump-draw=<id>.  The isolated draw's raw streams dump, bypassing the capture window and the vertex-ring budgets (its own 16 MB per run budget applies).
+		// TODO(excise): level 5; MTL_PROBE_VARIANT=dump-draw=<id>.  The isolated draw's raw streams dump, bypassing the capture window and
+		// the vertex-ring budgets (its own 16 MB per run budget applies).
 		if (probe::dump_draw_match(diagnostic_current_draw))
 		{
 			char path[512];
 
 			if (persistent_data && required.first && probe::dump_draw_take(required.first))
 			{
-				std::snprintf(path, sizeof(path), "%s/dump-draw-%llu-persistent.bin",
-					probe::dump_directory(), static_cast<unsigned long long>(diagnostic_current_draw));
+				std::snprintf(path, sizeof(path), "%s/dump-draw-%llu-persistent.bin", probe::dump_directory(),
+					static_cast<unsigned long long>(diagnostic_current_draw));
 
 				if (std::FILE* out = std::fopen(path, "wb"))
 				{
 					std::fwrite(persistent_data, 1, required.first, out);
 					std::fclose(out);
-					MTL_NOTE(5, "Metal 4: dump-draw persistent %s, %llu bytes", path,
-						static_cast<unsigned long long>(required.first));
+					MTL_NOTE(5, "Metal 4: dump-draw persistent %s, %llu bytes", path, static_cast<unsigned long long>(required.first));
 				}
 			}
 
 			if (volatile_data && required.second && probe::dump_draw_take(required.second))
 			{
-				std::snprintf(path, sizeof(path), "%s/dump-draw-%llu-volatile.bin",
-					probe::dump_directory(), static_cast<unsigned long long>(diagnostic_current_draw));
+				std::snprintf(path, sizeof(path), "%s/dump-draw-%llu-volatile.bin", probe::dump_directory(),
+					static_cast<unsigned long long>(diagnostic_current_draw));
 
 				if (std::FILE* out = std::fopen(path, "wb"))
 				{
 					std::fwrite(volatile_data, 1, required.second, out);
 					std::fclose(out);
-					MTL_NOTE(5, "Metal 4: dump-draw volatile %s, %llu bytes", path,
-						static_cast<unsigned long long>(required.second));
+					MTL_NOTE(5, "Metal 4: dump-draw volatile %s, %llu bytes", path, static_cast<unsigned long long>(required.second));
 				}
 			}
 		}
@@ -2489,8 +2444,7 @@ namespace mtl
 		}
 
 		vertex_context* context = nullptr;
-		if (!frame.vertex_context_valid ||
-			frame.vertex_context_ring != frame.constants.vertex_context_address() ||
+		if (!frame.vertex_context_valid || frame.vertex_context_ring != frame.constants.vertex_context_address() ||
 			dirty.test(rsx::draw_state_t::group::vertex_env))
 		{
 			context = frame.constants.alloc_vertex_context();
@@ -2521,12 +2475,9 @@ namespace mtl
 		// because other consumers own their meaning.
 		const u32 fragment_ctrl = m_ctx->program.fragment_program.ctrl;
 		fragment_context* fragment = nullptr;
-		if (!frame.fragment_context_valid ||
-			frame.fragment_context_ring != frame.constants.fragment_context_address() ||
-			frame.fragment_context_ctrl != fragment_ctrl ||
-			dirty.test(rsx::draw_state_t::group::fragment_env) ||
-			dirty.test(rsx::draw_state_t::group::blend) ||
-			dirty.test(rsx::draw_state_t::group::fragment_program))
+		if (!frame.fragment_context_valid || frame.fragment_context_ring != frame.constants.fragment_context_address() ||
+			frame.fragment_context_ctrl != fragment_ctrl || dirty.test(rsx::draw_state_t::group::fragment_env) ||
+			dirty.test(rsx::draw_state_t::group::blend) || dirty.test(rsx::draw_state_t::group::fragment_program))
 		{
 			fragment = frame.constants.alloc_fragment_context();
 			if (!fragment)
@@ -2548,10 +2499,8 @@ namespace mtl
 		// change that moves the mask also invalidates the block.
 		const u32 sampler_mask = m_ctx->program.fp_metadata.referenced_textures_mask;
 		sampler_info* sampler = nullptr;
-		if (!frame.sampler_info_valid ||
-			frame.sampler_info_ring != frame.constants.sampler_info_address() ||
-			frame.sampler_info_mask != sampler_mask ||
-			dirty.test(rsx::draw_state_t::group::fragment_texture_env))
+		if (!frame.sampler_info_valid || frame.sampler_info_ring != frame.constants.sampler_info_address() ||
+			frame.sampler_info_mask != sampler_mask || dirty.test(rsx::draw_state_t::group::fragment_texture_env))
 		{
 			sampler = frame.constants.alloc_sampler_info();
 			if (!sampler)
@@ -2605,18 +2554,14 @@ namespace mtl
 		const depth_bounds bounds = capture_depth_bounds(m_ctx->draw_state.depth_stencil, emulate_depth_range);
 		// The mask is only meaningful on a multisampled target, and the
 		// program-key rewrite in prepare applies the same gate.
-		const bool sample_mask_emulation =
-			m_ctx->draw_state.multisample.msaa_enabled &&
-			m_ctx->fb.layout.aa_mode != rsx::surface_antialiasing::center_1_sample &&
-			m_ctx->draw_state.multisample.sample_mask != 0xFFFF;
+		const bool sample_mask_emulation = m_ctx->draw_state.multisample.msaa_enabled &&
+		                                   m_ctx->fb.layout.aa_mode != rsx::surface_antialiasing::center_1_sample &&
+		                                   m_ctx->draw_state.multisample.sample_mask != 0xFFFF;
 		const u32 sample_mask = sample_mask_emulation ? m_ctx->draw_state.multisample.sample_mask : 0xFFFFu;
 
 		vec4_block* stipple = nullptr;
-		if (!frame.stipple_valid ||
-			frame.stipple_ring != frame.constants.stipple_address() ||
-			frame.stipple_bounds_min != bounds.min ||
-			frame.stipple_bounds_max != bounds.max ||
-			frame.stipple_sample_mask != sample_mask ||
+		if (!frame.stipple_valid || frame.stipple_ring != frame.constants.stipple_address() || frame.stipple_bounds_min != bounds.min ||
+			frame.stipple_bounds_max != bounds.max || frame.stipple_sample_mask != sample_mask ||
 			dirty.test(rsx::draw_state_t::group::stipple))
 		{
 			stipple = frame.constants.alloc_stipple();
@@ -2685,16 +2630,19 @@ namespace mtl
 		if (trace && transform_constants_ring == frame.constants.vertex_constants_address())
 		{
 			const vec4_block* block = frame.constants.transform_constants_data() + transform_constants_index;
-			const u32 reloc_count = (frame.compiled_vertex && !frame.compiled_vertex->has_indexed_constants)
-				? static_cast<u32>(frame.compiled_vertex->constant_ids.size())
-				: 0u;
+			const u32 reloc_count = (frame.compiled_vertex && !frame.compiled_vertex->has_indexed_constants) ?
+			                            static_cast<u32>(frame.compiled_vertex->constant_ids.size()) :
+			                            0u;
 
-			MTL_NOTE(5, "Metal 4: transform constants, index %u, reloc %u, vp base 0x%x, [0] %.4f %.4f %.4f %.4f [1] %.4f %.4f %.4f %.4f [2] %.4f %.4f %.4f %.4f [3] %.4f %.4f %.4f %.4f",
-				transform_constants_index, reloc_count, m_ctx->program.vertex_program.base_address,
-				static_cast<f64>(block[0].v[0]), static_cast<f64>(block[0].v[1]), static_cast<f64>(block[0].v[2]), static_cast<f64>(block[0].v[3]),
-				static_cast<f64>(block[1].v[0]), static_cast<f64>(block[1].v[1]), static_cast<f64>(block[1].v[2]), static_cast<f64>(block[1].v[3]),
-				static_cast<f64>(block[2].v[0]), static_cast<f64>(block[2].v[1]), static_cast<f64>(block[2].v[2]), static_cast<f64>(block[2].v[3]),
-				static_cast<f64>(block[3].v[0]), static_cast<f64>(block[3].v[1]), static_cast<f64>(block[3].v[2]), static_cast<f64>(block[3].v[3]));
+			MTL_NOTE(5,
+				"Metal 4: transform constants, index %u, reloc %u, vp base 0x%x, [0] %.4f %.4f %.4f %.4f [1] %.4f %.4f %.4f %.4f [2] %.4f "
+			    "%.4f %.4f %.4f [3] %.4f %.4f %.4f %.4f",
+				transform_constants_index, reloc_count, m_ctx->program.vertex_program.base_address, static_cast<f64>(block[0].v[0]),
+				static_cast<f64>(block[0].v[1]), static_cast<f64>(block[0].v[2]), static_cast<f64>(block[0].v[3]),
+				static_cast<f64>(block[1].v[0]), static_cast<f64>(block[1].v[1]), static_cast<f64>(block[1].v[2]),
+				static_cast<f64>(block[1].v[3]), static_cast<f64>(block[2].v[0]), static_cast<f64>(block[2].v[1]),
+				static_cast<f64>(block[2].v[2]), static_cast<f64>(block[2].v[3]), static_cast<f64>(block[3].v[0]),
+				static_cast<f64>(block[3].v[1]), static_cast<f64>(block[3].v[2]), static_cast<f64>(block[3].v[3]));
 		}
 #endif // MTL_DEBUG_LOGS
 
@@ -2726,10 +2674,8 @@ namespace mtl
 
 				if (s_lines++ < 256)
 				{
-					MTL_NOTE(5, "Metal 4: freeze fs offset frame %u fp %u fill %u -> %u",
-						static_cast<u32>(diagnostic_frame_index),
-						frame.compiled_fragment ? frame.compiled_fragment->id : 0u,
-						params->fs_constants_offset, forced);
+					MTL_NOTE(5, "Metal 4: freeze fs offset frame %u fp %u fill %u -> %u", static_cast<u32>(diagnostic_frame_index),
+						frame.compiled_fragment ? frame.compiled_fragment->id : 0u, params->fs_constants_offset, forced);
 				}
 
 				params->fs_constants_offset = forced;
@@ -2743,15 +2689,10 @@ namespace mtl
 		// the per-draw record below then takes, so the two lines join.
 		if (frame.compiled_fragment && literal_provenance_armed())
 		{
-			literal_provenance_draw(frame.compiled_fragment->id,
-				static_cast<u32>(frame.compiled_fragment->constant_offsets.size()),
-				params->fs_constants_offset,
-				frame.constants.fragment_constants_address(),
-				frame.constants.fragment_constants_data(),
-				static_cast<const u8*>(m_ctx->program.fragment_program.get_data()),
-				m_ctx->program.fragment_program.ucode_length,
-				static_cast<u64>(diagnostic_global_draw_id) + 1u,
-				static_cast<u32>(diagnostic_frame_index));
+			literal_provenance_draw(frame.compiled_fragment->id, static_cast<u32>(frame.compiled_fragment->constant_offsets.size()),
+				params->fs_constants_offset, frame.constants.fragment_constants_address(), frame.constants.fragment_constants_data(),
+				static_cast<const u8*>(m_ctx->program.fragment_program.get_data()), m_ctx->program.fragment_program.ucode_length,
+				static_cast<u64>(diagnostic_global_draw_id) + 1u, static_cast<u32>(diagnostic_frame_index));
 		}
 		// EXCISE-END literal-provenance-draw
 #endif // MTL_DEBUG_LOGS
@@ -2769,8 +2710,7 @@ namespace mtl
 		// pipeline may be released before the flip.
 		if (probe::at_least(5))
 		{
-			const areau scissor_region = scaled_scissor(m_ctx->draw_state.scissor, m_ctx->fb.layout,
-				RSX(m_ctx)->resolution_scaling_config);
+			const areau scissor_region = scaled_scissor(m_ctx->draw_state.scissor, m_ctx->fb.layout, RSX(m_ctx)->resolution_scaling_config);
 			draw_record record;
 			record.global_id = ++diagnostic_global_draw_id;
 			record.frame_id = static_cast<u32>(diagnostic_frame_index);
@@ -2782,8 +2722,8 @@ namespace mtl
 			record.subdraw = sub_index;
 			record.command = static_cast<u32>(draw_call.command);
 			record.primitive = static_cast<u32>(draw_call.primitive);
-			record.flags = (input.has_index_buffer ? 1u : 0u) | (input.index_rebase ? 2u : 0u) |
-				(frame.interpreter_active ? 4u : 0u) | (required.second ? 8u : 0u);
+			record.flags = (input.has_index_buffer ? 1u : 0u) | (input.index_rebase ? 2u : 0u) | (frame.interpreter_active ? 4u : 0u) |
+			               (required.second ? 8u : 0u);
 			record.index_type = static_cast<u32>(input.index_type);
 			record.index_count = input.vertex_draw_count;
 			record.index_offset = input.index_offset;
@@ -2809,8 +2749,10 @@ namespace mtl
 			record.fs_constants_offset = params->fs_constants_offset;
 			record.fs_texture_base_index = params->fs_texture_base_index;
 			record.fs_stipple_offset = params->fs_stipple_pattern_offset;
-			record.blend_values_index = (m_ctx->program.fragment_program.ctrl & (RSX_SHADER_CONTROL_PROGRAMMABLE_BLENDING | RSX_SHADER_CONTROL_LOGIC_OP))
-				? frame.constants.blend_values_index() : 0;
+			record.blend_values_index =
+				(m_ctx->program.fragment_program.ctrl & (RSX_SHADER_CONTROL_PROGRAMMABLE_BLENDING | RSX_SHADER_CONTROL_LOGIC_OP)) ?
+					frame.constants.blend_values_index() :
+					0;
 
 			for (u32 target = 0; target < 4; ++target)
 			{
@@ -2892,19 +2834,16 @@ namespace mtl
 				record.tex_format[unit] = static_cast<u32>(tex.format());
 				record.tex_width[unit] = tex.width();
 				record.tex_height[unit] = tex.height();
-				record.tex_sampler_hash[unit] = static_cast<u32>(
-					probe::fnv1a(&frame.fragment_textures[unit].sampler, sizeof(frame.fragment_textures[unit].sampler)));
+				record.tex_sampler_hash[unit] =
+					static_cast<u32>(probe::fnv1a(&frame.fragment_textures[unit].sampler, sizeof(frame.fragment_textures[unit].sampler)));
 
 				// The sampler registers, packed so a difference is visible in the
 				// manifest: a smear is a filter or LOD defect and the identity of
 				// the cached object cannot say which.
 				record.tex_sampler_flags[unit] =
-					(static_cast<u32>(tex.min_filter()) & 0x7) |
-					((static_cast<u32>(tex.mag_filter()) & 0x3) << 3) |
-					((static_cast<u32>(tex.wrap_s()) & 0x7) << 5) |
-					((static_cast<u32>(tex.wrap_t()) & 0x7) << 8) |
-					((static_cast<u32>(tex.wrap_r()) & 0x7) << 11) |
-					((static_cast<u32>(tex.max_aniso()) & 0xf) << 14);
+					(static_cast<u32>(tex.min_filter()) & 0x7) | ((static_cast<u32>(tex.mag_filter()) & 0x3) << 3) |
+					((static_cast<u32>(tex.wrap_s()) & 0x7) << 5) | ((static_cast<u32>(tex.wrap_t()) & 0x7) << 8) |
+					((static_cast<u32>(tex.wrap_r()) & 0x7) << 11) | ((static_cast<u32>(tex.max_aniso()) & 0xf) << 14);
 				record.tex_lod[unit][0] = tex.min_lod();
 				record.tex_lod[unit][1] = tex.max_lod();
 				record.tex_lod[unit][2] = tex.bias();
@@ -2922,20 +2861,20 @@ namespace mtl
 
 			// The hashes are the cheap cross-frame discriminator; the bytes are in
 			// the dump, so a hash only has to answer "did this input change".
-			record.hash_persistent = (persistent_data && required.first)
-				? static_cast<u32>(probe::fnv1a(persistent_data, required.first)) : 0;
-			record.hash_volatile = (volatile_data && required.second)
-				? static_cast<u32>(probe::fnv1a(volatile_data, required.second)) : 0;
+			record.hash_persistent =
+				(persistent_data && required.first) ? static_cast<u32>(probe::fnv1a(persistent_data, required.first)) : 0;
+			record.hash_volatile = (volatile_data && required.second) ? static_cast<u32>(probe::fnv1a(volatile_data, required.second)) : 0;
 
 			const void* index_data = frame.constants.index_ring().data();
-			record.hash_index = (index_data && input.index_length)
-				? static_cast<u32>(probe::fnv1a(static_cast<const u8*>(index_data) + input.index_offset, input.index_length)) : 0;
+			record.hash_index =
+				(index_data && input.index_length) ?
+					static_cast<u32>(probe::fnv1a(static_cast<const u8*>(index_data) + input.index_offset, input.index_length)) :
+					0;
 
 			const vec4_block* xform = frame.constants.transform_constants_data();
 			// Block index 0 is a valid block, so it is not a validity test (the
 			// same mistake the fragment-constant sites below had).
-			record.hash_xform = xform
-				? static_cast<u32>(probe::fnv1a(xform + params->xform_constants_offset, 4 * sizeof(vec4_block))) : 0;
+			record.hash_xform = xform ? static_cast<u32>(probe::fnv1a(xform + params->xform_constants_offset, 4 * sizeof(vec4_block))) : 0;
 
 			const usz fragment_constant_count = frame.compiled_fragment ? frame.compiled_fragment->constant_offsets.size() : 0;
 			const vec4_block* fragment_constants = frame.constants.fragment_constants_data();
@@ -2943,8 +2882,10 @@ namespace mtl
 			// of a slot.  It is not a presence bit: a program whose constants are the
 			// first allocation of the frame has offset 0 and is exactly the program
 			// that has to be described.  The count is the presence test.
-			record.hash_fragment_constants = (fragment_constants && fragment_constant_count)
-				? static_cast<u32>(probe::fnv1a(fragment_constants + params->fs_constants_offset, fragment_constant_count * sizeof(vec4_block))) : 0;
+			record.hash_fragment_constants = (fragment_constants && fragment_constant_count) ?
+			                                     static_cast<u32>(probe::fnv1a(fragment_constants + params->fs_constants_offset,
+													 fragment_constant_count * sizeof(vec4_block))) :
+			                                     0;
 
 			record.hash_sampler = static_cast<u32>(probe::fnv1a(sampler, sampler_info_count * sizeof(sampler_info)));
 
@@ -2999,34 +2940,37 @@ namespace mtl
 					std::memcpy(&tail[4], &block[fragment_constant_count - 1], 16);
 				}
 
-				MTL_NOTE(5, "Metal 4: world draw %u fp %u ucode %u+%u fc count %u index %u base 0x%llx tail %08x %08x %08x %08x / %08x %08x %08x %08x target 0x%x fmt 0x%x %ux%u depth 0x%x fmt 0x%x vp %.2f %.2f %.2f %.2f scissor %u,%u,%u,%u blend 0x%x depth 0x%x raster 0x%x",
-					record.global_id, record.fp_id, m_ctx->program.fragment_program.offset,
-					m_ctx->program.fragment_program.ucode_length,
+				MTL_NOTE(5,
+					"Metal 4: world draw %u fp %u ucode %u+%u fc count %u index %u base 0x%llx tail %08x %08x %08x %08x / %08x %08x %08x "
+				    "%08x target 0x%x fmt 0x%x %ux%u depth 0x%x fmt 0x%x vp %.2f %.2f %.2f %.2f scissor %u,%u,%u,%u blend 0x%x depth 0x%x "
+				    "raster 0x%x",
+					record.global_id, record.fp_id, m_ctx->program.fragment_program.offset, m_ctx->program.fragment_program.ucode_length,
 					static_cast<u32>(fragment_constant_count), record.fs_constants_offset,
-					static_cast<unsigned long long>(frame.constants.fragment_constants_address()),
-					tail[0], tail[1], tail[2], tail[3], tail[4], tail[5], tail[6], tail[7],
-					record.color_target[0], record.color_format, record.width, record.height,
-					record.depth_target, record.depth_format,
-					static_cast<f64>(record.viewport[0]), static_cast<f64>(record.viewport[1]),
-					static_cast<f64>(record.viewport[2]), static_cast<f64>(record.viewport[3]),
-					record.scissor[0], record.scissor[1], record.scissor[2], record.scissor[3],
-					record.blend_hash, record.depth_hash, record.raster_hash);
+					static_cast<unsigned long long>(frame.constants.fragment_constants_address()), tail[0], tail[1], tail[2], tail[3],
+					tail[4], tail[5], tail[6], tail[7], record.color_target[0], record.color_format, record.width, record.height,
+					record.depth_target, record.depth_format, static_cast<f64>(record.viewport[0]), static_cast<f64>(record.viewport[1]),
+					static_cast<f64>(record.viewport[2]), static_cast<f64>(record.viewport[3]), record.scissor[0], record.scissor[1],
+					record.scissor[2], record.scissor[3], record.blend_hash, record.depth_hash, record.raster_hash);
 
 				// TODO(excise): level 5; the same tail as numbers.  The words are
 				// the f32 the shader fetches (the buffer is post-fill), so `f` is
 				// what the epilogue multiplies by; `want` is the 32-bit reversal of
 				// that word, which is the value the guest animates.  Printing both
 				// keeps the class of this draw readable without an offline decode.
-				MTL_NOTE(5, "Metal 4: world tail %u f %.6g %.6g %.6g %.6g / %.6g %.6g %.6g %.6g want %.6g %.6g %.6g %.6g / %.6g %.6g %.6g %.6g",
-					record.global_id,
-					static_cast<f64>(std::bit_cast<f32>(tail[0])), static_cast<f64>(std::bit_cast<f32>(tail[1])),
+				MTL_NOTE(5,
+					"Metal 4: world tail %u f %.6g %.6g %.6g %.6g / %.6g %.6g %.6g %.6g want %.6g %.6g %.6g %.6g / %.6g %.6g %.6g %.6g",
+					record.global_id, static_cast<f64>(std::bit_cast<f32>(tail[0])), static_cast<f64>(std::bit_cast<f32>(tail[1])),
 					static_cast<f64>(std::bit_cast<f32>(tail[2])), static_cast<f64>(std::bit_cast<f32>(tail[3])),
 					static_cast<f64>(std::bit_cast<f32>(tail[4])), static_cast<f64>(std::bit_cast<f32>(tail[5])),
 					static_cast<f64>(std::bit_cast<f32>(tail[6])), static_cast<f64>(std::bit_cast<f32>(tail[7])),
-					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[0]))), static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[1]))),
-					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[2]))), static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[3]))),
-					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[4]))), static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[5]))),
-					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[6]))), static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[7]))));
+					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[0]))),
+					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[1]))),
+					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[2]))),
+					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[3]))),
+					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[4]))),
+					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[5]))),
+					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[6]))),
+					static_cast<f64>(std::bit_cast<f32>(std::byteswap(tail[7]))));
 
 				char textures[640];
 				usz used = std::snprintf(textures, sizeof(textures), "Metal 4: world draw %u textures", record.global_id);
@@ -3035,10 +2979,8 @@ namespace mtl
 				{
 					if (record.tex_addr[unit])
 					{
-						used += std::snprintf(textures + used, sizeof(textures) - used,
-							" t%u=0x%x/f0x%x/%ux%u/tid0x%llx",
-							unit, record.tex_addr[unit], record.tex_format[unit],
-							record.tex_width[unit], record.tex_height[unit],
+						used += std::snprintf(textures + used, sizeof(textures) - used, " t%u=0x%x/f0x%x/%ux%u/tid0x%llx", unit,
+							record.tex_addr[unit], record.tex_format[unit], record.tex_width[unit], record.tex_height[unit],
 							static_cast<unsigned long long>(record.texture_id[unit]));
 					}
 				}
@@ -3059,9 +3001,10 @@ namespace mtl
 
 					std::memcpy(head, block, quads * sizeof(vec4_block));
 
-					MTL_NOTE(5, "Metal 4: world fc %u fp %u quads %u head %08x %08x %08x %08x / %08x %08x %08x %08x / %08x %08x %08x %08x / %08x %08x %08x %08x",
-						record.global_id, record.fp_id, quads,
-						head[0], head[1], head[2], head[3], head[4], head[5], head[6], head[7],
+					MTL_NOTE(5,
+						"Metal 4: world fc %u fp %u quads %u head %08x %08x %08x %08x / %08x %08x %08x %08x / %08x %08x %08x %08x / %08x "
+					    "%08x %08x %08x",
+						record.global_id, record.fp_id, quads, head[0], head[1], head[2], head[3], head[4], head[5], head[6], head[7],
 						head[8], head[9], head[10], head[11], head[12], head[13], head[14], head[15]);
 				}
 
@@ -3071,14 +3014,13 @@ namespace mtl
 				const auto& blend = m_ctx->draw_state.blend;
 				const auto& mask = blend.color_mask[0];
 
-				MTL_NOTE(5, "Metal 4: world state %u fp %u write mask %u%u%u%u blend mask 0x%x src %u/%u dst %u/%u eq %u/%u dither %u logic 0x%x ring %s",
-					record.global_id, record.fp_id,
-					mask.r ? 1u : 0u, mask.g ? 1u : 0u, mask.b ? 1u : 0u, mask.a ? 1u : 0u,
-					static_cast<u32>(blend.enable_mask),
-					static_cast<u32>(blend.sfactor_rgb), static_cast<u32>(blend.sfactor_a),
-					static_cast<u32>(blend.dfactor_rgb), static_cast<u32>(blend.dfactor_a),
-					static_cast<u32>(blend.equation_rgb), static_cast<u32>(blend.equation_a),
-					blend.dither_enabled ? 1u : 0u,
+				MTL_NOTE(5,
+					"Metal 4: world state %u fp %u write mask %u%u%u%u blend mask 0x%x src %u/%u dst %u/%u eq %u/%u dither %u logic 0x%x "
+				    "ring %s",
+					record.global_id, record.fp_id, mask.r ? 1u : 0u, mask.g ? 1u : 0u, mask.b ? 1u : 0u, mask.a ? 1u : 0u,
+					static_cast<u32>(blend.enable_mask), static_cast<u32>(blend.sfactor_rgb), static_cast<u32>(blend.sfactor_a),
+					static_cast<u32>(blend.dfactor_rgb), static_cast<u32>(blend.dfactor_a), static_cast<u32>(blend.equation_rgb),
+					static_cast<u32>(blend.equation_a), blend.dither_enabled ? 1u : 0u,
 					blend.logic_op_enabled ? static_cast<u32>(blend.logic_operation) : 0u,
 					frame.fragment_constants_ring == frame.constants.fragment_constants_address() ? "same" : "stale");
 			}
@@ -3094,22 +3036,26 @@ namespace mtl
 			const u32 geometry = diagnostic_geometry - 1;
 
 			// TODO(excise): level 5; sampled byte dump.
-			MTL_NOTE(5, "Metal 4: geometry %u, primitive %u, min %u, max %u, base %u, count %u, draw count %u, rebase %u, index buffer %u type %u offset %u length %u, required %u/%u",
+			MTL_NOTE(5,
+				"Metal 4: geometry %u, primitive %u, min %u, max %u, base %u, count %u, draw count %u, rebase %u, index buffer %u type %u "
+			    "offset %u length %u, required %u/%u",
 				geometry, static_cast<u32>(draw_call.primitive), input.min_index, input.max_index, vertex_base, vertex_count,
-				input.vertex_draw_count, input.index_rebase ? 1u : 0u, input.has_index_buffer ? 1u : 0u,
-				static_cast<u32>(input.index_type), input.index_offset, input.index_length, required.first, required.second);
+				input.vertex_draw_count, input.index_rebase ? 1u : 0u, input.has_index_buffer ? 1u : 0u, static_cast<u32>(input.index_type),
+				input.index_offset, input.index_length, required.first, required.second);
 
 			// TODO(excise): level 5; sampled byte dump.
-			MTL_NOTE(5, "Metal 4: geometry %u, attribute mask 0x%x, blocks %u, volatile blocks %u, registers %u, branch bits 0x%x, z %.4f..%.4f, point %.3f",
+			MTL_NOTE(5,
+				"Metal 4: geometry %u, attribute mask 0x%x, blocks %u, volatile blocks %u, registers %u, branch bits 0x%x, z %.4f..%.4f, "
+			    "point %.3f",
 				geometry, frame.vertex_layout.attribute_mask, static_cast<u32>(frame.vertex_layout.interleaved_blocks.size()),
-				static_cast<u32>(frame.vertex_layout.volatile_blocks.size()), static_cast<u32>(frame.vertex_layout.referenced_registers.size()),
-				context->transform_branch_bits, static_cast<f64>(context->z_near), static_cast<f64>(context->z_far),
-				static_cast<f64>(context->point_size));
+				static_cast<u32>(frame.vertex_layout.volatile_blocks.size()),
+				static_cast<u32>(frame.vertex_layout.referenced_registers.size()), context->transform_branch_bits,
+				static_cast<f64>(context->z_near), static_cast<f64>(context->z_far), static_cast<f64>(context->point_size));
 
 			// TODO(excise): level 5; sampled byte dump.
-			MTL_NOTE(5, "Metal 4: geometry %u, scale offset %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f",
-				geometry,
-				static_cast<f64>(context->scale_offset_mat[0]), static_cast<f64>(context->scale_offset_mat[1]),
+			MTL_NOTE(5,
+				"Metal 4: geometry %u, scale offset %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f",
+				geometry, static_cast<f64>(context->scale_offset_mat[0]), static_cast<f64>(context->scale_offset_mat[1]),
 				static_cast<f64>(context->scale_offset_mat[2]), static_cast<f64>(context->scale_offset_mat[3]),
 				static_cast<f64>(context->scale_offset_mat[4]), static_cast<f64>(context->scale_offset_mat[5]),
 				static_cast<f64>(context->scale_offset_mat[6]), static_cast<f64>(context->scale_offset_mat[7]),
@@ -3123,7 +3069,9 @@ namespace mtl
 				const auto& block = *frame.vertex_layout.interleaved_blocks[block_index];
 
 				// TODO(excise): level 5; sampled byte dump.
-				MTL_NOTE(5, "Metal 4: geometry %u, block %u, stride %u, base offset %u, location %u, address 0x%x, interleaved %u, single vertex %u, range %u..%u, attributes %u",
+				MTL_NOTE(5,
+					"Metal 4: geometry %u, block %u, stride %u, base offset %u, location %u, address 0x%x, interleaved %u, single vertex "
+				    "%u, range %u..%u, attributes %u",
 					geometry, static_cast<u32>(block_index), static_cast<u32>(block.attribute_stride), block.base_offset,
 					static_cast<u32>(block.memory_location), block.real_offset_address, block.interleaved ? 1u : 0u,
 					block.single_vertex ? 1u : 0u, block.vertex_range.first, block.vertex_range.second,
@@ -3132,48 +3080,51 @@ namespace mtl
 				for (const auto& attribute : block.locations)
 				{
 					// TODO(excise): level 5; sampled byte dump.
-					MTL_NOTE(5, "Metal 4: geometry %u, block %u, attribute %u, modulo %u, frequency %u",
-						geometry, static_cast<u32>(block_index), static_cast<u32>(attribute.index),
-						attribute.modulo ? 1u : 0u, static_cast<u32>(attribute.frequency));
+					MTL_NOTE(5, "Metal 4: geometry %u, block %u, attribute %u, modulo %u, frequency %u", geometry,
+						static_cast<u32>(block_index), static_cast<u32>(attribute.index), attribute.modulo ? 1u : 0u,
+						static_cast<u32>(attribute.frequency));
 				}
 
 				const u32 first = block.real_offset_address + (block.single_vertex ? 0 : vertex_base * block.attribute_stride);
 				// TODO(excise): level 5; sampled byte dump.
-				MTL_NOTE(5, "Metal 4: geometry %u, block %u, guest 0x%x: %s",
-					geometry, static_cast<u32>(block_index), first, dump_guest(first, 16).c_str());
+				MTL_NOTE(5, "Metal 4: geometry %u, block %u, guest 0x%x: %s", geometry, static_cast<u32>(block_index), first,
+					dump_guest(first, 16).c_str());
 			}
 
 			// TODO(excise): level 5; sampled byte dump.
-			MTL_NOTE(5, "Metal 4: geometry %u, persistent stream %u bytes at %u: %s",
-				geometry, required.first, persistent_base, dump_bytes(persistent_data, std::min<usz>(required.first, 96)).c_str());
+			MTL_NOTE(5, "Metal 4: geometry %u, persistent stream %u bytes at %u: %s", geometry, required.first, persistent_base,
+				dump_bytes(persistent_data, std::min<usz>(required.first, 96)).c_str());
 			// TODO(excise): level 5; sampled byte dump.
-			MTL_NOTE(5, "Metal 4: geometry %u, volatile stream %u bytes at %u: %s",
-				geometry, required.second, volatile_base, dump_bytes(volatile_data, std::min<usz>(required.second, 96)).c_str());
+			MTL_NOTE(5, "Metal 4: geometry %u, volatile stream %u bytes at %u: %s", geometry, required.second, volatile_base,
+				dump_bytes(volatile_data, std::min<usz>(required.second, 96)).c_str());
 
 			for (u32 index = 0; index < 16; ++index)
 			{
 				// TODO(excise): level 5; sampled byte dump.
-				MTL_NOTE(5, "Metal 4: geometry %u, attribute %u, placement %u, attrib_data %d %d",
-					geometry, index, static_cast<u32>(frame.vertex_layout.attribute_placement[index]),
-					params->attrib_data[index][0], params->attrib_data[index][1]);
+				MTL_NOTE(5, "Metal 4: geometry %u, attribute %u, placement %u, attrib_data %d %d", geometry, index,
+					static_cast<u32>(frame.vertex_layout.attribute_placement[index]), params->attrib_data[index][0],
+					params->attrib_data[index][1]);
 			}
 
 			// TODO(excise): level 5; sampled byte dump.
-			MTL_NOTE(5, "Metal 4: geometry %u, pass colors %u size %ux%u, base index %u, index offset %u, xform %u, vs context %u, fs context %u, fs texture base %u",
-				geometry, frame.attachments.color_count(), frame.attachments.width(), frame.attachments.height(),
-				params->vertex_base_index, params->vertex_index_offset, params->xform_constants_offset,
-				params->vs_context_offset, params->fs_context_offset, params->fs_texture_base_index);
+			MTL_NOTE(5,
+				"Metal 4: geometry %u, pass colors %u size %ux%u, base index %u, index offset %u, xform %u, vs context %u, fs context %u, "
+			    "fs texture base %u",
+				geometry, frame.attachments.color_count(), frame.attachments.width(), frame.attachments.height(), params->vertex_base_index,
+				params->vertex_index_offset, params->xform_constants_offset, params->vs_context_offset, params->fs_context_offset,
+				params->fs_texture_base_index);
 
 			// TODO(excise): level 5; sampled byte dump.
-			MTL_NOTE(5, "Metal 4: geometry %u, vertex program base 0x%x output mask 0x%x ctrl 0x%x, fragment ctrl 0x%x ucode %u, compiled vertex %u mask 0x%x, compiled fragment %u mask 0x%x, rop control 0x%x, alpha ref %.4f",
-				geometry,
-				m_ctx->program.vertex_program.base_address, m_ctx->program.vertex_program.output_mask, m_ctx->program.vertex_program.ctrl,
-				m_ctx->program.fragment_program.ctrl, m_ctx->program.fragment_program.ucode_length,
+			MTL_NOTE(5,
+				"Metal 4: geometry %u, vertex program base 0x%x output mask 0x%x ctrl 0x%x, fragment ctrl 0x%x ucode %u, compiled vertex "
+			    "%u mask 0x%x, compiled fragment %u mask 0x%x, rop control 0x%x, alpha ref %.4f",
+				geometry, m_ctx->program.vertex_program.base_address, m_ctx->program.vertex_program.output_mask,
+				m_ctx->program.vertex_program.ctrl, m_ctx->program.fragment_program.ctrl, m_ctx->program.fragment_program.ucode_length,
 				frame.compiled_vertex ? frame.compiled_vertex->id : 0u,
 				frame.compiled_vertex ? frame.compiled_vertex->color_output_mask : 0u,
 				frame.compiled_fragment ? frame.compiled_fragment->id : 0u,
-				frame.compiled_fragment ? frame.compiled_fragment->color_output_mask : 0u,
-				fragment->rop_control, static_cast<f64>(fragment->alpha_ref));
+				frame.compiled_fragment ? frame.compiled_fragment->color_output_mask : 0u, fragment->rop_control,
+				static_cast<f64>(fragment->alpha_ref));
 		}
 #endif // MTL_DEBUG_LOGS
 
@@ -3192,25 +3143,27 @@ namespace mtl
 				const sampler_info& info = sampler[unit];
 
 				// TODO(excise): level 3; per-event trace line.
-				MTL_NOTE(3, "Metal 4: unit %u, base %u, scale %.6f %.6f %.6f, bias %.6f %.6f %.6f, clamp %.4f %.4f %.4f %.4f, remap 0x%x, control 0x%x",
-					unit, params->fs_texture_base_index,
-					static_cast<f64>(info.scale[0]), static_cast<f64>(info.scale[1]), static_cast<f64>(info.scale[2]),
-					static_cast<f64>(info.bias[0]), static_cast<f64>(info.bias[1]), static_cast<f64>(info.bias[2]),
-					static_cast<f64>(info.clamp_min[0]), static_cast<f64>(info.clamp_min[1]),
-					static_cast<f64>(info.clamp_max[0]), static_cast<f64>(info.clamp_max[1]),
-					info.remap, info.control);
+				MTL_NOTE(3,
+					"Metal 4: unit %u, base %u, scale %.6f %.6f %.6f, bias %.6f %.6f %.6f, clamp %.4f %.4f %.4f %.4f, remap 0x%x, control "
+				    "0x%x",
+					unit, params->fs_texture_base_index, static_cast<f64>(info.scale[0]), static_cast<f64>(info.scale[1]),
+					static_cast<f64>(info.scale[2]), static_cast<f64>(info.bias[0]), static_cast<f64>(info.bias[1]),
+					static_cast<f64>(info.bias[2]), static_cast<f64>(info.clamp_min[0]), static_cast<f64>(info.clamp_min[1]),
+					static_cast<f64>(info.clamp_max[0]), static_cast<f64>(info.clamp_max[1]), info.remap, info.control);
 			}
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: fragment context, rop 0x%x, alpha ref %.4f, fog %.4f %.4f mode %u, wpos %.4f %.4f %.4f, fs context %u, vs context %u, xform %u",
-				fragment->rop_control, static_cast<f64>(fragment->alpha_ref),
-				static_cast<f64>(fragment->fog_param0), static_cast<f64>(fragment->fog_param1), fragment->fog_mode,
-				static_cast<f64>(fragment->wpos_scale), static_cast<f64>(fragment->wpos_bias[0]), static_cast<f64>(fragment->wpos_bias[1]),
-				params->fs_context_offset, params->vs_context_offset, params->xform_constants_offset);
+			MTL_NOTE(3,
+				"Metal 4: fragment context, rop 0x%x, alpha ref %.4f, fog %.4f %.4f mode %u, wpos %.4f %.4f %.4f, fs context %u, vs "
+			    "context %u, xform %u",
+				fragment->rop_control, static_cast<f64>(fragment->alpha_ref), static_cast<f64>(fragment->fog_param0),
+				static_cast<f64>(fragment->fog_param1), fragment->fog_mode, static_cast<f64>(fragment->wpos_scale),
+				static_cast<f64>(fragment->wpos_bias[0]), static_cast<f64>(fragment->wpos_bias[1]), params->fs_context_offset,
+				params->vs_context_offset, params->xform_constants_offset);
 
-			const u32 stride = frame.vertex_layout.interleaved_blocks.empty()
-				? 0u
-				: static_cast<u32>(frame.vertex_layout.interleaved_blocks[0]->attribute_stride);
+			const u32 stride = frame.vertex_layout.interleaved_blocks.empty() ?
+			                       0u :
+			                       static_cast<u32>(frame.vertex_layout.interleaved_blocks[0]->attribute_stride);
 
 			if (persistent_data && stride)
 			{
@@ -3223,10 +3176,9 @@ namespace mtl
 
 					for (u32 channel = 0; channel < 3; ++channel)
 					{
-						const u32 word = (static_cast<u32>(source[channel * 4 + 0]) << 24)
-							| (static_cast<u32>(source[channel * 4 + 1]) << 16)
-							| (static_cast<u32>(source[channel * 4 + 2]) << 8)
-							| static_cast<u32>(source[channel * 4 + 3]);
+						const u32 word = (static_cast<u32>(source[channel * 4 + 0]) << 24) |
+						                 (static_cast<u32>(source[channel * 4 + 1]) << 16) |
+						                 (static_cast<u32>(source[channel * 4 + 2]) << 8) | static_cast<u32>(source[channel * 4 + 3]);
 						std::memcpy(&in_pos[channel], &word, 4);
 					}
 
@@ -3236,11 +3188,10 @@ namespace mtl
 					// use.  A position format of four components would take its w from
 					// the fourth word, so the word is printed next to the forced 1.0.
 					const u8* raw = stream + static_cast<usz>(vertex) * stride;
-					const auto be_float = [](const u8* source, u32 index) {
-						const u32 word = (static_cast<u32>(source[index * 4 + 0]) << 24)
-							| (static_cast<u32>(source[index * 4 + 1]) << 16)
-							| (static_cast<u32>(source[index * 4 + 2]) << 8)
-							| static_cast<u32>(source[index * 4 + 3]);
+					const auto be_float = [](const u8* source, u32 index)
+					{
+						const u32 word = (static_cast<u32>(source[index * 4 + 0]) << 24) | (static_cast<u32>(source[index * 4 + 1]) << 16) |
+						                 (static_cast<u32>(source[index * 4 + 2]) << 8) | static_cast<u32>(source[index * 4 + 3]);
 						f32 value = 0.0f;
 						std::memcpy(&value, &word, 4);
 						return value;
@@ -3263,12 +3214,12 @@ namespace mtl
 					const f64 w = static_cast<f64>(clip[3]);
 
 					// TODO(excise): level 5; sampled byte dump.
-					MTL_NOTE(5, "Metal 4: vertex %u, guest %.4f %.4f %.4f, clip %.4f %.4f %.4f %.4f, ndc %.4f %.4f %.4f, raw w %.4f tc %.4f",
-						vertex,
-						static_cast<f64>(in_pos[0]), static_cast<f64>(in_pos[1]), static_cast<f64>(in_pos[2]),
+					MTL_NOTE(5,
+						"Metal 4: vertex %u, guest %.4f %.4f %.4f, clip %.4f %.4f %.4f %.4f, ndc %.4f %.4f %.4f, raw w %.4f tc %.4f",
+						vertex, static_cast<f64>(in_pos[0]), static_cast<f64>(in_pos[1]), static_cast<f64>(in_pos[2]),
 						static_cast<f64>(clip[0]), static_cast<f64>(clip[1]), static_cast<f64>(clip[2]), static_cast<f64>(clip[3]),
-						static_cast<f64>(clip[0]) / w, static_cast<f64>(clip[1]) / w, static_cast<f64>(clip[2]) / w,
-						static_cast<f64>(raw3), static_cast<f64>(raw4));
+						static_cast<f64>(clip[0]) / w, static_cast<f64>(clip[1]) / w, static_cast<f64>(clip[2]) / w, static_cast<f64>(raw3),
+						static_cast<f64>(raw4));
 				}
 			}
 		}
@@ -3282,24 +3233,24 @@ namespace mtl
 		if (diagnostic_capture_active())
 		{
 			const usz fragment_constant_count = frame.compiled_fragment ? frame.compiled_fragment->constant_offsets.size() : 0;
-			const u32 capture_stride = frame.vertex_layout.interleaved_blocks.empty()
-				? 0u
-				: static_cast<u32>(frame.vertex_layout.interleaved_blocks[0]->attribute_stride);
+			const u32 capture_stride = frame.vertex_layout.interleaved_blocks.empty() ?
+			                               0u :
+			                               static_cast<u32>(frame.vertex_layout.interleaved_blocks[0]->attribute_stride);
 
-			MTL_NOTE(5, "Metal 4: capture geometry frame %llu, primitive %u count %u base %u, vp %u fp %u, fp constants %llu fs offset %u, textures dims 0x%x shadow 0x%x redirect 0x%x msaa 0x%x, rop 0x%x alpha %.4f, fog %.4f %.4f mode %u, wpos %.4f %.4f %.4f, attr mask 0x%x blocks %u stride %u",
-				static_cast<unsigned long long>(diagnostic_frame_index),
-				static_cast<u32>(draw_call.primitive), vertex_count, vertex_base,
-				frame.compiled_vertex ? frame.compiled_vertex->id : 0u,
-				frame.compiled_fragment ? frame.compiled_fragment->id : 0u,
+			MTL_NOTE(5,
+				"Metal 4: capture geometry frame %llu, primitive %u count %u base %u, vp %u fp %u, fp constants %llu fs offset %u, "
+			    "textures dims 0x%x shadow 0x%x redirect 0x%x msaa 0x%x, rop 0x%x alpha %.4f, fog %.4f %.4f mode %u, wpos %.4f %.4f %.4f, "
+			    "attr mask 0x%x blocks %u stride %u",
+				static_cast<unsigned long long>(diagnostic_frame_index), static_cast<u32>(draw_call.primitive), vertex_count, vertex_base,
+				frame.compiled_vertex ? frame.compiled_vertex->id : 0u, frame.compiled_fragment ? frame.compiled_fragment->id : 0u,
 				static_cast<unsigned long long>(fragment_constant_count), params->fs_constants_offset,
 				m_ctx->program.fragment_program.texture_state.texture_dimensions,
 				m_ctx->program.fragment_program.texture_state.shadow_textures,
 				m_ctx->program.fragment_program.texture_state.redirected_textures,
-				m_ctx->program.fragment_program.texture_state.multisampled_textures,
-				fragment->rop_control, static_cast<f64>(fragment->alpha_ref),
-				static_cast<f64>(fragment->fog_param0), static_cast<f64>(fragment->fog_param1), fragment->fog_mode,
-				static_cast<f64>(fragment->wpos_scale), static_cast<f64>(fragment->wpos_bias[0]), static_cast<f64>(fragment->wpos_bias[1]),
-				frame.vertex_layout.attribute_mask,
+				m_ctx->program.fragment_program.texture_state.multisampled_textures, fragment->rop_control,
+				static_cast<f64>(fragment->alpha_ref), static_cast<f64>(fragment->fog_param0), static_cast<f64>(fragment->fog_param1),
+				fragment->fog_mode, static_cast<f64>(fragment->wpos_scale), static_cast<f64>(fragment->wpos_bias[0]),
+				static_cast<f64>(fragment->wpos_bias[1]), frame.vertex_layout.attribute_mask,
 				static_cast<u32>(frame.vertex_layout.interleaved_blocks.size()), capture_stride);
 
 			// TODO(excise): level 5; the vertex description of the captured draw.
@@ -3308,29 +3259,30 @@ namespace mtl
 			// descriptor the GPU decodes.  A descriptor that reads four components
 			// where the stream holds three supplies a fetched w the trace hides, and
 			// a zero w clips the whole quad.
-			MTL_NOTE(5, "Metal 4: capture input frame %llu, indexed %u draw count %u index offset %u length %u rebase %u, vertex base %u count %u, persistent %u volatile %u, required %u/%u, attrib0 %d %d, attrib8 %d %d",
-				static_cast<unsigned long long>(diagnostic_frame_index),
-				input.has_index_buffer ? 1u : 0u, input.vertex_draw_count,
-				input.index_offset, input.index_length, input.index_rebase ? 1u : 0u,
-				vertex_base, vertex_count, persistent_base, volatile_base,
-				static_cast<u32>(required.first), static_cast<u32>(required.second),
-				params->attrib_data[0][0], params->attrib_data[0][1],
-				params->attrib_data[8][0], params->attrib_data[8][1]);
+			MTL_NOTE(5,
+				"Metal 4: capture input frame %llu, indexed %u draw count %u index offset %u length %u rebase %u, vertex base %u count %u, "
+			    "persistent %u volatile %u, required %u/%u, attrib0 %d %d, attrib8 %d %d",
+				static_cast<unsigned long long>(diagnostic_frame_index), input.has_index_buffer ? 1u : 0u, input.vertex_draw_count,
+				input.index_offset, input.index_length, input.index_rebase ? 1u : 0u, vertex_base, vertex_count, persistent_base,
+				volatile_base, static_cast<u32>(required.first), static_cast<u32>(required.second), params->attrib_data[0][0],
+				params->attrib_data[0][1], params->attrib_data[8][0], params->attrib_data[8][1]);
 
 			// TODO(excise): level 5; the matrix and clip range that scale the captured
 			// draw.  The trace applies the matrix but never prints it, so a degenerate
 			// z row cannot be told from a z of zero.
-			MTL_NOTE(5, "Metal 4: capture context frame %llu, z %.4f..%.4f, scale offset %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f",
-				static_cast<unsigned long long>(diagnostic_frame_index),
-				static_cast<f64>(context->z_near), static_cast<f64>(context->z_far),
-				static_cast<f64>(context->scale_offset_mat[0]), static_cast<f64>(context->scale_offset_mat[1]),
-				static_cast<f64>(context->scale_offset_mat[2]), static_cast<f64>(context->scale_offset_mat[3]),
-				static_cast<f64>(context->scale_offset_mat[4]), static_cast<f64>(context->scale_offset_mat[5]),
-				static_cast<f64>(context->scale_offset_mat[6]), static_cast<f64>(context->scale_offset_mat[7]),
-				static_cast<f64>(context->scale_offset_mat[8]), static_cast<f64>(context->scale_offset_mat[9]),
-				static_cast<f64>(context->scale_offset_mat[10]), static_cast<f64>(context->scale_offset_mat[11]),
-				static_cast<f64>(context->scale_offset_mat[12]), static_cast<f64>(context->scale_offset_mat[13]),
-				static_cast<f64>(context->scale_offset_mat[14]), static_cast<f64>(context->scale_offset_mat[15]));
+			MTL_NOTE(5,
+				"Metal 4: capture context frame %llu, z %.4f..%.4f, scale offset %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f "
+			    "%.4f %.4f | %.4f %.4f %.4f %.4f",
+				static_cast<unsigned long long>(diagnostic_frame_index), static_cast<f64>(context->z_near),
+				static_cast<f64>(context->z_far), static_cast<f64>(context->scale_offset_mat[0]),
+				static_cast<f64>(context->scale_offset_mat[1]), static_cast<f64>(context->scale_offset_mat[2]),
+				static_cast<f64>(context->scale_offset_mat[3]), static_cast<f64>(context->scale_offset_mat[4]),
+				static_cast<f64>(context->scale_offset_mat[5]), static_cast<f64>(context->scale_offset_mat[6]),
+				static_cast<f64>(context->scale_offset_mat[7]), static_cast<f64>(context->scale_offset_mat[8]),
+				static_cast<f64>(context->scale_offset_mat[9]), static_cast<f64>(context->scale_offset_mat[10]),
+				static_cast<f64>(context->scale_offset_mat[11]), static_cast<f64>(context->scale_offset_mat[12]),
+				static_cast<f64>(context->scale_offset_mat[13]), static_cast<f64>(context->scale_offset_mat[14]),
+				static_cast<f64>(context->scale_offset_mat[15]));
 		}
 #endif // MTL_DEBUG_LOGS
 
@@ -3348,16 +3300,15 @@ namespace mtl
 		binds.vertex_constants = transform_constants_ring;
 		// The rings may have grown since this subdraw was staged.  Bind the buffer
 		// this subdraw's offsets were reserved in, not the clause's last one.
-		binds.vertex_persistent_stream = MTL::ResourceID{ persistent_stream_id };
-		binds.vertex_volatile_stream = MTL::ResourceID{ volatile_stream_id };
+		binds.vertex_persistent_stream = MTL::ResourceID{persistent_stream_id};
+		binds.vertex_volatile_stream = MTL::ResourceID{volatile_stream_id};
 		binds.vertex_draw_parameters = frame.constants.draw_parameters_address();
 		binds.vertex_draw_params = frame.constants.vertex_draw_params_block_address();
 		// The vertex stage always declares the predicate slot, so it always
 		// receives a valid word.  Outside a conditional region that word is all
 		// ones; inside one it is the newest query's visibility counter.
-		binds.conditional_render_predicate = m_conditional_render_predicate
-			? m_conditional_render_predicate
-			: frame.zcull_control.predicate_default_address();
+		binds.conditional_render_predicate =
+			m_conditional_render_predicate ? m_conditional_render_predicate : frame.zcull_control.predicate_default_address();
 		binds.instancing_lookup = frame.instancing_lookup;
 		binds.instancing_constants = frame.instancing_constants;
 		binds.fragment_constants = frame.constants.fragment_constants_address();
@@ -3383,9 +3334,11 @@ namespace mtl
 			const u64 vsc = static_cast<u64>(binds.vertex_context);
 			const u64 fsc = static_cast<u64>(binds.fragment_state);
 
-			MTL_NOTE(5, "Metal 4: capture binds frame %llu, vc 0x%llx index %u -> 0x%llx, fc 0x%llx index %u -> 0x%llx, fs ctx 0x%llx index %u -> 0x%llx, vs ctx 0x%llx index %u, draw params 0x%llx index %u",
-				static_cast<unsigned long long>(diagnostic_frame_index),
-				static_cast<unsigned long long>(vc), params->xform_constants_offset,
+			MTL_NOTE(5,
+				"Metal 4: capture binds frame %llu, vc 0x%llx index %u -> 0x%llx, fc 0x%llx index %u -> 0x%llx, fs ctx 0x%llx index %u -> "
+			    "0x%llx, vs ctx 0x%llx index %u, draw params 0x%llx index %u",
+				static_cast<unsigned long long>(diagnostic_frame_index), static_cast<unsigned long long>(vc),
+				params->xform_constants_offset,
 				static_cast<unsigned long long>(vc + static_cast<u64>(params->xform_constants_offset) * 16ull),
 				static_cast<unsigned long long>(fc), params->fs_constants_offset,
 				static_cast<unsigned long long>(fc + static_cast<u64>(params->fs_constants_offset) * 16ull),
@@ -3410,13 +3363,10 @@ namespace mtl
 			// emulates.
 			blend->reserved = 0;
 			blend->blend_eqn = pack_blend_pair(
-				static_cast<u32>(m_ctx->register_state->blend_equation_rgb()),
-				static_cast<u32>(m_ctx->register_state->blend_equation_a()));
-			blend->blend_sfactors = pack_blend_pair(
-				static_cast<u32>(m_ctx->register_state->blend_func_sfactor_rgb()),
+				static_cast<u32>(m_ctx->register_state->blend_equation_rgb()), static_cast<u32>(m_ctx->register_state->blend_equation_a()));
+			blend->blend_sfactors = pack_blend_pair(static_cast<u32>(m_ctx->register_state->blend_func_sfactor_rgb()),
 				static_cast<u32>(m_ctx->register_state->blend_func_sfactor_a()));
-			blend->blend_dfactors = pack_blend_pair(
-				static_cast<u32>(m_ctx->register_state->blend_func_dfactor_rgb()),
+			blend->blend_dfactors = pack_blend_pair(static_cast<u32>(m_ctx->register_state->blend_func_dfactor_rgb()),
 				static_cast<u32>(m_ctx->register_state->blend_func_dfactor_a()));
 
 			std::copy(m_ctx->draw_state.blend.constant_color.begin(), m_ctx->draw_state.blend.constant_color.end(), blend->blend_constants);
@@ -3481,12 +3431,10 @@ namespace mtl
 			// The interpreter draws from its own tables, so its compact sampler
 			// arrays never collide with a regular draw's unit bindings in the shared
 			// tables.
-			MTL4::ArgumentTable* const vertex_argument_table = frame.interpreter_active
-				? frame.recorder.interpreter_vertex_table()
-				: frame.recorder.vertex_table();
-			MTL4::ArgumentTable* const fragment_argument_table = frame.interpreter_active
-				? frame.recorder.interpreter_fragment_table()
-				: frame.recorder.fragment_table();
+			MTL4::ArgumentTable* const vertex_argument_table =
+				frame.interpreter_active ? frame.recorder.interpreter_vertex_table() : frame.recorder.vertex_table();
+			MTL4::ArgumentTable* const fragment_argument_table =
+				frame.interpreter_active ? frame.recorder.interpreter_fragment_table() : frame.recorder.fragment_table();
 
 			if (frame.interpreter_active)
 			{
@@ -3534,10 +3482,8 @@ namespace mtl
 					interpreter_fragment.texture_count = count;
 				}
 
-				vertex_written = frame.interpreter_binder.bind_interpreter(
-					vertex_argument_table, true, binds, interpreter_vertex);
-				fragment_written = frame.interpreter_binder.bind_interpreter(
-					fragment_argument_table, false, binds, interpreter_fragment);
+				vertex_written = frame.interpreter_binder.bind_interpreter(vertex_argument_table, true, binds, interpreter_vertex);
+				fragment_written = frame.interpreter_binder.bind_interpreter(fragment_argument_table, false, binds, interpreter_fragment);
 			}
 			else
 			{
@@ -3562,11 +3508,10 @@ namespace mtl
 				if (!diagnostic_encoder_reported)
 				{
 					diagnostic_encoder_reported = true;
-					rsx_log.error("Metal 4: the draw's encoder %p is stale: recorder %p, frame.encoder %p, stamp %u, recorder stamp %u, slot %u, buffer open %u, draw %u",
-						static_cast<void*>(encoder),
-						static_cast<void*>(frame.recorder.current_encoder()),
-						static_cast<void*>(frame.encoder),
-						frame.encoder_stamp, frame.recorder.encoder_stamp(), frame.recorder.slot(),
+					rsx_log.error("Metal 4: the draw's encoder %p is stale: recorder %p, frame.encoder %p, stamp %u, recorder stamp %u, "
+					              "slot %u, buffer open %u, draw %u",
+						static_cast<void*>(encoder), static_cast<void*>(frame.recorder.current_encoder()),
+						static_cast<void*>(frame.encoder), frame.encoder_stamp, frame.recorder.encoder_stamp(), frame.recorder.slot(),
 						frame.recorder.buffer_open() ? 1u : 0u, diagnostic_global_draw_id);
 					frame.recorder.dump_encoder_events("bind on a stale encoder");
 				}
@@ -3631,7 +3576,9 @@ namespace mtl
 		if (diagnostic_binds < 24)
 		{
 			// TODO(excise): level 3; the first subdraw binds of the run only.
-			MTL_NOTE(3, "Metal 4: bind %u, vertex written %u, fragment written %u, vertex texture 0 (0x%llx, 0x%llx), fragment unit 0 (0x%llx, 0x%llx), unit 1 (0x%llx, 0x%llx)",
+			MTL_NOTE(3,
+				"Metal 4: bind %u, vertex written %u, fragment written %u, vertex texture 0 (0x%llx, 0x%llx), fragment unit 0 (0x%llx, "
+			    "0x%llx), unit 1 (0x%llx, 0x%llx)",
 				diagnostic_binds, vertex_written ? 1u : 0u, fragment_written ? 1u : 0u,
 				static_cast<unsigned long long>(binds.vertex_textures[0].texture._impl),
 				static_cast<unsigned long long>(binds.vertex_textures[0].sampler._impl),
@@ -3640,30 +3587,30 @@ namespace mtl
 				static_cast<unsigned long long>(binds.fragment_textures[1].texture._impl),
 				static_cast<unsigned long long>(binds.fragment_textures[1].sampler._impl));
 
-			MTL_NOTE(3, "Metal 4: bind %u, push constant index %u (of %u), draw parameters base 0x%llx, vertex base %u offset %u, xform %u, vs context %u, fs context %u, fs constants %u, fs texture base %u, attrib0 %d %d, attrib8 %d %d",
+			MTL_NOTE(3,
+				"Metal 4: bind %u, push constant index %u (of %u), draw parameters base 0x%llx, vertex base %u offset %u, xform %u, vs "
+			    "context %u, fs context %u, fs constants %u, fs texture base %u, attrib0 %d %d, attrib8 %d %d",
 				diagnostic_binds, *vs_params, frame.constants.draw_parameters_index(),
-				static_cast<unsigned long long>(frame.constants.draw_parameters_address()),
-				params->vertex_base_index, params->vertex_index_offset, params->xform_constants_offset,
-				params->vs_context_offset, params->fs_context_offset, params->fs_constants_offset,
-				params->fs_texture_base_index,
-				params->attrib_data[0][0], params->attrib_data[0][1],
+				static_cast<unsigned long long>(frame.constants.draw_parameters_address()), params->vertex_base_index,
+				params->vertex_index_offset, params->xform_constants_offset, params->vs_context_offset, params->fs_context_offset,
+				params->fs_constants_offset, params->fs_texture_base_index, params->attrib_data[0][0], params->attrib_data[0][1],
 				params->attrib_data[8][0], params->attrib_data[8][1]);
 
 			for (u32 unit = 0; unit < 4; ++unit)
 			{
 				const sampler_info& info = sampler[unit];
 
-				MTL_NOTE(3, "Metal 4: bind %u, texture parameters %u, scale %.4f %.4f %.4f, bias %.4f %.4f %.4f, clamp %.4f %.4f %.4f %.4f, remap 0x%x, control 0x%x",
-					diagnostic_binds, unit,
-					static_cast<f64>(info.scale[0]), static_cast<f64>(info.scale[1]), static_cast<f64>(info.scale[2]),
-					static_cast<f64>(info.bias[0]), static_cast<f64>(info.bias[1]), static_cast<f64>(info.bias[2]),
-					static_cast<f64>(info.clamp_min[0]), static_cast<f64>(info.clamp_min[1]),
-					static_cast<f64>(info.clamp_max[0]), static_cast<f64>(info.clamp_max[1]),
-					info.remap, info.control);
+				MTL_NOTE(3,
+					"Metal 4: bind %u, texture parameters %u, scale %.4f %.4f %.4f, bias %.4f %.4f %.4f, clamp %.4f %.4f %.4f %.4f, remap "
+				    "0x%x, control 0x%x",
+					diagnostic_binds, unit, static_cast<f64>(info.scale[0]), static_cast<f64>(info.scale[1]),
+					static_cast<f64>(info.scale[2]), static_cast<f64>(info.bias[0]), static_cast<f64>(info.bias[1]),
+					static_cast<f64>(info.bias[2]), static_cast<f64>(info.clamp_min[0]), static_cast<f64>(info.clamp_min[1]),
+					static_cast<f64>(info.clamp_max[0]), static_cast<f64>(info.clamp_max[1]), info.remap, info.control);
 			}
 
-			MTL_NOTE(3, "Metal 4: bind %u, vertex writes %u, fragment writes %u (of %u binds)",
-				diagnostic_binds, diagnostic_vertex_writes, diagnostic_fragment_writes, diagnostic_binds + 1);
+			MTL_NOTE(3, "Metal 4: bind %u, vertex writes %u, fragment writes %u (of %u binds)", diagnostic_binds, diagnostic_vertex_writes,
+				diagnostic_fragment_writes, diagnostic_binds + 1);
 		}
 
 		diagnostic_binds++;
@@ -3674,10 +3621,9 @@ namespace mtl
 		// Stage: resolve the host topology and emit the draw.  The bind
 		// above already left the encoder and the tables in the state this stage
 		// reads, so the call is the whole tail of the subdraw.
-		encode_subdraw({ &input, encoder, flat, index_address, vertex_base, vertex_count,
-			required.first, required.second, sub_index });
+		encode_subdraw({&input, encoder, flat, index_address, vertex_base, vertex_count, required.first, required.second, sub_index});
 	}
 
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

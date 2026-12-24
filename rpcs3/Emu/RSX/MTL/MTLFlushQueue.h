@@ -45,9 +45,9 @@ namespace mtl
 		// says the guest bytes are in memory, the other says they never will be.
 		enum class request_status : u32
 		{
-			pending = 0,   // nothing has serviced it yet
-			serviced = 1,  // the flush ran and the guest bytes are canonical
-			abandoned = 2  // no frame could open, so nothing was recorded
+			pending = 0,  // nothing has serviced it yet
+			serviced = 1, // the flush ran and the guest bytes are canonical
+			abandoned = 2 // no frame could open, so nothing was recorded
 		};
 
 		struct request
@@ -89,34 +89,41 @@ namespace mtl
 
 				if (processed.load() == static_cast<u32>(request_status::pending))
 				{
-					const wait_backend backend
-					{
-						[this] { return processed.load() != static_cast<u32>(request_status::pending) ? 1u : 0u; },
+					const wait_backend backend{[this]
+						{
+							return processed.load() != static_cast<u32>(request_status::pending) ? 1u : 0u;
+						},
 						[this](u64, u64 timeout_ms)
 						{
 							processed.wait(0, atomic_wait_timeout{timeout_ms * 1'000'000});
 						},
-						[&lost] { return lost.load(std::memory_order_relaxed); },
-						[] { return Emu.IsStopped(); },
-						[] { return std::chrono::steady_clock::now(); },
-						nullptr
-					};
+						[&lost]
+						{
+							return lost.load(std::memory_order_relaxed);
+						},
+						[]
+						{
+							return Emu.IsStopped();
+						},
+						[]
+						{
+							return std::chrono::steady_clock::now();
+						},
+						nullptr};
 
 					u32 timeouts = 0;
 					u32 escalations = 0;
 					const auto wait_start = std::chrono::steady_clock::now();
-					constexpr u32 escalation_seconds[] = { 10, 30, 60 };
+					constexpr u32 escalation_seconds[] = {10, 30, 60};
 
 					while (true)
 					{
 						switch (wait_for_value(backend, 1, 2))
 						{
-						case wait_status::signaled:
-							break;
+						case wait_status::signaled: break;
 
 						case wait_status::lost:
-						case wait_status::stopped:
-							return false;
+						case wait_status::stopped: return false;
 
 						case wait_status::timeout:
 						{
@@ -153,9 +160,9 @@ namespace mtl
 		std::list<request> pending;
 		// Mirrors pending.size() so the wait spin can test for work without taking
 		// the queue lock on every iteration.
-		atomic_t<u32> pending_count{ 0 };
+		atomic_t<u32> pending_count{0};
 		std::mutex guard;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

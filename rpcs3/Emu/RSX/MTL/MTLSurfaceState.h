@@ -68,6 +68,6 @@ namespace mtl
 	// Read the core-decoded framebuffer layout.  The window offset and the actual
 	// pitch are already applied there, so no register arithmetic happens here.
 	surface_state capture_surface_state(const rsx::context& ctx);
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

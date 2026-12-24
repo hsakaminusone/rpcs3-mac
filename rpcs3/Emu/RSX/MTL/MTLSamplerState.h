@@ -19,7 +19,7 @@ namespace rsx
 {
 	struct rsx_state;
 	struct texture_format_ex;
-}
+} // namespace rsx
 
 namespace mtl
 {
@@ -75,8 +75,7 @@ namespace mtl
 	// make the same decision on the same word; otherwise it keeps forcing nearest
 	// on a texture the hardware is already expanding.  Null means the guest
 	// format, which is the right answer when no view was substituted.
-	sampler_state capture_fragment_sampler(const rsx::rsx_state& regs, u8 unit,
-		const rsx::texture_format_ex* resolved_format_ex = nullptr);
+	sampler_state capture_fragment_sampler(const rsx::rsx_state& regs, u8 unit, const rsx::texture_format_ex* resolved_format_ex = nullptr);
 
 	// Read one vertex texture unit.  A vertex texture has no anisotropy and no
 	// comparison.
@@ -152,11 +151,17 @@ namespace mtl
 	public:
 		void push(Object* object, u64 commit_value)
 		{
-			m_queue.push_back({ object, commit_value });
+			m_queue.push_back({object, commit_value});
 		}
 
-		bool empty() const { return m_queue.empty(); }
-		usz size() const { return m_queue.size(); }
+		bool empty() const
+		{
+			return m_queue.empty();
+		}
+		usz size() const
+		{
+			return m_queue.size();
+		}
 
 		// Release every entry whose commit has completed.
 		void collect(const std::function<bool(u64)>& complete, const std::function<void(Object*)>& release)
@@ -191,7 +196,11 @@ namespace mtl
 	class sampler_cache
 	{
 	public:
-		void init(MTL::Device* device, resource_manager* resources) { m_device = device; m_resources = resources; }
+		void init(MTL::Device* device, resource_manager* resources)
+		{
+			m_device = device;
+			m_resources = resources;
+		}
 		void shutdown();
 
 		MTL::SamplerState* get(const sampler_state& state);
@@ -204,7 +213,10 @@ namespace mtl
 
 		struct hasher
 		{
-			usz operator()(const sampler_state& state) const { return hash_sampler_state(state); }
+			usz operator()(const sampler_state& state) const
+			{
+				return hash_sampler_state(state);
+			}
 		};
 
 		struct entry
@@ -221,6 +233,6 @@ namespace mtl
 		std::list<sampler_state> m_order;
 		std::unordered_map<sampler_state, entry, hasher> m_cache;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

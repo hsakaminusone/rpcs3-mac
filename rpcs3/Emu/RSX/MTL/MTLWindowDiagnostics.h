@@ -87,7 +87,8 @@ namespace mtl
 			if (!diagnostic_run_dump_budget_reported)
 			{
 				diagnostic_run_dump_budget_reported = true;
-				MTL_NOTE(2, "Metal 4: capture image budget %u exhausted; remaining samples are counted, not dumped", diagnostic_capture_run_budget);
+				MTL_NOTE(2, "Metal 4: capture image budget %u exhausted; remaining samples are counted, not dumped",
+					diagnostic_capture_run_budget);
 			}
 
 			return false;
@@ -132,9 +133,8 @@ namespace mtl
 	void diagnostic_frame_opened();
 	void diagnostic_reset_frame_state();
 	void diagnostic_census_report();
-}
+} // namespace mtl
 
 #endif // MTL_DEBUG_LOGS
-
 
 #endif // RSX_ENABLE_METAL4

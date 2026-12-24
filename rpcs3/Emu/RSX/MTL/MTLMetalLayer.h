@@ -72,8 +72,8 @@ namespace mtl
 	// delivered drawable and must release it.  It returns when `stop` is set; a
 	// layer that cannot carry a display link falls back to nextDrawable on the same
 	// thread, so acquisition still works without the display's pacing.
-	void metal_display_link_run(void* layer, void (*deliver)(void* ctx, void* drawable), void* ctx,
-		std::atomic<bool>* stop, const std::atomic<f64>* target_hz);
+	void metal_display_link_run(
+		void* layer, void (*deliver)(void* ctx, void* drawable), void* ctx, std::atomic<bool>* stop, const std::atomic<f64>* target_hz);
 
 	// TODO(excise): temporary diagnostic declaration; remove with the MTL diagnostics.
 	// The layer-state walk of one acquire stall.  It runs at level 4.
@@ -95,6 +95,6 @@ namespace mtl
 	// TODO(excise): temporary diagnostic declaration; remove with the MTL diagnostics.
 	// Installs the framework's presented callback on a drawable.
 	void metal_layer_watch_drawable(void* drawable);
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -30,10 +30,19 @@ namespace mtl
 		explicit surface(resource_manager& resources, blitter* engine = nullptr) : texture(&resources), m_blitter(engine) {}
 
 		texture* get_surface(rsx::surface_access access_type) override;
-		bool is_depth_surface() const override { return m_depth; }
+		bool is_depth_surface() const override
+		{
+			return m_depth;
+		}
 
-		u8 samples() const { return static_cast<u8>(sample_count()); }
-		rsx::format_class format_class() const override { return rsx::classify_format(get_gcm_format()); }
+		u8 samples() const
+		{
+			return static_cast<u8>(sample_count());
+		}
+		rsx::format_class format_class() const override
+		{
+			return rsx::classify_format(get_gcm_format());
+		}
 
 		// The scaled extent test the store uses to match an existing surface
 		//
@@ -47,11 +56,19 @@ namespace mtl
 		// Encoder boundaries and barriers belong to the pass scheduler,
 		// so this function moves the data only.
 		void memory_barrier(command_recorder& cmd, rsx::surface_access access_type);
-		void read_barrier(command_recorder& cmd) { memory_barrier(cmd, rsx::surface_access::shader_read); }
-		void write_barrier(command_recorder& cmd) { memory_barrier(cmd, rsx::surface_access::shader_write); }
+		void read_barrier(command_recorder& cmd)
+		{
+			memory_barrier(cmd, rsx::surface_access::shader_read);
+		}
+		void write_barrier(command_recorder& cmd)
+		{
+			memory_barrier(cmd, rsx::surface_access::shader_write);
+		}
 
-		void create_color(u32 address, rsx::surface_color_format format, u16 width, u16 height, u16 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling);
-		void create_depth(u32 address, rsx::surface_depth_format2 format, u16 width, u16 height, u16 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling);
+		void create_color(u32 address, rsx::surface_color_format format, u16 width, u16 height, u16 pitch,
+			rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling);
+		void create_depth(u32 address, rsx::surface_depth_format2 format, u16 width, u16 height, u16 pitch,
+			rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling);
 
 		// The depth-input mirror.  A render pass cannot read the texture it holds as its depth
 		// attachment, so the emulated depth compare samples a copy.  The mirror
@@ -88,22 +105,40 @@ namespace mtl
 		u32 m_depth_write_pass = 0;
 
 		// True when the mirror already holds the current depth generation.
-		bool depth_mirror_is_current() const { return m_depth_mirror_serial == m_depth_generation && m_depth_mirror_id._impl; }
-		bool depth_mirror_ready() const { return m_depth_mirror_id._impl != 0; }
-		u32 depth_mirror_pass() const { return m_depth_mirror_pass; }
+		bool depth_mirror_is_current() const
+		{
+			return m_depth_mirror_serial == m_depth_generation && m_depth_mirror_id._impl;
+		}
+		bool depth_mirror_ready() const
+		{
+			return m_depth_mirror_id._impl != 0;
+		}
+		u32 depth_mirror_pass() const
+		{
+			return m_depth_mirror_pass;
+		}
 
 		// True when a draw wrote this surface in `pass_serial`.  Pass serials
 		// start at one, so a surface that has never been written reports false
 		// for the pass a flip is about to open.
-		bool depth_written_in_pass(u32 pass_serial) const { return m_depth_write_pass == pass_serial; }
+		bool depth_written_in_pass(u32 pass_serial) const
+		{
+			return m_depth_write_pass == pass_serial;
+		}
 
 		// Every GPU write to the depth surface (draw, clear, upload, copy,
 		// resolve, blit) must call this, or the mirror serves stale depth.
-		void note_depth_write() { ++m_depth_generation; }
+		void note_depth_write()
+		{
+			++m_depth_generation;
+		}
 
 		// A draw's depth write, named by the render pass it was encoded in, so a
 		// later draw of that pass knows the attachment no longer matches memory.
-		void note_depth_write_in_pass(u32 pass_serial) { m_depth_write_pass = pass_serial; }
+		void note_depth_write_in_pass(u32 pass_serial)
+		{
+			m_depth_write_pass = pass_serial;
+		}
 
 		// Copy the depth surface into its mirror and return the mirror's resource
 		// id.  `pass_serial` is the render pass the mirror will serve; a second
@@ -178,14 +213,15 @@ namespace mtl
 		u64 rsx_value = 0;
 
 	private:
-		void create(u32 address, u16 width, u16 height, u16 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, MTL::PixelFormat format, u8 bpp, bool depth);
+		void create(u32 address, u16 width, u16 height, u16 pitch, rsx::surface_antialiasing antialias,
+			const rsx::surface_scaling_config_t& scaling, MTL::PixelFormat format, u8 bpp, bool depth);
 
 		void flush_old_contents(command_recorder& cmd, rsx::surface_access access);
 		void initialize_memory(command_recorder& cmd, rsx::surface_access access);
 		bool scaled_typeless_copy(command_recorder& cmd, surface* source, const command_recorder::typeless_region& src,
 			const command_recorder::typeless_region& dst);
-		bool can_scale_typeless(command_recorder& cmd, const surface* source,
-			const command_recorder::typeless_region& src, const command_recorder::typeless_region& dst) const;
+		bool can_scale_typeless(command_recorder& cmd, const surface* source, const command_recorder::typeless_region& src,
+			const command_recorder::typeless_region& dst) const;
 		void clear_memory(command_recorder& cmd, texture* target);
 		bool load_background(command_recorder& cmd);
 		bool resolve(command_recorder& cmd);
@@ -198,6 +234,6 @@ namespace mtl
 		std::unique_ptr<texture> m_stencil_view;
 		std::unique_ptr<texture> m_resolve_stencil_view;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

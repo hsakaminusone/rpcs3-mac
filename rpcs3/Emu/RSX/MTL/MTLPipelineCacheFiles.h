@@ -15,6 +15,6 @@ namespace mtl
 	// enumeration also yields "." and "..", and removing those would delete the
 	// directory itself and everything beside it.
 	usz prune_pipeline_list_folders(const std::string& directory, const std::string& keep);
-}
+} // namespace mtl
 
 #endif

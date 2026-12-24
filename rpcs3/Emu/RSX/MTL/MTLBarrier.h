@@ -11,8 +11,7 @@ namespace mtl
 	// stage that could have run a draw, copy or dispatch.  Naming those lets the
 	// driver overlap an unrelated stage class, while `StageAll` as a *consumer*
 	// stays the safe backstop for an unknown successor.
-	constexpr MTL::Stages all_write_stages =
-		MTL::StageVertex | MTL::StageFragment | MTL::StageTile | MTL::StageBlit | MTL::StageDispatch;
+	constexpr MTL::Stages all_write_stages = MTL::StageVertex | MTL::StageFragment | MTL::StageTile | MTL::StageBlit | MTL::StageDispatch;
 
 	// One hazard edge: the stages that must complete, the stages that must observe
 	// the completion, and the scope of the observation.  The default
@@ -46,8 +45,8 @@ namespace mtl
 	// fragment stage wrote, so those producers still have to travel.  A
 	//  -render successor is covered by the StageAll backstop at this close, so
 	// nothing carries.
-	inline MTL::Stages carried_producers_after_close(MTL::Stages encoder_writes, MTL::Stages carried_in,
-		MTL::Stages encoder_used, bool next_is_render_pass)
+	inline MTL::Stages carried_producers_after_close(
+		MTL::Stages encoder_writes, MTL::Stages carried_in, MTL::Stages encoder_used, bool next_is_render_pass)
 	{
 		if (!next_is_render_pass)
 		{
@@ -73,6 +72,6 @@ namespace mtl
 	// needs this form: the consumer form leaves a window in which the resolved image
 	// is not yet visible.
 	void emit_producer_barrier(MTL4::CommandEncoder* encoder, const barrier_spec& spec);
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

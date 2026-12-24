@@ -5,7 +5,8 @@
 
 namespace mtl
 {
-	std::array<MTL::TextureSwizzle, 4> apply_swizzle_remap(const std::array<MTL::TextureSwizzle, 4>& layout, const rsx::texture_channel_remap_t& decoded_remap)
+	std::array<MTL::TextureSwizzle, 4> apply_swizzle_remap(
+		const std::array<MTL::TextureSwizzle, 4>& layout, const rsx::texture_channel_remap_t& decoded_remap)
 	{
 		return decoded_remap.remap<MTL::TextureSwizzle>(layout, MTL::TextureSwizzleZero, MTL::TextureSwizzleOne);
 	}
@@ -51,14 +52,14 @@ namespace mtl
 
 		const MTL::TextureType source_type = value()->textureType();
 
-		if (source_type != MTL::TextureType2D && source_type != MTL::TextureTypeCube &&
-			source_type != MTL::TextureType2DArray && source_type != MTL::TextureType3D)
+		if (source_type != MTL::TextureType2D && source_type != MTL::TextureTypeCube && source_type != MTL::TextureType2DArray &&
+			source_type != MTL::TextureType3D)
 		{
 			return this;
 		}
 
 		constexpr std::array<MTL::TextureSwizzle, 4> identity_layout = {
-			MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 
 		const auto layout = apply_swizzle_remap(m_native_layout, remap);
 
@@ -89,19 +90,16 @@ namespace mtl
 			type = value()->arrayLength() > 1 ? MTL::TextureType2DMultisampleArray : MTL::TextureType2DMultisample;
 		}
 
-		const NS::UInteger slices =
-			source_type == MTL::TextureTypeCube ? 6u :
-			source_type == MTL::TextureType3D ? value()->depth() :
-			value()->arrayLength();
+		const NS::UInteger slices = source_type == MTL::TextureTypeCube ? 6u :
+		                            source_type == MTL::TextureType3D   ? value()->depth() :
+		                                                                  value()->arrayLength();
 
 		auto view = std::make_unique<texture>(m_resources);
 		view->m_image = this;
 		view->m_view_channels = channels;
 		view->m_view_channels_set = true;
-		view->assign(value()->newTextureView(pixel_format(), type,
-			NS::Range::Make(0, value()->mipmapLevelCount()),
-			NS::Range::Make(0, slices),
-			channels));
+		view->assign(value()->newTextureView(
+			pixel_format(), type, NS::Range::Make(0, value()->mipmapLevelCount()), NS::Range::Make(0, slices), channels));
 
 		if (!view->value())
 		{
@@ -130,14 +128,17 @@ namespace mtl
 		// composed on this object, so the root can carry it directly.
 		texture* root = (m_image != this) ? m_image : this;
 
-		const MTL::TextureSwizzleChannels channels = m_view_channels_set ? m_view_channels : MTL::TextureSwizzleChannels::Make(MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha);
+		const MTL::TextureSwizzleChannels channels = m_view_channels_set ?
+		                                                 m_view_channels :
+		                                                 MTL::TextureSwizzleChannels::Make(MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen,
+															 MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha);
 
 		// The cache is keyed by the pair, so a unit that samples the same section
 		// through two channel maps keeps both views, and a plain sRGB request no
 		// longer throws away the remapped one.
-		const u64 key = (static_cast<u64>(format) << 40) |
-			(static_cast<u64>(channels.red) << 24) | (static_cast<u64>(channels.green) << 16) |
-			(static_cast<u64>(channels.blue) << 8) | static_cast<u64>(channels.alpha);
+		const u64 key = (static_cast<u64>(format) << 40) | (static_cast<u64>(channels.red) << 24) |
+		                (static_cast<u64>(channels.green) << 16) | (static_cast<u64>(channels.blue) << 8) |
+		                static_cast<u64>(channels.alpha);
 
 		if (const auto found = root->m_format_views.find(key); found != root->m_format_views.end())
 		{
@@ -150,15 +151,12 @@ namespace mtl
 			type = root->value()->arrayLength() > 1 ? MTL::TextureType2DMultisampleArray : MTL::TextureType2DMultisample;
 		}
 
-		const NS::UInteger slices =
-			type == MTL::TextureTypeCube ? 6u :
-			type == MTL::TextureType3D   ? root->value()->depth() :
-										   root->value()->arrayLength();
+		const NS::UInteger slices = type == MTL::TextureTypeCube ? 6u :
+		                            type == MTL::TextureType3D   ? root->value()->depth() :
+		                                                           root->value()->arrayLength();
 
-		MTL::Texture* image = root->value()->newTextureView(format, type,
-			NS::Range::Make(0, root->value()->mipmapLevelCount()),
-			NS::Range::Make(0, slices),
-			channels);
+		MTL::Texture* image = root->value()->newTextureView(
+			format, type, NS::Range::Make(0, root->value()->mipmapLevelCount()), NS::Range::Make(0, slices), channels);
 
 		// A view the device refused is not a usable image; the caller keeps the
 		// root rather than binding a null view.
@@ -211,6 +209,6 @@ namespace mtl
 	{
 		return (m_image != this) ? m_image->stencil_view() : nullptr;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

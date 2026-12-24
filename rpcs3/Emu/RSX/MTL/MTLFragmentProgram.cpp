@@ -22,9 +22,9 @@
 
 namespace mtl
 {
-	MTLFragmentDecompilerThread::MTLFragmentDecompilerThread(const RSXFragmentProgram& prog, u32& size, std::string& shader, [[maybe_unused]] u32 id)
-		: FragmentProgramDecompiler(prog, size)
-		, m_shader(shader)
+	MTLFragmentDecompilerThread::MTLFragmentDecompilerThread(
+		const RSXFragmentProgram& prog, u32& size, std::string& shader, [[maybe_unused]] u32 id)
+		: FragmentProgramDecompiler(prog, size), m_shader(shader)
 	{
 #if MTL_DEBUG_LOGS
 		// TODO(excise): diagnostic, MTL_PROBE_VARIANT=force-fp.  The list is a comma
@@ -57,7 +57,10 @@ namespace mtl
 
 			if (m_diag_force_output)
 			{
-				MTL_WARN(1, "Metal 4: diagnostic, the colour output of fp id %u is forced magenta and its discard is cleared (MTL_PROBE_VARIANT=force-fp)", id);
+				MTL_WARN(1,
+					"Metal 4: diagnostic, the colour output of fp id %u is forced magenta and its discard is cleared "
+				    "(MTL_PROBE_VARIANT=force-fp)",
+					id);
 			}
 		}
 
@@ -85,7 +88,10 @@ namespace mtl
 				if (requested && enabled == requested)
 				{
 					m_diag_force_output = true;
-					MTL_WARN(1, "Metal 4: diagnostic, the colour output of fp id %u is forced magenta because its state enables %u textures and its discard is cleared (MTL_PROBE_VARIANT=force-fp-tex)", id, enabled);
+					MTL_WARN(1,
+						"Metal 4: diagnostic, the colour output of fp id %u is forced magenta because its state enables %u textures and "
+					    "its discard is cleared (MTL_PROBE_VARIANT=force-fp-tex)",
+						id, enabled);
 				}
 			}
 		}
@@ -190,7 +196,8 @@ namespace mtl
 					}
 				}
 
-				OS << "layout(set=0, binding=" << (texture_slot_base + static_cast<u32>(index)) << ") uniform " << samplerType << " " << PI.name << ";\n";
+				OS << "layout(set=0, binding=" << (texture_slot_base + static_cast<u32>(index)) << ") uniform " << samplerType << " "
+				   << PI.name << ";\n";
 
 				if (properties.redirected_sampler_mask & mask)
 				{
@@ -203,11 +210,10 @@ namespace mtl
 						rsx_log.error("Metal: unexpected redirected image type '%s'", samplerType);
 					}
 
-					const std::string_view mirror_type = (properties.multisampled_sampler_mask & mask)
-						? "utexture2DMS"sv
-						: "utexture2D"sv;
+					const std::string_view mirror_type = (properties.multisampled_sampler_mask & mask) ? "utexture2DMS"sv : "utexture2D"sv;
 
-					OS << "layout(set=0, binding=" << (fragment_stencil_slot_base + static_cast<u32>(index)) << ") uniform " << mirror_type << " " << PI.name << "_stencil;\n";
+					OS << "layout(set=0, binding=" << (fragment_stencil_slot_base + static_cast<u32>(index)) << ") uniform " << mirror_type
+					   << " " << PI.name << "_stencil;\n";
 				}
 			}
 		}
@@ -217,9 +223,7 @@ namespace mtl
 			// A separate texture, for the same reason as the mirror: the shared
 			// ROP epilogue and the depth-bounds test both read it with texelFetch,
 			// so it carries no sampler.
-			const auto frag_depth_type = (m_prog.ctrl & RSX_SHADER_CONTROL_ROP_MULTISAMPLED)
-				? "texture2DMS"
-				: "texture2D";
+			const auto frag_depth_type = (m_prog.ctrl & RSX_SHADER_CONTROL_ROP_MULTISAMPLED) ? "texture2DMS" : "texture2D";
 
 			OS << "layout(set=0, binding=" << fragment_depth_input_slot << ") uniform " << frag_depth_type << " frag_depth;\n";
 		}
@@ -230,13 +234,12 @@ namespace mtl
 			// so the Vulkan binding is an intermediate.  The
 			// programmable-blend path reads the destination it blends with; the
 			// logic-op path reads every output.
-			const std::string_view att_type = (m_prog.ctrl & RSX_SHADER_CONTROL_ROP_MULTISAMPLED)
-				? "subpassInputMS"sv
-				: "subpassInput"sv;
+			const std::string_view att_type = (m_prog.ctrl & RSX_SHADER_CONTROL_ROP_MULTISAMPLED) ? "subpassInputMS"sv : "subpassInput"sv;
 
 			for (u32 i = 0; i < m_prog.mrt_buffers_count; ++i)
 			{
-				OS << "layout(input_attachment_index= " << i << ", set=0, binding=" << (fragment_subpass_slot_base + i) << ") uniform " << att_type << " frag_src_" << i << ";\n";
+				OS << "layout(input_attachment_index= " << i << ", set=0, binding=" << (fragment_subpass_slot_base + i) << ") uniform "
+				   << att_type << " frag_src_" << i << ";\n";
 			}
 		}
 
@@ -251,11 +254,10 @@ namespace mtl
 			OS << "layout(location=" << varying_location("depth_range") << ") in flat vec2 depth_range;\n\n";
 		}
 
-		OS <<
-			"#define _fs_constants_offset draw_params_payload.x\n"
-			"#define _fs_context_offset draw_params_payload.y\n"
-			"#define _fs_texture_base_index draw_params_payload.z\n"
-			"#define _fs_stipple_pattern_array_offset draw_params_payload.w\n\n";
+		OS << "#define _fs_constants_offset draw_params_payload.x\n"
+			  "#define _fs_context_offset draw_params_payload.y\n"
+			  "#define _fs_texture_base_index draw_params_payload.z\n"
+			  "#define _fs_stipple_pattern_array_offset draw_params_payload.w\n\n";
 
 		if (!properties.constant_offsets.empty())
 		{
@@ -266,11 +268,11 @@ namespace mtl
 			OS << "#define _fetch_constant(x) fc[x + _fs_constants_offset]\n\n";
 		}
 
-		OS <<
-			"layout(std430, set=0, binding=" << fragment_state_slot << ") uniform FragmentStateBuffer\n"
-			"{\n"
-			"	fragment_context_t fs_contexts[];\n"
-			"};\n\n";
+		OS << "layout(std430, set=0, binding=" << fragment_state_slot
+		   << ") uniform FragmentStateBuffer\n"
+			  "{\n"
+			  "	fragment_context_t fs_contexts[];\n"
+			  "};\n\n";
 
 		OS << "layout(std430, set=0, binding=" << fragment_texture_params_slot << ") uniform TextureParametersBuffer\n";
 		OS << "{\n";
@@ -288,29 +290,22 @@ namespace mtl
 			// onto the substituted slot fragment_blend_slot.  The op
 			// travels here so a change of op does not recompile the shader
 			//
-			OS <<
-				"layout(push_constant) uniform push_constants_block\n"
-				"{\n"
-				"	layout(offset = 4) uint blend_eqn;\n"
-				"	uint blend_sfactors;\n"
-				"	uint blend_dfactors;\n"
-				"	vec4 blend_constants;\n"
-				"	uint logic_op;\n"
-				"};\n\n";
+			OS << "layout(push_constant) uniform push_constants_block\n"
+				  "{\n"
+				  "	layout(offset = 4) uint blend_eqn;\n"
+				  "	uint blend_sfactors;\n"
+				  "	uint blend_dfactors;\n"
+				  "	vec4 blend_constants;\n"
+				  "	uint logic_op;\n"
+				  "};\n\n";
 		}
 	}
 
 	void MTLFragmentDecompilerThread::insertInputs(std::stringstream& OS)
 	{
-		glsl::insert_fragment_shader_inputs_block(
-			OS,
-			glsl::extension_flavour::EXT,
-			m_prog,
-			m_parr.params[PF_PARAM_IN],
-			{
-				.two_sided_color = !!(properties.in_register_mask & in_diff_color),
-				.two_sided_specular = !!(properties.in_register_mask & in_spec_color)
-			},
+		glsl::insert_fragment_shader_inputs_block(OS, glsl::extension_flavour::EXT, m_prog, m_parr.params[PF_PARAM_IN],
+			{.two_sided_color = !!(properties.in_register_mask & in_diff_color),
+				.two_sided_specular = !!(properties.in_register_mask & in_spec_color)},
 			varying_location);
 
 		if (g_cfg.video.metal_clip_distance_emulation)
@@ -322,12 +317,11 @@ namespace mtl
 
 	void MTLFragmentDecompilerThread::insertOutputs(std::stringstream& OS)
 	{
-		const std::pair<std::string, std::string> table[] =
-		{
-			{ "ocol0", m_prog.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS ? "r0" : "h0" },
-			{ "ocol1", m_prog.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS ? "r2" : "h4" },
-			{ "ocol2", m_prog.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS ? "r3" : "h6" },
-			{ "ocol3", m_prog.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS ? "r4" : "h8" },
+		const std::pair<std::string, std::string> table[] = {
+			{"ocol0", m_prog.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS ? "r0" : "h0"},
+			{"ocol1", m_prog.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS ? "r2" : "h4"},
+			{"ocol2", m_prog.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS ? "r3" : "h6"},
+			{"ocol3", m_prog.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS ? "r4" : "h8"},
 		};
 
 		// NOTE: We do not skip outputs, the only possible combinations are a(0), b(0), ab(0,1), abc(0,1,2), abcd(0,1,2,3)
@@ -399,7 +393,8 @@ namespace mtl
 			if (!noted)
 			{
 				noted = true;
-				MTL_WARN(1, "Metal 4: diagnostic, the alpha test is compiled out of every fragment program (MTL_PROBE_VARIANT=no-alpha-test)");
+				MTL_WARN(
+					1, "Metal 4: diagnostic, the alpha test is compiled out of every fragment program (MTL_PROBE_VARIANT=no-alpha-test)");
 			}
 		}
 #endif
@@ -434,22 +429,19 @@ namespace mtl
 
 		if (m_shader_props.require_fog_read)
 		{
-			OS <<
-				"#define fog_param0 fs_contexts[_fs_context_offset].fog_param0\n"
-				"#define fog_param1 fs_contexts[_fs_context_offset].fog_param1\n"
-				"#define fog_mode fs_contexts[_fs_context_offset].fog_mode\n\n";
+			OS << "#define fog_param0 fs_contexts[_fs_context_offset].fog_param0\n"
+				  "#define fog_param1 fs_contexts[_fs_context_offset].fog_param1\n"
+				  "#define fog_mode fs_contexts[_fs_context_offset].fog_mode\n\n";
 		}
 
 		if (m_shader_props.require_wpos)
 		{
-			OS <<
-				"#define wpos_scale fs_contexts[_fs_context_offset].wpos_scale\n"
-				"#define wpos_bias fs_contexts[_fs_context_offset].wpos_bias\n\n";
+			OS << "#define wpos_scale fs_contexts[_fs_context_offset].wpos_scale\n"
+				  "#define wpos_bias fs_contexts[_fs_context_offset].wpos_bias\n\n";
 		}
 
-		OS <<
-			"#define texture_base_index _fs_texture_base_index\n"
-			"#define TEX_PARAM(index) texture_parameters_##index\n\n";
+		OS << "#define texture_base_index _fs_texture_base_index\n"
+			  "#define TEX_PARAM(index) texture_parameters_##index\n\n";
 
 		glsl::insert_glsl_legacy_function(OS, m_shader_props);
 
@@ -462,17 +454,17 @@ namespace mtl
 		// and one inside reads the nearest texel.
 		if (m_shader_props.require_depth_conversion)
 		{
-			OS <<
-				"uint _mtl_stencil_fetch(utexture2D tex, vec2 coord)\n"
-				"{\n"
-				"	const ivec2 size = textureSize(tex, 0);\n"
-				"	const ivec2 texel = clamp(ivec2(coord * vec2(size)), ivec2(0), size - ivec2(1));\n"
-				"	const bool inside = all(greaterThanEqual(coord, vec2(0.))) && all(lessThan(coord, vec2(1.)));\n"
-				"	return inside ? texelFetch(tex, texel, 0).x : 0u;\n"
-				"}\n"
-				"#undef ZS_READ\n"
-				"// The depth half still comes from the unit, which keeps its sampler.\n"
-				"#define ZS_READ(index, coord) vec2(texture(TEX_NAME(index), coord).r, float(_mtl_stencil_fetch(TEX_NAME_STENCIL(index), coord).x))\n\n";
+			OS << "uint _mtl_stencil_fetch(utexture2D tex, vec2 coord)\n"
+				  "{\n"
+				  "	const ivec2 size = textureSize(tex, 0);\n"
+				  "	const ivec2 texel = clamp(ivec2(coord * vec2(size)), ivec2(0), size - ivec2(1));\n"
+				  "	const bool inside = all(greaterThanEqual(coord, vec2(0.))) && all(lessThan(coord, vec2(1.)));\n"
+				  "	return inside ? texelFetch(tex, texel, 0).x : 0u;\n"
+				  "}\n"
+				  "#undef ZS_READ\n"
+				  "// The depth half still comes from the unit, which keeps its sampler.\n"
+				  "#define ZS_READ(index, coord) vec2(texture(TEX_NAME(index), coord).r, float(_mtl_stencil_fetch(TEX_NAME_STENCIL(index), "
+			      "coord).x))\n\n";
 		}
 
 		if (m_shader_props.require_depth_conversion && m_shader_props.require_msaa_ops)
@@ -481,19 +473,20 @@ namespace mtl
 			// texelFetch2DMS (RSXFragmentTextureMSAAOpsInternal.glsl:2-11).  That
 			// helper is emitted once per combined sampler type, so it cannot take a
 			// separate texture; the coordinate derivation is the same.
-			OS <<
-				"uint _mtl_stencil_fetch_ms(utexture2DMS tex, vec2 coord, sampler_info tex_params)\n"
-				"{\n"
-				"	const vec2 sample_count = vec2(2., textureSamples(tex) * 0.5);\n"
-				"	const vec2 normalized_coords = texture2DMSCoord(_texcoord_xform(coord, tex_params), tex_params.flags);\n"
-				"	const ivec2 image_size = ivec2(textureSize(tex) * sample_count);\n"
-				"	const vec2 resolve_coords = clamp(vec2(ivec2(normalized_coords * vec2(image_size))), vec2(0.), vec2(image_size - ivec2(1)));\n"
-				"	const vec2 aa_coords = floor(resolve_coords / sample_count);\n"
-				"	const vec2 sample_loc = fma(aa_coords, -sample_count, resolve_coords);\n"
-				"	return texelFetch(tex, ivec2(aa_coords), int(fma(sample_loc.y, sample_count.y, sample_loc.x))).x;\n"
-				"}\n"
-				"#undef ZS_READ_MS\n"
-				"#define ZS_READ_MS(index, coord) vec2(sampleTexture2DMS(TEX_NAME(index), coord, TEX_PARAM(index)).r, float(_mtl_stencil_fetch_ms(TEX_NAME_STENCIL(index), coord, TEX_PARAM(index)).x))\n\n";
+			OS << "uint _mtl_stencil_fetch_ms(utexture2DMS tex, vec2 coord, sampler_info tex_params)\n"
+				  "{\n"
+				  "	const vec2 sample_count = vec2(2., textureSamples(tex) * 0.5);\n"
+				  "	const vec2 normalized_coords = texture2DMSCoord(_texcoord_xform(coord, tex_params), tex_params.flags);\n"
+				  "	const ivec2 image_size = ivec2(textureSize(tex) * sample_count);\n"
+				  "	const vec2 resolve_coords = clamp(vec2(ivec2(normalized_coords * vec2(image_size))), vec2(0.), vec2(image_size - "
+			      "ivec2(1)));\n"
+				  "	const vec2 aa_coords = floor(resolve_coords / sample_count);\n"
+				  "	const vec2 sample_loc = fma(aa_coords, -sample_count, resolve_coords);\n"
+				  "	return texelFetch(tex, ivec2(aa_coords), int(fma(sample_loc.y, sample_count.y, sample_loc.x))).x;\n"
+				  "}\n"
+				  "#undef ZS_READ_MS\n"
+				  "#define ZS_READ_MS(index, coord) vec2(sampleTexture2DMS(TEX_NAME(index), coord, TEX_PARAM(index)).r, "
+			      "float(_mtl_stencil_fetch_ms(TEX_NAME_STENCIL(index), coord, TEX_PARAM(index)).x))\n\n";
 		}
 	}
 
@@ -502,11 +495,11 @@ namespace mtl
 		std::set<std::string> output_registers;
 		if (m_prog.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS)
 		{
-			output_registers = { "r0", "r2", "r3", "r4" };
+			output_registers = {"r0", "r2", "r3", "r4"};
 		}
 		else
 		{
-			output_registers = { "h0", "h4", "h6", "h8" };
+			output_registers = {"h0", "h4", "h6", "h8"};
 		}
 
 		if (m_prog.ctrl & CELL_GCM_SHADER_CONTROL_DEPTH_EXPORT)
@@ -615,12 +608,9 @@ namespace mtl
 		OS << "void main()\n";
 		OS << "{\n";
 
-		constexpr u32 ROP_control_access_options =
-			RSX_SHADER_CONTROL_ALPHA_TEST |
-			RSX_SHADER_CONTROL_EMULATE_DEPTH_COMPARE |
-			RSX_SHADER_CONTROL_ROP_OUTPUT_REMAP |
-			RSX_SHADER_CONTROL_PROGRAMMABLE_BLENDING |
-			RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE;
+		constexpr u32 ROP_control_access_options = RSX_SHADER_CONTROL_ALPHA_TEST | RSX_SHADER_CONTROL_EMULATE_DEPTH_COMPARE |
+		                                           RSX_SHADER_CONTROL_ROP_OUTPUT_REMAP | RSX_SHADER_CONTROL_PROGRAMMABLE_BLENDING |
+		                                           RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE;
 
 		if (m_prog.ctrl & ROP_control_access_options)
 		{
@@ -640,20 +630,18 @@ namespace mtl
 
 		if (g_cfg.video.metal_clip_distance_emulation)
 		{
-			OS <<
-				"	if (any(lessThan(mtl_clip_distance0, vec4(0.))) || any(lessThan(mtl_clip_distance1, vec2(0.))))\n"
-				"	{\n"
-				"		discard;\n"
-				"	}\n\n";
+			OS << "	if (any(lessThan(mtl_clip_distance0, vec4(0.))) || any(lessThan(mtl_clip_distance1, vec2(0.))))\n"
+				  "	{\n"
+				  "		discard;\n"
+				  "	}\n\n";
 		}
 
 		if (m_prog.ctrl & RSX_SHADER_CONTROL_DISABLE_EARLY_Z)
 		{
 			// A pseudo-barrier sequence disables early-Z; depth export has stronger
 			// semantics than discard.
-			OS <<
-				"	// Insert pseudo-barrier sequence to disable early-Z\n"
-				"	gl_FragDepth = gl_FragCoord.z;\n\n";
+			OS << "	// Insert pseudo-barrier sequence to disable early-Z\n"
+				  "	gl_FragDepth = gl_FragCoord.z;\n\n";
 		}
 
 		glsl::insert_rop(OS, m_shader_props);
@@ -678,16 +666,13 @@ namespace mtl
 		// `discard` or a [[sample_mask]] write disables hidden-surface removal
 		// and early-Z on Apple's TBDR GPUs, so each is emitted only for a draw
 		// whose key says it is needed.  The values stay in the block.
-		const bool depth_bounds_active =
-			(m_prog.ctrl & RSX_SHADER_CONTROL_DEPTH_BOUNDS_EMULATION) != 0;
-		const bool sample_mask_active =
-			(m_prog.ctrl & RSX_SHADER_CONTROL_SAMPLE_MASK_EMULATION) != 0;
+		const bool depth_bounds_active = (m_prog.ctrl & RSX_SHADER_CONTROL_DEPTH_BOUNDS_EMULATION) != 0;
+		const bool sample_mask_active = (m_prog.ctrl & RSX_SHADER_CONTROL_SAMPLE_MASK_EMULATION) != 0;
 
 		if (depth_bounds_active || sample_mask_active)
 		{
-			OS <<
-				"	uvec4 mtl_rasteriser_state = stipple_pattern[_fs_stipple_pattern_array_offset + "
-				<< stipple_pattern_block_count << "u];\n";
+			OS << "	uvec4 mtl_rasteriser_state = stipple_pattern[_fs_stipple_pattern_array_offset + " << stipple_pattern_block_count
+			   << "u];\n";
 		}
 
 		if (depth_bounds_active)
@@ -706,19 +691,17 @@ namespace mtl
 			// mirror holds the stored value as of the draw start, which is exact for
 			// the depth-bounds case: a pass that tests against a depth buffer it does
 			// not write.
-			OS <<
-				"#ifdef _ENABLE_ROP_OUTPUT_MULTISAMPLED\n"
-				"\tconst float mtl_stored_depth = texelFetch(frag_depth, ivec2(gl_FragCoord.xy), gl_SampleID).r;\n"
-				"#else\n"
-				"\tconst float mtl_stored_depth = texelFetch(frag_depth, ivec2(gl_FragCoord.xy), 0).r;\n"
-				"#endif\n";
+			OS << "#ifdef _ENABLE_ROP_OUTPUT_MULTISAMPLED\n"
+				  "\tconst float mtl_stored_depth = texelFetch(frag_depth, ivec2(gl_FragCoord.xy), gl_SampleID).r;\n"
+				  "#else\n"
+				  "\tconst float mtl_stored_depth = texelFetch(frag_depth, ivec2(gl_FragCoord.xy), 0).r;\n"
+				  "#endif\n";
 
-			OS <<
-				"\tif (mtl_stored_depth < uintBitsToFloat(mtl_rasteriser_state.x) ||\n"
-				"\t\tmtl_stored_depth > uintBitsToFloat(mtl_rasteriser_state.y))\n"
-				"\t{\n"
-				"\t\tdiscard;\n"
-				"\t}\n\n";
+			OS << "\tif (mtl_stored_depth < uintBitsToFloat(mtl_rasteriser_state.x) ||\n"
+				  "\t\tmtl_stored_depth > uintBitsToFloat(mtl_rasteriser_state.y))\n"
+				  "\t{\n"
+				  "\t\tdiscard;\n"
+				  "\t}\n\n";
 		}
 
 		if (sample_mask_active)
@@ -769,6 +752,6 @@ namespace mtl
 
 		return shader;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

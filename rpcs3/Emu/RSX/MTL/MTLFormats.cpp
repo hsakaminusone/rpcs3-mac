@@ -29,10 +29,8 @@ namespace mtl
 		case MTL::PixelFormat::PixelFormatBGRA8Unorm:
 		case MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB:
 		case MTL::PixelFormat::PixelFormatRGBA8Unorm:
-		case MTL::PixelFormat::PixelFormatRGBA8Unorm_sRGB:
-			return 4;
-		default:
-			return 0;
+		case MTL::PixelFormat::PixelFormatRGBA8Unorm_sRGB: return 4;
+		default: return 0;
 		}
 	}
 
@@ -80,7 +78,8 @@ namespace mtl
 				if (!full_warned)
 				{
 					full_warned = true;
-					rsx_log.warning("Metal 4: more than %u distinct unsupported surface formats; later values are counted, not logged", static_cast<u32>(seen.size()));
+					rsx_log.warning("Metal 4: more than %u distinct unsupported surface formats; later values are counted, not logged",
+						static_cast<u32>(seen.size()));
 				}
 
 				return; // the set is full; the coverage latch still counts the event
@@ -89,7 +88,7 @@ namespace mtl
 			seen[seen_count++] = surface_format;
 			rsx_log.error("Metal 4: unsupported surface format 0x%x", surface_format);
 		}
-	}
+	} // namespace
 
 	namespace
 	{
@@ -97,12 +96,9 @@ namespace mtl
 		{
 			switch (format)
 			{
-			case rsx::surface_color_format::b8:
-				return MTL::PixelFormat::PixelFormatR8Unorm;
-			case rsx::surface_color_format::g8b8:
-				return MTL::PixelFormat::PixelFormatRG8Unorm;
-			case rsx::surface_color_format::r5g6b5:
-				return MTL::PixelFormat::PixelFormatB5G6R5Unorm;
+			case rsx::surface_color_format::b8: return MTL::PixelFormat::PixelFormatR8Unorm;
+			case rsx::surface_color_format::g8b8: return MTL::PixelFormat::PixelFormatRG8Unorm;
+			case rsx::surface_color_format::r5g6b5: return MTL::PixelFormat::PixelFormatB5G6R5Unorm;
 			case rsx::surface_color_format::x1r5g5b5_z1r5g5b5:
 			case rsx::surface_color_format::x1r5g5b5_o1r5g5b5:
 				// BGR5A1Unorm stores A[15] R[14:10] G[9:5] B[4:0], which is the guest
@@ -110,23 +106,17 @@ namespace mtl
 				return MTL::PixelFormat::PixelFormatBGR5A1Unorm;
 			case rsx::surface_color_format::x8r8g8b8_z8r8g8b8:
 			case rsx::surface_color_format::x8r8g8b8_o8r8g8b8:
-			case rsx::surface_color_format::a8r8g8b8:
-				return MTL::PixelFormat::PixelFormatBGRA8Unorm;
+			case rsx::surface_color_format::a8r8g8b8: return MTL::PixelFormat::PixelFormatBGRA8Unorm;
 			case rsx::surface_color_format::x8b8g8r8_z8b8g8r8:
 			case rsx::surface_color_format::x8b8g8r8_o8b8g8r8:
-			case rsx::surface_color_format::a8b8g8r8:
-				return MTL::PixelFormat::PixelFormatRGBA8Unorm;
-			case rsx::surface_color_format::w16z16y16x16:
-				return MTL::PixelFormat::PixelFormatRGBA16Float;
-			case rsx::surface_color_format::w32z32y32x32:
-				return MTL::PixelFormat::PixelFormatRGBA32Float;
-			case rsx::surface_color_format::x32:
-				return MTL::PixelFormat::PixelFormatR32Float;
-			default:
-				return MTL::PixelFormat::PixelFormatInvalid;
+			case rsx::surface_color_format::a8b8g8r8: return MTL::PixelFormat::PixelFormatRGBA8Unorm;
+			case rsx::surface_color_format::w16z16y16x16: return MTL::PixelFormat::PixelFormatRGBA16Float;
+			case rsx::surface_color_format::w32z32y32x32: return MTL::PixelFormat::PixelFormatRGBA32Float;
+			case rsx::surface_color_format::x32: return MTL::PixelFormat::PixelFormatR32Float;
+			default: return MTL::PixelFormat::PixelFormatInvalid;
 			}
 		}
-	}
+	} // namespace
 
 	bool is_known_surface_color_format(rsx::surface_color_format format)
 	{
@@ -160,39 +150,36 @@ namespace mtl
 	std::array<MTL::TextureSwizzle, 4> get_surface_component_layout(rsx::surface_color_format format)
 	{
 		constexpr std::array<MTL::TextureSwizzle, 4> identity = {
-			MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 
 		switch (format)
 		{
 		case rsx::surface_color_format::b8:
 			// R8Unorm: every guest colour reads the one stored channel, alpha is
 			// opaque.
-			return { MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed };
+			return {MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed};
 		case rsx::surface_color_format::g8b8:
 			// RG8Unorm: host red holds guest blue, host green holds guest green.
-			return { MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed };
+			return {MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed};
 		case rsx::surface_color_format::x32:
 			// R32Float: one value, replicated into the guest colour.
-			return { MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed };
+			return {MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed};
 		case rsx::surface_color_format::x1r5g5b5_z1r5g5b5:
 		case rsx::surface_color_format::x8r8g8b8_z8r8g8b8:
 		case rsx::surface_color_format::x8b8g8r8_z8b8g8r8:
 			// The X byte carries no alpha, so a guest alpha read is zero.
-			return { MTL::TextureSwizzleZero, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleZero, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 		case rsx::surface_color_format::x1r5g5b5_o1r5g5b5:
 		case rsx::surface_color_format::x8r8g8b8_o8r8g8b8:
 		case rsx::surface_color_format::x8b8g8r8_o8b8g8r8:
 			// The X byte reads as an opaque alpha.
-			return { MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 		case rsx::surface_color_format::r5g6b5:
 		case rsx::surface_color_format::a8r8g8b8:
 		case rsx::surface_color_format::a8b8g8r8:
 		case rsx::surface_color_format::w16z16y16x16:
-		case rsx::surface_color_format::w32z32y32x32:
-			return identity;
-		default:
-			report_unknown_surface_format(static_cast<u32>(format));
-			return identity;
+		case rsx::surface_color_format::w32z32y32x32: return identity;
+		default: report_unknown_surface_format(static_cast<u32>(format)); return identity;
 		}
 	}
 
@@ -227,18 +214,14 @@ namespace mtl
 	{
 		switch (format)
 		{
-		case rsx::surface_depth_format2::z16_uint:
-			return MTL::PixelFormat::PixelFormatDepth16Unorm;
+		case rsx::surface_depth_format2::z16_uint: return MTL::PixelFormat::PixelFormatDepth16Unorm;
 		case rsx::surface_depth_format2::z16_float:
 			// A unorm target cannot hold the float range, so the float variant uses
 			// a float target.
 			return MTL::PixelFormat::PixelFormatDepth32Float;
 		case rsx::surface_depth_format2::z24s8_uint:
-		case rsx::surface_depth_format2::z24s8_float:
-			return MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
-		default:
-			report_unknown_surface_format(static_cast<u32>(format));
-			return MTL::PixelFormat::PixelFormatDepth32Float;
+		case rsx::surface_depth_format2::z24s8_float: return MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
+		default: report_unknown_surface_format(static_cast<u32>(format)); return MTL::PixelFormat::PixelFormatDepth32Float;
 		}
 	}
 
@@ -256,22 +239,14 @@ namespace mtl
 	{
 		switch (format)
 		{
-		case MTL::PixelFormat::PixelFormatR8Unorm:
-			return MTL::PixelFormat::PixelFormatR8Unorm_sRGB;
-		case MTL::PixelFormat::PixelFormatRG8Unorm:
-			return MTL::PixelFormat::PixelFormatRG8Unorm_sRGB;
-		case MTL::PixelFormat::PixelFormatRGBA8Unorm:
-			return MTL::PixelFormat::PixelFormatRGBA8Unorm_sRGB;
-		case MTL::PixelFormat::PixelFormatBGRA8Unorm:
-			return MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB;
-		case MTL::PixelFormat::PixelFormatBC1_RGBA:
-			return MTL::PixelFormat::PixelFormatBC1_RGBA_sRGB;
-		case MTL::PixelFormat::PixelFormatBC2_RGBA:
-			return MTL::PixelFormat::PixelFormatBC2_RGBA_sRGB;
-		case MTL::PixelFormat::PixelFormatBC3_RGBA:
-			return MTL::PixelFormat::PixelFormatBC3_RGBA_sRGB;
-		default:
-			return MTL::PixelFormat::PixelFormatInvalid;
+		case MTL::PixelFormat::PixelFormatR8Unorm: return MTL::PixelFormat::PixelFormatR8Unorm_sRGB;
+		case MTL::PixelFormat::PixelFormatRG8Unorm: return MTL::PixelFormat::PixelFormatRG8Unorm_sRGB;
+		case MTL::PixelFormat::PixelFormatRGBA8Unorm: return MTL::PixelFormat::PixelFormatRGBA8Unorm_sRGB;
+		case MTL::PixelFormat::PixelFormatBGRA8Unorm: return MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB;
+		case MTL::PixelFormat::PixelFormatBC1_RGBA: return MTL::PixelFormat::PixelFormatBC1_RGBA_sRGB;
+		case MTL::PixelFormat::PixelFormatBC2_RGBA: return MTL::PixelFormat::PixelFormatBC2_RGBA_sRGB;
+		case MTL::PixelFormat::PixelFormatBC3_RGBA: return MTL::PixelFormat::PixelFormatBC3_RGBA_sRGB;
+		default: return MTL::PixelFormat::PixelFormatInvalid;
 		}
 	}
 
@@ -295,8 +270,7 @@ namespace mtl
 		// not a texel, so it stays zero and the caller keeps the current copy path.
 		switch (format)
 		{
-		case MTL::PixelFormat::PixelFormatR8Unorm:
-			return 1;
+		case MTL::PixelFormat::PixelFormatR8Unorm: return 1;
 		case MTL::PixelFormat::PixelFormatR16Unorm:
 		case MTL::PixelFormat::PixelFormatDepth16Unorm:
 		case MTL::PixelFormat::PixelFormatB5G6R5Unorm:
@@ -315,17 +289,13 @@ namespace mtl
 		case MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB:
 		case MTL::PixelFormat::PixelFormatR32Float:
 		case MTL::PixelFormat::PixelFormatRG16Float:
-		case MTL::PixelFormat::PixelFormatRG16Unorm:
-			return 4;
-		case MTL::PixelFormat::PixelFormatRGBA16Float:
-			return 8;
+		case MTL::PixelFormat::PixelFormatRG16Unorm: return 4;
+		case MTL::PixelFormat::PixelFormatRGBA16Float: return 8;
 		case MTL::PixelFormat::PixelFormatDepth32Float_Stencil8:
 			// A guest z24s8 is four bytes; the stencil is a separate plane.
 			return 4;
-		case MTL::PixelFormat::PixelFormatRGBA32Float:
-			return 16;
-		default:
-			return 0;
+		case MTL::PixelFormat::PixelFormatRGBA32Float: return 16;
+		default: return 0;
 		}
 	}
 
@@ -339,7 +309,7 @@ namespace mtl
 		// `guest_texel_size` reports the guest texel for Depth32Float, which is two
 		// bytes because the backend only uses the format for the z16_float pack
 		// This helper is about real host bytes, so the depth image is four
-		// 
+		//
 		if (format == MTL::PixelFormat::PixelFormatDepth32Float)
 		{
 			return 4;
@@ -352,13 +322,10 @@ namespace mtl
 	{
 		switch (format)
 		{
-		case MTL::PixelFormat::PixelFormatDepth16Unorm:
-			return 2;
+		case MTL::PixelFormat::PixelFormatDepth16Unorm: return 2;
 		case MTL::PixelFormat::PixelFormatDepth32Float:
-		case MTL::PixelFormat::PixelFormatDepth32Float_Stencil8:
-			return 4;
-		default:
-			return 0;
+		case MTL::PixelFormat::PixelFormatDepth32Float_Stencil8: return 4;
+		default: return 0;
 		}
 	}
 
@@ -370,38 +337,30 @@ namespace mtl
 		// channel width rather than the texel width.
 		switch (bpp)
 		{
-		case 1:
-			return 0; // one byte: the byte order is the byte itself
+		case 1: return 0; // one byte: the byte order is the byte itself
 		case 2:
-		case 8:
-			return 2;
+		case 8: return 2;
 		case 4:
-		case 16:
-			return 4;
-		default:
-			return 0;
+		case 16: return 4;
+		default: return 0;
 		}
 	}
 
 	bool is_depth_format(MTL::PixelFormat format)
 	{
-		return format == MTL::PixelFormat::PixelFormatDepth16Unorm ||
-			format == MTL::PixelFormat::PixelFormatDepth32Float ||
-			format == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
+		return format == MTL::PixelFormat::PixelFormatDepth16Unorm || format == MTL::PixelFormat::PixelFormatDepth32Float ||
+		       format == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
 	}
 
 	bool depth_format_needs_decode(rsx::surface_depth_format2 format)
 	{
 		switch (format)
 		{
-		case rsx::surface_depth_format2::z16_uint:
-			return false;
+		case rsx::surface_depth_format2::z16_uint: return false;
 		case rsx::surface_depth_format2::z16_float:
 		case rsx::surface_depth_format2::z24s8_uint:
-		case rsx::surface_depth_format2::z24s8_float:
-			return true;
-		default:
-			return false;
+		case rsx::surface_depth_format2::z24s8_float: return true;
+		default: return false;
 		}
 	}
 
@@ -415,12 +374,12 @@ namespace mtl
 		case CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT:
 			format = rsx::get_compatible_surface_depth_format(rsx::classify_format(gcm_format));
 			return true;
-		default:
-			return false;
+		default: return false;
 		}
 	}
 
-	void decode_depth_plane(void* dst, const void* src, u32 width, u32 height, u32 src_pitch, u32 src_bpp, rsx::surface_depth_format2 format, source_order order)
+	void decode_depth_plane(void* dst, const void* src, u32 width, u32 height, u32 src_pitch, u32 src_bpp,
+		rsx::surface_depth_format2 format, source_order order)
 	{
 		ensure(depth_format_needs_decode(format) || format == rsx::surface_depth_format2::z16_uint);
 
@@ -438,14 +397,13 @@ namespace mtl
 			{
 				// The word is read in the order the caller's source holds it: the
 				// guest window is big-endian, an uploader staging buffer is native
-				// 
-				const u32 word = src_bpp == 4
-					? (order == source_order::guest_big_endian
-						? static_cast<u32>(read_from_ptr_unsafe<be_t<u32>>(src_row, x * 4))
-						: read_from_ptr_unsafe<u32>(src_row, x * 4))
-					: (order == source_order::guest_big_endian
-						? static_cast<u32>(read_from_ptr_unsafe<be_t<u16>>(src_row, x * 2))
-						: static_cast<u32>(read_from_ptr_unsafe<u16>(src_row, x * 2)));
+				//
+				const u32 word =
+					src_bpp == 4 ?
+						(order == source_order::guest_big_endian ? static_cast<u32>(read_from_ptr_unsafe<be_t<u32>>(src_row, x * 4)) :
+																   read_from_ptr_unsafe<u32>(src_row, x * 4)) :
+						(order == source_order::guest_big_endian ? static_cast<u32>(read_from_ptr_unsafe<be_t<u16>>(src_row, x * 2)) :
+																   static_cast<u32>(read_from_ptr_unsafe<u16>(src_row, x * 2)));
 				const f32 value = rsx::get_depth_clear_value(format, src_bpp == 4 ? (word >> 8) : (word & 0xFFFF));
 				std::memcpy(dst_row + x * 4, &value, sizeof(value));
 			}
@@ -455,7 +413,8 @@ namespace mtl
 		}
 	}
 
-	void decode_stencil_plane(void* dst, const void* src, u32 width, u32 height, u32 src_pitch, u32 src_bpp, u32 dst_pitch, source_order order)
+	void decode_stencil_plane(
+		void* dst, const void* src, u32 width, u32 height, u32 src_pitch, u32 src_bpp, u32 dst_pitch, source_order order)
 	{
 		const u8* src_row = static_cast<const u8*>(src);
 		u8* dst_row = static_cast<u8*>(dst);
@@ -469,10 +428,10 @@ namespace mtl
 				// the upper 24 bits of the host float, so the low seven mantissa
 				// bits are encode rounding, not the stencil.  The word order follows
 				// the caller's source.
-				const u32 word = src_bpp != 4 ? 0u
-					: (order == source_order::guest_big_endian
-						? static_cast<u32>(read_from_ptr_unsafe<be_t<u32>>(src_row, x * 4))
-						: read_from_ptr_unsafe<u32>(src_row, x * 4));
+				const u32 word = src_bpp != 4 ? 0u :
+				                                (order == source_order::guest_big_endian ?
+														static_cast<u32>(read_from_ptr_unsafe<be_t<u32>>(src_row, x * 4)) :
+														read_from_ptr_unsafe<u32>(src_row, x * 4));
 				dst_row[x] = static_cast<u8>(word);
 			}
 
@@ -489,7 +448,7 @@ namespace mtl
 		// 11 dropped mantissa bits.  The inverse of decode_e4m12.
 		u32 encode_e4m12(f32 value)
 		{
-			constexpr f32 e4m12_max = std::bit_cast<f32>(0x3F7FF800u); // decode_e4m12(0xFFFF)
+			constexpr f32 e4m12_max = std::bit_cast<f32>(0x3F7FF800u);    // decode_e4m12(0xFFFF)
 			constexpr f32 e4m12_rebias = std::bit_cast<f32>(0x08000000u); // 2^-111
 			const f32 scaled = std::clamp(value, 0.0f, e4m12_max) * e4m12_rebias;
 			return (std::bit_cast<u32>(scaled) + 0x400u) >> 11;
@@ -505,7 +464,7 @@ namespace mtl
 			const f64 scaled = std::clamp(static_cast<f64>(value), 0.0, 1.0) * static_cast<f64>(range) + 0.5;
 			return std::min(static_cast<u32>(scaled), range);
 		}
-	}
+	} // namespace
 
 	void encode_depth_plane(void* dst, const void* src, u32 width, u32 height, u32 dst_pitch, u32 dst_bpp,
 		rsx::surface_depth_format2 format, const void* stencil_src, u32 stencil_pitch)
@@ -520,7 +479,8 @@ namespace mtl
 		// The pack's own word size: a z16 pack is one 16-bit word per texel and a z24s8
 		// pack is one 32-bit word.  It must match the caller's stride, or the encode
 		// would write past every texel.
-		const u32 format_bpp = (format == rsx::surface_depth_format2::z16_uint || format == rsx::surface_depth_format2::z16_float) ? 2u : 4u;
+		const u32 format_bpp =
+			(format == rsx::surface_depth_format2::z16_uint || format == rsx::surface_depth_format2::z16_float) ? 2u : 4u;
 		ensure(dst_bpp == format_bpp);
 
 		const u8* src_row = static_cast<const u8*>(src);
@@ -538,15 +498,9 @@ namespace mtl
 
 				switch (format)
 				{
-				case rsx::surface_depth_format2::z16_uint:
-					depth = encode_unorm(value, 0xFFFF);
-					break;
-				case rsx::surface_depth_format2::z24s8_uint:
-					depth = encode_unorm(value, 0xFFFFFF);
-					break;
-				case rsx::surface_depth_format2::z16_float:
-					depth = encode_e4m12(value);
-					break;
+				case rsx::surface_depth_format2::z16_uint: depth = encode_unorm(value, 0xFFFF); break;
+				case rsx::surface_depth_format2::z24s8_uint: depth = encode_unorm(value, 0xFFFFFF); break;
+				case rsx::surface_depth_format2::z16_float: depth = encode_e4m12(value); break;
 				case rsx::surface_depth_format2::z24s8_float:
 				{
 					// The guest word keeps the upper 24 bits of the float's bit
@@ -556,8 +510,7 @@ namespace mtl
 					depth = ((bits + 0x40u) >> 7) & 0xFFFFFFu;
 					break;
 				}
-				default:
-					fmt::throw_exception("Unreachable");
+				default: fmt::throw_exception("Unreachable");
 				}
 
 				if (dst_bpp == 4)
@@ -581,16 +534,11 @@ namespace mtl
 	{
 		switch (format)
 		{
-		case MTL::PixelFormat::PixelFormatB5G6R5Unorm:
-			return packed_word_layout::r5g6b5;
-		case MTL::PixelFormat::PixelFormatBGR5A1Unorm:
-			return packed_word_layout::bgr5a1;
-		case MTL::PixelFormat::PixelFormatA1BGR5Unorm:
-			return packed_word_layout::a1bgr5;
-		case MTL::PixelFormat::PixelFormatABGR4Unorm:
-			return packed_word_layout::abgr4;
-		default:
-			return packed_word_layout::none;
+		case MTL::PixelFormat::PixelFormatB5G6R5Unorm: return packed_word_layout::r5g6b5;
+		case MTL::PixelFormat::PixelFormatBGR5A1Unorm: return packed_word_layout::bgr5a1;
+		case MTL::PixelFormat::PixelFormatA1BGR5Unorm: return packed_word_layout::a1bgr5;
+		case MTL::PixelFormat::PixelFormatABGR4Unorm: return packed_word_layout::abgr4;
+		default: return packed_word_layout::none;
 		}
 	}
 
@@ -608,8 +556,7 @@ namespace mtl
 			// applies that.
 			return value;
 		case packed_word_layout::none:
-		default:
-			return value;
+		default: return value;
 		}
 	}
 
@@ -620,11 +567,9 @@ namespace mtl
 		case packed_word_layout::r5g6b5:
 		case packed_word_layout::bgr5a1:
 		case packed_word_layout::a1bgr5:
-		case packed_word_layout::abgr4:
-			return value;
+		case packed_word_layout::abgr4: return value;
 		case packed_word_layout::none:
-		default:
-			return value;
+		default: return value;
 		}
 	}
 
@@ -632,22 +577,19 @@ namespace mtl
 	{
 		switch (format)
 		{
-		case MTL::PixelFormat::PixelFormatR8Unorm:
-			return 1;
+		case MTL::PixelFormat::PixelFormatR8Unorm: return 1;
 		case MTL::PixelFormat::PixelFormatR16Unorm:
 		case MTL::PixelFormat::PixelFormatRG8Unorm:
 		case MTL::PixelFormat::PixelFormatRG8Snorm:
 		case MTL::PixelFormat::PixelFormatRG16Unorm:
 		case MTL::PixelFormat::PixelFormatRG16Float:
-		case MTL::PixelFormat::PixelFormatRGBA16Float:
-			return 2;
+		case MTL::PixelFormat::PixelFormatRGBA16Float: return 2;
 		case MTL::PixelFormat::PixelFormatBGRA8Unorm:
 		case MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB:
 		case MTL::PixelFormat::PixelFormatRGBA8Unorm:
 		case MTL::PixelFormat::PixelFormatRGBA8Unorm_sRGB:
 		case MTL::PixelFormat::PixelFormatR32Float:
-		case MTL::PixelFormat::PixelFormatRGBA32Float:
-			return 4;
+		case MTL::PixelFormat::PixelFormatRGBA32Float: return 4;
 		default:
 			// Packed (the packed_word_layout path owns those), compressed, depth,
 			// and any format with no defined reversal.
@@ -661,16 +603,13 @@ namespace mtl
 		{
 			switch (format)
 			{
-			case rsx::surface_color_format::r5g6b5:
-				return packed_word_layout::r5g6b5;
+			case rsx::surface_color_format::r5g6b5: return packed_word_layout::r5g6b5;
 			case rsx::surface_color_format::x1r5g5b5_z1r5g5b5:
-			case rsx::surface_color_format::x1r5g5b5_o1r5g5b5:
-				return packed_word_layout::bgr5a1;
-			default:
-				return packed_word_layout::none;
+			case rsx::surface_color_format::x1r5g5b5_o1r5g5b5: return packed_word_layout::bgr5a1;
+			default: return packed_word_layout::none;
 			}
 		}
-	}
+	} // namespace
 
 	bool packed_format_needs_convert(rsx::surface_color_format format)
 	{
@@ -691,10 +630,10 @@ namespace mtl
 			const packed_word_layout layout = get_packed_word_layout(format);
 			if (layout != packed_word_layout::none)
 			{
-				return { true, layout, 0 };
+				return {true, layout, 0};
 			}
 
-			return { false, packed_word_layout::none, get_colour_byte_reversal_group(format) };
+			return {false, packed_word_layout::none, get_colour_byte_reversal_group(format)};
 		}
 
 		typeless_shuffle inverse_packed_shuffle(packed_word_layout layout)
@@ -727,14 +666,12 @@ namespace mtl
 				// Host bytes are the 32-bit guest word reversed.  Two guest 16-bit
 				// words occupy one 32-bit group, so exchange its halves.
 				return typeless_shuffle::swap_16;
-			default:
-				return typeless_shuffle::none;
+			default: return typeless_shuffle::none;
 			}
 		}
-	}
+	} // namespace
 
-	bool plan_typeless_shuffle(MTL::PixelFormat src, MTL::PixelFormat dst,
-		typeless_shuffle& first, typeless_shuffle& second)
+	bool plan_typeless_shuffle(MTL::PixelFormat src, MTL::PixelFormat dst, typeless_shuffle& first, typeless_shuffle& second)
 	{
 		first = typeless_shuffle::none;
 		second = typeless_shuffle::none;
@@ -965,9 +902,7 @@ namespace mtl
 				// multiplies have no exact inverse, so each channel keeps only its high
 				// bits, the VK-accepted lossy round trip, the same trade the raw pack hosts
 				// take on the upload leg.  a8 is ignored; guest r6g5b5 carries no alpha.
-				const u16 guest = static_cast<u16>((((r8 & 0xfc) >> 2) << 10) |
-					(((g8 & 0xf8) >> 3) << 5) |
-					((b8 & 0xf8) >> 3));
+				const u16 guest = static_cast<u16>((((r8 & 0xfc) >> 2) << 10) | (((g8 & 0xf8) >> 3) << 5) | ((b8 & 0xf8) >> 3));
 
 				// The staging buffer impersonates the big-endian guest memory, so the guest
 				// word is stored with its bytes exchanged against the native u16 (the packed
@@ -1015,7 +950,8 @@ namespace mtl
 				if (!full_warned)
 				{
 					full_warned = true;
-					rsx_log.error("Metal 4: more than %u distinct unsupported texture formats; later values are counted, not logged", static_cast<u32>(seen.size()));
+					rsx_log.error("Metal 4: more than %u distinct unsupported texture formats; later values are counted, not logged",
+						static_cast<u32>(seen.size()));
 				}
 
 				return; // the set is full; the coverage latch still counts the event
@@ -1024,7 +960,7 @@ namespace mtl
 			seen[seen_count++] = gcm_format;
 			rsx_log.error("Metal 4: unsupported texture format 0x%x", gcm_format);
 		}
-	}
+	} // namespace
 
 	namespace
 	{
@@ -1032,12 +968,10 @@ namespace mtl
 		{
 			switch (gcm_format)
 			{
-			case CELL_GCM_TEXTURE_B8:
-				return MTL::PixelFormat::PixelFormatR8Unorm;
+			case CELL_GCM_TEXTURE_B8: return MTL::PixelFormat::PixelFormatR8Unorm;
 			case CELL_GCM_TEXTURE_A8R8G8B8:
-			case CELL_GCM_TEXTURE_D8R8G8B8:
-				return MTL::PixelFormat::PixelFormatBGRA8Unorm;
-	#if !defined(__APPLE__) || !defined(ARCH_X64)
+			case CELL_GCM_TEXTURE_D8R8G8B8: return MTL::PixelFormat::PixelFormatBGRA8Unorm;
+#if !defined(__APPLE__) || !defined(ARCH_X64)
 			// The uploader keeps a packed format packed, so the
 			// host texture holds the guest bits unchanged.  Vulkan shows the guest bit
 			// order directly: it uses R5G6B5, R5G5B5A1, A1R5G5B5 and R4G4B4A4 on this
@@ -1046,8 +980,7 @@ namespace mtl
 			// guest bits unchanged and the component layout is the identity; ABGR4 is
 			// the one host format whose fields sit one place off, and
 			// get_texture_component_layout rotates the read back to the guest channels.
-			case CELL_GCM_TEXTURE_R5G6B5:
-				return MTL::PixelFormat::PixelFormatB5G6R5Unorm;
+			case CELL_GCM_TEXTURE_R5G6B5: return MTL::PixelFormat::PixelFormatB5G6R5Unorm;
 			case CELL_GCM_TEXTURE_R5G5B5A1:
 				// R[15:11] G[10:6] B[5:1] A[0] is A1BGR5Unorm's layout exactly.
 				return MTL::PixelFormat::PixelFormatA1BGR5Unorm;
@@ -1055,9 +988,8 @@ namespace mtl
 			case CELL_GCM_TEXTURE_D1R5G5B5:
 				// A[15] R[14:10] G[9:5] B[4:0] is BGR5A1Unorm's layout exactly.
 				return MTL::PixelFormat::PixelFormatBGR5A1Unorm;
-			case CELL_GCM_TEXTURE_A4R4G4B4:
-				return MTL::PixelFormat::PixelFormatABGR4Unorm;
-	#else
+			case CELL_GCM_TEXTURE_A4R4G4B4: return MTL::PixelFormat::PixelFormatABGR4Unorm;
+#else
 			case CELL_GCM_TEXTURE_R5G6B5:
 			case CELL_GCM_TEXTURE_A1R5G5B5:
 			case CELL_GCM_TEXTURE_A4R4G4B4:
@@ -1066,40 +998,29 @@ namespace mtl
 				// The Intel uploader expands every packed colour format to BGRA8
 				//.
 				return MTL::PixelFormat::PixelFormatBGRA8Unorm;
-	#endif
+#endif
 			// Six bits of red have no packed Metal host, so every Apple target expands
 			// the upload to BGRA8; other targets keep the raw packed path.
 			case CELL_GCM_TEXTURE_R6G5B5:
-	#if defined(__APPLE__)
+#if defined(__APPLE__)
 				return MTL::PixelFormat::PixelFormatBGRA8Unorm;
-	#else
+#else
 				// The guest stores six bits of red, which no Metal packed format has.
 				return MTL::PixelFormat::PixelFormatB5G6R5Unorm;
-	#endif
+#endif
 			case CELL_GCM_TEXTURE_G8B8:
-			case CELL_GCM_TEXTURE_COMPRESSED_HILO8:
-				return MTL::PixelFormat::PixelFormatRG8Unorm;
-			case CELL_GCM_TEXTURE_COMPRESSED_HILO_S8:
-				return MTL::PixelFormat::PixelFormatRG8Snorm;
-			case CELL_GCM_TEXTURE_Y16_X16:
-				return MTL::PixelFormat::PixelFormatRG16Unorm;
-			case CELL_GCM_TEXTURE_Y16_X16_FLOAT:
-				return MTL::PixelFormat::PixelFormatRG16Float;
-			case CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT:
-				return MTL::PixelFormat::PixelFormatRGBA16Float;
-			case CELL_GCM_TEXTURE_X16:
-				return MTL::PixelFormat::PixelFormatR16Unorm;
-			case CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT:
-				return MTL::PixelFormat::PixelFormatRGBA32Float;
-			case CELL_GCM_TEXTURE_X32_FLOAT:
-				return MTL::PixelFormat::PixelFormatR32Float;
-			case CELL_GCM_TEXTURE_DEPTH16:
-				return MTL::PixelFormat::PixelFormatDepth16Unorm;
-			case CELL_GCM_TEXTURE_DEPTH16_FLOAT:
-				return MTL::PixelFormat::PixelFormatDepth32Float;
+			case CELL_GCM_TEXTURE_COMPRESSED_HILO8: return MTL::PixelFormat::PixelFormatRG8Unorm;
+			case CELL_GCM_TEXTURE_COMPRESSED_HILO_S8: return MTL::PixelFormat::PixelFormatRG8Snorm;
+			case CELL_GCM_TEXTURE_Y16_X16: return MTL::PixelFormat::PixelFormatRG16Unorm;
+			case CELL_GCM_TEXTURE_Y16_X16_FLOAT: return MTL::PixelFormat::PixelFormatRG16Float;
+			case CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT: return MTL::PixelFormat::PixelFormatRGBA16Float;
+			case CELL_GCM_TEXTURE_X16: return MTL::PixelFormat::PixelFormatR16Unorm;
+			case CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT: return MTL::PixelFormat::PixelFormatRGBA32Float;
+			case CELL_GCM_TEXTURE_X32_FLOAT: return MTL::PixelFormat::PixelFormatR32Float;
+			case CELL_GCM_TEXTURE_DEPTH16: return MTL::PixelFormat::PixelFormatDepth16Unorm;
+			case CELL_GCM_TEXTURE_DEPTH16_FLOAT: return MTL::PixelFormat::PixelFormatDepth32Float;
 			case CELL_GCM_TEXTURE_DEPTH24_D8:
-			case CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT:
-				return MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
+			case CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT: return MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
 			case CELL_GCM_TEXTURE_COMPRESSED_DXT1:
 				return supports_bc ? MTL::PixelFormat::PixelFormatBC1_RGBA : MTL::PixelFormat::PixelFormatBGRA8Unorm;
 			case CELL_GCM_TEXTURE_COMPRESSED_DXT23:
@@ -1107,13 +1028,11 @@ namespace mtl
 			case CELL_GCM_TEXTURE_COMPRESSED_DXT45:
 				return supports_bc ? MTL::PixelFormat::PixelFormatBC3_RGBA : MTL::PixelFormat::PixelFormatBGRA8Unorm;
 			case CELL_GCM_TEXTURE_COMPRESSED_B8R8_G8R8:
-			case CELL_GCM_TEXTURE_COMPRESSED_R8B8_R8G8:
-				return MTL::PixelFormat::PixelFormatBGRA8Unorm;
-			default:
-				return MTL::PixelFormat::PixelFormatInvalid;
+			case CELL_GCM_TEXTURE_COMPRESSED_R8B8_R8G8: return MTL::PixelFormat::PixelFormatBGRA8Unorm;
+			default: return MTL::PixelFormat::PixelFormatInvalid;
 			}
 		}
-	}
+	} // namespace
 
 	bool is_known_texture_format(u32 gcm_format, bool supports_bc)
 	{
@@ -1159,8 +1078,7 @@ namespace mtl
 			// Read as a colour request, X16 asks for the surface depth in one
 			// channel.  Depth16Unorm and Depth32Float are the depth planes the
 			// guest pack maps onto.
-			return host == MTL::PixelFormat::PixelFormatDepth16Unorm ||
-				host == MTL::PixelFormat::PixelFormatDepth32Float;
+			return host == MTL::PixelFormat::PixelFormatDepth16Unorm || host == MTL::PixelFormat::PixelFormatDepth32Float;
 		case CELL_GCM_TEXTURE_DEPTH16:
 		case CELL_GCM_TEXTURE_DEPTH16_FLOAT:
 		case CELL_GCM_TEXTURE_DEPTH24_D8:
@@ -1168,8 +1086,7 @@ namespace mtl
 			// The shader samples the Metal depth plane as a depth value, so
 			// the surface's own precision is what the guest gets.
 			return is_depth_format(host);
-		default:
-			return false;
+		default: return false;
 		}
 	}
 
@@ -1186,7 +1103,7 @@ namespace mtl
 		case CELL_GCM_TEXTURE_COMPRESSED_R8B8_R8G8:
 		case CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT:
 		case CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT:
-			return { MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 #if !defined(__APPLE__) || !defined(ARCH_X64)
 		// The precision-5 formats.  Metal names a packed format from the least
 		// significant field, so B5G6R5Unorm, BGR5A1Unorm and A1BGR5Unorm hold the
@@ -1195,17 +1112,17 @@ namespace mtl
 		// forced opaque.
 		case CELL_GCM_TEXTURE_R5G6B5:
 		case CELL_GCM_TEXTURE_D1R5G5B5:
-			return { MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 		case CELL_GCM_TEXTURE_R5G5B5A1:
 		case CELL_GCM_TEXTURE_A1R5G5B5:
-			return { MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 		case CELL_GCM_TEXTURE_A4R4G4B4:
 			// The guest stores A4R4G4B4: A[15:12], R[11:8], G[7:4], B[3:0].  Metal's
 			// ABGR4Unorm names its fields from the bottom, so it is
 			// R[15:12] G[11:8] B[7:4] A[3:0]: host R holds guest A, host G holds
 			// guest R, and so on.  Every field is four bits wide, so the read is a
 			// channel rotation rather than a swap.
-			return { MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha };
+			return {MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha};
 #else
 		// The Intel uploader expands every packed format to BGRA8, so the guest
 		// channels already sit in the A-R-G-B order.
@@ -1214,43 +1131,41 @@ namespace mtl
 		case CELL_GCM_TEXTURE_A1R5G5B5:
 		case CELL_GCM_TEXTURE_D1R5G5B5:
 		case CELL_GCM_TEXTURE_A4R4G4B4:
-			return { MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 #endif
 		// Six bits of red have no packed Metal host, so every Apple target expands
 		// the upload to BGRA8: the guest channels already sit in the A-R-G-B order.
 		// Other targets keep the packed host and read through the R5G6B5 permutation.
 		case CELL_GCM_TEXTURE_R6G5B5:
 #if defined(__APPLE__)
-			return { MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 #else
-			return { MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 #endif
 		case CELL_GCM_TEXTURE_DEPTH24_D8:
 		case CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT:
 		case CELL_GCM_TEXTURE_DEPTH16:
 		case CELL_GCM_TEXTURE_DEPTH16_FLOAT:
 		case CELL_GCM_TEXTURE_X32_FLOAT:
-			return { MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed };
-		case CELL_GCM_TEXTURE_B8:
-			return { MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed };
-		case CELL_GCM_TEXTURE_X16:
-			return { MTL::TextureSwizzleRed, MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleOne };
+			return {MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed};
+		case CELL_GCM_TEXTURE_B8: return {MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed};
+		case CELL_GCM_TEXTURE_X16: return {MTL::TextureSwizzleRed, MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleOne};
 		case CELL_GCM_TEXTURE_G8B8:
 		case CELL_GCM_TEXTURE_Y16_X16:
-			return { MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed };
+			return {MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed};
 		case CELL_GCM_TEXTURE_Y16_X16_FLOAT:
 		case CELL_GCM_TEXTURE_COMPRESSED_HILO8:
 		case CELL_GCM_TEXTURE_COMPRESSED_HILO_S8:
-			return { MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen };
+			return {MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen};
 		// The D8 bits sit where alpha would, so alpha is forced opaque.  The host
 		// keeps the guest byte order, so red, green and blue pass through.
 		case CELL_GCM_TEXTURE_D8R8G8B8:
-			return { MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleOne, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 		default:
 			report_unknown_texture_format(gcm_format);
-			return { MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+			return {MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 		}
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -57,9 +57,18 @@ namespace mtl
 		// A mapping references no texture when it has neither a raw mask (mixed
 		// dimensions) nor a canonical single dimension.  referenced_mask alone is
 		// not enough: canonicalize() clears it for the single-type fast path.
-		bool empty() const { return !is_single() && referenced_mask == 0; }
-		bool is_single() const { return single_type != no_single_type; }
-		u32 global_index(u32 unit) const { return array_base[unit_type[unit]] + unit_index[unit]; }
+		bool empty() const
+		{
+			return !is_single() && referenced_mask == 0;
+		}
+		bool is_single() const
+		{
+			return single_type != no_single_type;
+		}
+		u32 global_index(u32 unit) const
+		{
+			return array_base[unit_type[unit]] + unit_index[unit];
+		}
 
 		// Build the layout of a referenced-unit mask and the per-unit two-bit
 		// texture dimensions.  A mask that references one dimension canonicalises.
@@ -105,8 +114,8 @@ namespace mtl
 
 		bool operator==(const interpreter_fragment_key& other) const
 		{
-			return options == other.options && output_count == other.output_count &&
-				controls == other.controls && max_steps == other.max_steps && mapping == other.mapping;
+			return options == other.options && output_count == other.output_count && controls == other.controls &&
+			       max_steps == other.max_steps && mapping == other.mapping;
 		}
 	};
 
@@ -130,8 +139,8 @@ namespace mtl
 		bool operator==(const interpreter_request& other) const
 		{
 			return vertex_options == other.vertex_options && fragment_options == other.fragment_options &&
-				output_count == other.output_count && controls == other.controls &&
-				max_steps == other.max_steps && mapping == other.mapping;
+			       output_count == other.output_count && controls == other.controls && max_steps == other.max_steps &&
+			       mapping == other.mapping;
 		}
 	};
 
@@ -227,10 +236,11 @@ namespace mtl
 		bool wait_link(std::chrono::milliseconds timeout)
 		{
 			std::unique_lock lock(m_link_mutex);
-			m_link_cv.wait_for(lock, timeout, [this]
-			{
-				return link.load(std::memory_order_acquire) != compiling;
-			});
+			m_link_cv.wait_for(lock, timeout,
+				[this]
+				{
+					return link.load(std::memory_order_acquire) != compiling;
+				});
 
 			return link.load(std::memory_order_acquire) == ready;
 		}
@@ -266,20 +276,16 @@ namespace mtl
 	class interpreter_cache
 	{
 	public:
-		void init(MTL4::Compiler* compiler, MTL4::CompilerTaskOptions* options, pipeline_jobs* jobs,
-			const std::atomic<bool>* device_lost);
+		void init(MTL4::Compiler* compiler, MTL4::CompilerTaskOptions* options, pipeline_jobs* jobs, const std::atomic<bool>* device_lost);
 		void shutdown();
 		void begin_frame();
 
 		// True when the program can be rendered by the shared body.  It rejects
 		// only features whose RSX behaviour the body does not reproduce; the
 		// attribute-interpolation control bit is not one of them.
-		bool build_request(const rsx::context& ctx,
-			const RSXVertexProgram& vertex,
-			const RSXFragmentProgram& fragment,
+		bool build_request(const rsx::context& ctx, const RSXVertexProgram& vertex, const RSXFragmentProgram& fragment,
 			const program_hash_util::vertex_program_utils::vertex_program_metadata& vertex_metadata,
-			const program_hash_util::fragment_program_utils::fragment_program_metadata& fragment_metadata,
-			interpreter_request& request);
+			const program_hash_util::fragment_program_utils::fragment_program_metadata& fragment_metadata, interpreter_request& request);
 
 		// The per-reason refusal counts.  A later overlay reads them; the
 		// shutdown logs the nonzero ones once.
@@ -292,17 +298,14 @@ namespace mtl
 		// reaches the same request finds it ready.  `refused` means the shared
 		// body cannot render the program and `failed` means a link failed; both
 		// are permanent for this request.
-		interpreter_status try_get(const interpreter_request& request,
-			const pipeline_properties& properties,
-			std::shared_ptr<const interpreter_pipeline>& out);
+		interpreter_status try_get(
+			const interpreter_request& request, const pipeline_properties& properties, std::shared_ptr<const interpreter_pipeline>& out);
 
 		// The bounded form interpreter-only mode uses: wait for the queued link
 		// rather than compiling the real shader on the RSX thread.  A timeout is
 		// reported as `failed`, so the caller falls back exactly once.
-		interpreter_status wait(const interpreter_request& request,
-			const pipeline_properties& properties,
-			std::shared_ptr<const interpreter_pipeline>& out,
-			std::chrono::milliseconds timeout);
+		interpreter_status wait(const interpreter_request& request, const pipeline_properties& properties,
+			std::shared_ptr<const interpreter_pipeline>& out, std::chrono::milliseconds timeout);
 
 		// The GLSL source of a shader variant.  Exposed for the unit test and for
 		// shader logs; the draw path goes through `try_get`.
@@ -325,8 +328,7 @@ namespace mtl
 
 		// Queue or run the link of one pipeline.  The caller links on its own
 		// thread when there is no registry (the unit test).
-		void link_pipeline(const std::shared_ptr<interpreter_pipeline>& pipeline,
-			const pipeline_properties& properties);
+		void link_pipeline(const std::shared_ptr<interpreter_pipeline>& pipeline, const pipeline_properties& properties);
 
 		// The prebuild.  Called from `init`; it submits the base
 		// variant libraries on the asynchronous compiler.  There is no progress
@@ -384,6 +386,6 @@ namespace mtl
 
 		pipeline_memo m_memo;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

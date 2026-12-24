@@ -28,17 +28,10 @@ namespace mtl
 
 	bool same_framebuffer(const rsx::framebuffer_layout& a, const rsx::framebuffer_layout& b)
 	{
-		return a.width == b.width
-			&& a.height == b.height
-			&& a.color_addresses == b.color_addresses
-			&& a.actual_color_pitch == b.actual_color_pitch
-			&& a.zeta_address == b.zeta_address
-			&& a.actual_zeta_pitch == b.actual_zeta_pitch
-			&& a.target == b.target
-			&& a.color_format == b.color_format
-			&& a.depth_format == b.depth_format
-			&& a.aa_mode == b.aa_mode
-			&& a.raster_type == b.raster_type;
+		return a.width == b.width && a.height == b.height && a.color_addresses == b.color_addresses &&
+		       a.actual_color_pitch == b.actual_color_pitch && a.zeta_address == b.zeta_address &&
+		       a.actual_zeta_pitch == b.actual_zeta_pitch && a.target == b.target && a.color_format == b.color_format &&
+		       a.depth_format == b.depth_format && a.aa_mode == b.aa_mode && a.raster_type == b.raster_type;
 	}
 
 	bool framebuffer::pass_key::matches(const pass_key& other) const
@@ -47,16 +40,9 @@ namespace mtl
 		// considers unchanged is a set this key considers unchanged.  The texture
 		// identities cover the cases the layout cannot: a surface swap, a resolve
 		// target appearing or changing, and a zcull buffer replacement.
-		return same_framebuffer(layout, other.layout)
-			&& color == other.color
-			&& depth == other.depth
-			&& scratch_depth == other.scratch_depth
-			&& dummy_color == other.dummy_color
-			&& visibility == other.visibility
-			&& color_count == other.color_count
-			&& sample_count == other.sample_count
-			&& width == other.width
-			&& height == other.height;
+		return same_framebuffer(layout, other.layout) && color == other.color && depth == other.depth &&
+		       scratch_depth == other.scratch_depth && dummy_color == other.dummy_color && visibility == other.visibility &&
+		       color_count == other.color_count && sample_count == other.sample_count && width == other.width && height == other.height;
 	}
 
 	framebuffer::pass_key framebuffer::current_key() const
@@ -111,7 +97,8 @@ namespace mtl
 		m_has_pass_key = false;
 	}
 
-	void framebuffer::bind(command_recorder& cmd, surface_cache& cache, const rsx::framebuffer_layout& layout, const rsx::surface_scaling_config_t& scaling)
+	void framebuffer::bind(
+		command_recorder& cmd, surface_cache& cache, const rsx::framebuffer_layout& layout, const rsx::surface_scaling_config_t& scaling)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "framebuffer/store bind");
@@ -124,8 +111,7 @@ namespace mtl
 		// the per-draw path, so it must not cost a surface lookup.  The scaled
 		// extent is part of the key: a resolution-scale change keeps the guest
 		// layout but needs a new pass and new attachments.
-		if (m_has_layout && same_framebuffer(m_layout, layout) &&
-			m_width == scaled_width && m_height == scaled_height)
+		if (m_has_layout && same_framebuffer(m_layout, layout) && m_width == scaled_width && m_height == scaled_height)
 		{
 			return;
 		}
@@ -135,13 +121,9 @@ namespace mtl
 		// The store owns the surfaces: it reuses a match, splits an overlap and
 		// allocates when there is none.  It also makes every new attachment ready for
 		// drawing.
-		cache.prepare_render_target(cmd,
-			layout.color_format, layout.depth_format,
-			layout.width, layout.height,
-			layout.target, layout.aa_mode, layout.raster_type,
-			layout.color_addresses, layout.zeta_address,
-			layout.actual_color_pitch, layout.actual_zeta_pitch,
-			scaling);
+		cache.prepare_render_target(cmd, layout.color_format, layout.depth_format, layout.width, layout.height, layout.target,
+			layout.aa_mode, layout.raster_type, layout.color_addresses, layout.zeta_address, layout.actual_color_pitch,
+			layout.actual_zeta_pitch, scaling);
 
 		m_layout = layout;
 		m_has_layout = true;
@@ -204,8 +186,7 @@ namespace mtl
 		const u16 alloc_width = utils::align<u16>(std::max<u16>(m_width, 1), 8);
 		const u16 alloc_height = utils::align<u16>(std::max<u16>(m_height, 1), 8);
 
-		if (m_scratch_depth && m_scratch_width == alloc_width && m_scratch_height == alloc_height &&
-			m_scratch_samples == samples)
+		if (m_scratch_depth && m_scratch_width == alloc_width && m_scratch_height == alloc_height && m_scratch_samples == samples)
 		{
 			return;
 		}
@@ -257,8 +238,7 @@ namespace mtl
 		const u16 alloc_width = utils::align<u16>(std::max<u16>(m_width, 1), 8);
 		const u16 alloc_height = utils::align<u16>(std::max<u16>(m_height, 1), 8);
 
-		if (m_dummy_color && m_dummy_width == alloc_width && m_dummy_height == alloc_height &&
-			m_dummy_samples == samples)
+		if (m_dummy_color && m_dummy_width == alloc_width && m_dummy_height == alloc_height && m_dummy_samples == samples)
 		{
 			return;
 		}
@@ -383,8 +363,8 @@ namespace mtl
 		const bool sentinel_passes = probe::variant("sentinel");
 		// EXCISE-END sentinel-pass
 
-		bool clear_color = ((clear_mask & RSX_GCM_CLEAR_COLOR_RGBA_MASK) != 0 &&
-			state.clear_color_fast && (state.clear_colormask & RSX_GCM_CLEAR_COLOR_RGBA_MASK) != 0);
+		bool clear_color = ((clear_mask & RSX_GCM_CLEAR_COLOR_RGBA_MASK) != 0 && state.clear_color_fast &&
+							(state.clear_colormask & RSX_GCM_CLEAR_COLOR_RGBA_MASK) != 0);
 
 		// EXCISE-BEGIN sentinel-clear
 		if (sentinel_passes)
@@ -434,11 +414,11 @@ namespace mtl
 				attachment->setClearColor(MTL::ClearColor::Make(1.0, 0.0, 1.0, 1.0));
 			}
 			else
-			// EXCISE-END sentinel-clear-color
-			if (clear_color)
-			{
-				attachment->setClearColor(state.clear_color);
-			}
+				// EXCISE-END sentinel-clear-color
+				if (clear_color)
+				{
+					attachment->setClearColor(state.clear_color);
+				}
 		}
 
 		if (m_depth)
@@ -496,6 +476,6 @@ namespace mtl
 		m_has_pass_key = encoder != nullptr;
 		return encoder;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

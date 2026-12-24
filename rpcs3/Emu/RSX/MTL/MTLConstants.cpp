@@ -35,7 +35,7 @@ namespace mtl
 			descriptor->release();
 			return view;
 		}
-	}
+	} // namespace
 
 	void stream_ring::init(resource_manager& resources, u64 capacity)
 	{
@@ -311,18 +311,13 @@ namespace mtl
 		const ring_set& set = m_sets[m_slot];
 		const stream_set& streams = m_streams[m_slot];
 
-		const u32 generations[frame_snapshot::ring_count] = {
-			streams.persistent.generation(), streams.volatile_stream.generation(),
-			streams.index.generation(), streams.instructions.generation(),
-			streams.overlay_vertices.generation(), streams.overlay_uniforms.generation(),
-			set.vertex_context.generation(), set.draw_parameters.generation(),
-			set.fragment_context.generation(), set.sampler_info.generation(),
-			set.stipple.generation(), set.blend_values.generation(),
-			set.fill_values.generation(), set.vertex_draw_params.generation(),
-			set.fragment_constants.generation(), set.transform_constants.generation(),
-			set.instancing_constants.generation(), set.instancing_lookup.generation(),
-			set.blit_values.generation()
-		};
+		const u32 generations[frame_snapshot::ring_count] = {streams.persistent.generation(), streams.volatile_stream.generation(),
+			streams.index.generation(), streams.instructions.generation(), streams.overlay_vertices.generation(),
+			streams.overlay_uniforms.generation(), set.vertex_context.generation(), set.draw_parameters.generation(),
+			set.fragment_context.generation(), set.sampler_info.generation(), set.stipple.generation(), set.blend_values.generation(),
+			set.fill_values.generation(), set.vertex_draw_params.generation(), set.fragment_constants.generation(),
+			set.transform_constants.generation(), set.instancing_constants.generation(), set.instancing_lookup.generation(),
+			set.blit_values.generation()};
 
 		for (u32 ring = 0; ring < frame_snapshot::ring_count; ++ring)
 		{
@@ -441,8 +436,8 @@ namespace mtl
 			for (usz retired_index = 0; retired_index < frame.retired.size(); ++retired_index)
 			{
 				const frame_snapshot::retired_ring& retired = frame.retired[retired_index];
-				std::snprintf(path, sizeof(path), "%s/frame-%u-%s-retired-%u-%zu.bin",
-					probe::dump_directory(), index, age, retired.id, retired_index);
+				std::snprintf(path, sizeof(path), "%s/frame-%u-%s-retired-%u-%zu.bin", probe::dump_directory(), index, age, retired.id,
+					retired_index);
 
 				if (FILE* file = std::fopen(path, "wb"))
 				{
@@ -465,8 +460,8 @@ namespace mtl
 				}
 			}
 
-			std::fprintf(manifest, "present %u age %s draws %u retired %zu grew 0x%x\n",
-				frame.present, age, frame.draw_count, frame.retired.size(), frame.grew_mask);
+			std::fprintf(manifest, "present %u age %s draws %u retired %zu grew 0x%x\n", frame.present, age, frame.draw_count,
+				frame.retired.size(), frame.grew_mask);
 
 			for (u32 ring = 0; ring < frame_snapshot::ring_count; ++ring)
 			{
@@ -504,9 +499,8 @@ namespace mtl
 				const draw_parameters& p = parameters[draw];
 
 				std::fprintf(manifest, "draw %llu id %u base %u index %u xform %u vs %u fs %u fstex %u stipple %u",
-					static_cast<unsigned long long>(draw), p.draw_id, p.vertex_base_index, p.vertex_index_offset,
-					p.xform_constants_offset, p.vs_context_offset, p.fs_context_offset, p.fs_texture_base_index,
-					p.fs_stipple_pattern_offset);
+					static_cast<unsigned long long>(draw), p.draw_id, p.vertex_base_index, p.vertex_index_offset, p.xform_constants_offset,
+					p.vs_context_offset, p.fs_context_offset, p.fs_texture_base_index, p.fs_stipple_pattern_offset);
 
 				// Bit 30 of the descriptor is the volatile flag, so the pair names
 				// the stream and the offset inside it.
@@ -534,34 +528,27 @@ namespace mtl
 					"color 0x%x/0x%x/0x%x/0x%x fmt 0x%x depth 0x%x fmt 0x%x %ux%u scissor %u,%u,%u,%u "
 					"vp4 %.3f,%.3f,%.3f,%.3f blendh 0x%x depthh 0x%x rasterh 0x%x "
 					"hash p 0x%x v 0x%x i 0x%x x 0x%x fc 0x%x s 0x%x\n",
-					r.global_id, r.frame_id, r.subdraw, r.command, r.primitive, r.flags,
-					r.index_type, r.index_count, r.index_offset, r.index_length,
-					r.vertex_count, r.vertex_base, r.min_index, r.max_index,
-					r.persistent_base, r.volatile_base, r.persistent_bytes, r.volatile_bytes,
-					r.vp_id, r.fp_id, r.pipeline_key,
-					static_cast<unsigned long long>(r.pipeline_state), r.vertex_desc_hash,
-					r.xform_offset, r.vs_context_offset, r.fs_context_offset, r.fs_constants_offset,
-					r.fs_texture_base_index, r.fs_stipple_offset, r.blend_values_index,
-					r.color_target[0], r.color_target[1], r.color_target[2], r.color_target[3],
-					r.color_format, r.depth_target, r.depth_format, r.width, r.height,
-					r.scissor[0], r.scissor[1], r.scissor[2], r.scissor[3],
-					static_cast<f64>(r.viewport[0]), static_cast<f64>(r.viewport[1]),
-					static_cast<f64>(r.viewport[2]), static_cast<f64>(r.viewport[3]),
-					r.blend_hash, r.depth_hash, r.raster_hash,
-					r.hash_persistent, r.hash_volatile, r.hash_index, r.hash_xform,
-					r.hash_fragment_constants, r.hash_sampler);
+					r.global_id, r.frame_id, r.subdraw, r.command, r.primitive, r.flags, r.index_type, r.index_count, r.index_offset,
+					r.index_length, r.vertex_count, r.vertex_base, r.min_index, r.max_index, r.persistent_base, r.volatile_base,
+					r.persistent_bytes, r.volatile_bytes, r.vp_id, r.fp_id, r.pipeline_key,
+					static_cast<unsigned long long>(r.pipeline_state), r.vertex_desc_hash, r.xform_offset, r.vs_context_offset,
+					r.fs_context_offset, r.fs_constants_offset, r.fs_texture_base_index, r.fs_stipple_offset, r.blend_values_index,
+					r.color_target[0], r.color_target[1], r.color_target[2], r.color_target[3], r.color_format, r.depth_target,
+					r.depth_format, r.width, r.height, r.scissor[0], r.scissor[1], r.scissor[2], r.scissor[3],
+					static_cast<f64>(r.viewport[0]), static_cast<f64>(r.viewport[1]), static_cast<f64>(r.viewport[2]),
+					static_cast<f64>(r.viewport[3]), r.blend_hash, r.depth_hash, r.raster_hash, r.hash_persistent, r.hash_volatile,
+					r.hash_index, r.hash_xform, r.hash_fragment_constants, r.hash_sampler);
 
 				for (u32 unit = 0; unit < 16; ++unit)
 				{
 					if (r.tex_addr[unit] || r.tex_format[unit])
 					{
-						std::fprintf(manifest, "t%u 0x%x/0x%x/%ux%u/s0x%x/f0x%x/lod %.3f,%.3f,%.3f/mip %u/pitch %u/dim %u/remap 0x%x/tid 0x%llx/sid 0x%llx ",
-							unit, r.tex_addr[unit], r.tex_format[unit], r.tex_width[unit],
-							r.tex_height[unit], r.tex_sampler_hash[unit], r.tex_sampler_flags[unit],
-							static_cast<f64>(r.tex_lod[unit][0]), static_cast<f64>(r.tex_lod[unit][1]),
-							static_cast<f64>(r.tex_lod[unit][2]), r.tex_mip[unit], r.tex_pitch[unit],
-							r.tex_dimension[unit], r.tex_format_ex[unit],
-							static_cast<unsigned long long>(r.texture_id[unit]),
+						std::fprintf(manifest,
+							"t%u 0x%x/0x%x/%ux%u/s0x%x/f0x%x/lod %.3f,%.3f,%.3f/mip %u/pitch %u/dim %u/remap 0x%x/tid 0x%llx/sid 0x%llx ",
+							unit, r.tex_addr[unit], r.tex_format[unit], r.tex_width[unit], r.tex_height[unit], r.tex_sampler_hash[unit],
+							r.tex_sampler_flags[unit], static_cast<f64>(r.tex_lod[unit][0]), static_cast<f64>(r.tex_lod[unit][1]),
+							static_cast<f64>(r.tex_lod[unit][2]), r.tex_mip[unit], r.tex_pitch[unit], r.tex_dimension[unit],
+							r.tex_format_ex[unit], static_cast<unsigned long long>(r.texture_id[unit]),
 							static_cast<unsigned long long>(r.sampler_id[unit]));
 					}
 				}
@@ -615,7 +602,7 @@ namespace mtl
 				out.push_back(std::move(entry));
 			}
 		}
-	}
+	} // namespace
 
 	// TODO(excise): whole-unit; level 5; see the declaration.  This runs on every flip, so it
 	// is a bounded memcpy and nothing else: the rings are already in memory, and
@@ -761,6 +748,6 @@ namespace mtl
 		std::snprintf(age, sizeof(age), "p%u", ++m_dump_frames);
 		dump_snapshot(frame, m_dump_index, age);
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

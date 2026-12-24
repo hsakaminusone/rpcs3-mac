@@ -49,10 +49,9 @@ namespace mtl
 		// to do.  Test the pending conditions before any instrumentation: the
 		// no-work path must stay a handful of loads and a return.
 		const bool commit_labels = m_frame_open && m_frame_resources &&
-			(m_frame_resources->recorder.label_writes_pending() || m_frame_resources->recorder.commit_requested());
-		const bool local_work =
-			(m_flush_queue && m_flush_queue->pending_count.load() != 0) ||
-			RSX(m_ctx)->display_ctrl().has_flip_request(rsx::thread::flip_request::emu_requested);
+		                           (m_frame_resources->recorder.label_writes_pending() || m_frame_resources->recorder.commit_requested());
+		const bool local_work = (m_flush_queue && m_flush_queue->pending_count.load() != 0) ||
+		                        RSX(m_ctx)->display_ctrl().has_flip_request(rsx::thread::flip_request::emu_requested);
 
 		if (!commit_labels && !local_work)
 		{
@@ -136,8 +135,7 @@ namespace mtl
 			// Dropping it would leave the guest polling a value whose commit was
 			// never requested; Vulkan flushes unconditionally here too.
 			break;
-		default:
-			return;
+		default: return;
 		}
 
 		(void)payload;
@@ -193,8 +191,7 @@ namespace mtl
 		const u32 value = std::bit_cast<u32, be_t<u32>>(data);
 
 		// TODO(excise): level 2; the boot producer waits on this word.
-		MTL_NOTE(2, "sync/label release type=0x%x addr=0x%x value=0x%x open=%d\n",
-			type, address, value, m_frame_open ? 1 : 0);
+		MTL_NOTE(2, "sync/label release type=0x%x addr=0x%x value=0x%x open=%d\n", type, address, value, m_frame_open ? 1 : 0);
 
 		if (m_frame_open && m_frame_resources->recorder.write_label(address, value))
 		{
@@ -257,7 +254,11 @@ namespace mtl
 			// waited on, so its `received` is set at the post; the `processed` term
 			// keeps it until the loop below has applied its sampler flags.
 			const usz before = m_flush_queue->pending.size();
-			m_flush_queue->pending.remove_if([](const flush_queue::request& q) { return q.received.load() && q.processed.load(); });
+			m_flush_queue->pending.remove_if(
+				[](const flush_queue::request& q)
+				{
+					return q.received.load() && q.processed.load();
+				});
 			const usz removed = before - m_flush_queue->pending.size();
 
 			if (removed)
@@ -292,7 +293,8 @@ namespace mtl
 				// request as abandoned so the waiter takes its fault path.
 				if (!m_frame_open)
 				{
-					rsx_log.error("Metal 4: a texture flush could not open a frame; the request is abandoned, guest memory is left as the GPU has it");
+					rsx_log.error("Metal 4: a texture flush could not open a frame; the request is abandoned, guest memory is left as the "
+					              "GPU has it");
 					request.processed.store(static_cast<u32>(flush_queue::request_status::abandoned));
 					request.processed.notify_all();
 					continue;
@@ -327,8 +329,7 @@ namespace mtl
 		// A label whose write never reached a pass boundary because the FIFO parked
 		// must still become visible: the guest is waiting on it.  The deadline
 		// travels with the request, so there is no backend-side clock to consult.
-		if (m_frame_open && m_frame_resources &&
-			m_frame_resources->recorder.commit_due(std::chrono::steady_clock::now()))
+		if (m_frame_open && m_frame_resources && m_frame_resources->recorder.commit_due(std::chrono::steady_clock::now()))
 		{
 			// TODO(excise): level 2; a parked FIFO that forced a label commit.
 			MTL_PROBE_LATCH(2, "sync/label commit deadline");
@@ -339,8 +340,7 @@ namespace mtl
 		// control does not re-send its hint, and the result becomes final only when
 		// the commit that counts the query is submitted.  With the FIFO idle no pass
 		// boundary will do it, so commit here just as the label deadline does.
-		if (m_frame_open && m_frame_resources && RSX(m_ctx)->is_fifo_idle(m_ctx) &&
-			m_frame_resources->zcull_control.open_query_pending())
+		if (m_frame_open && m_frame_resources && RSX(m_ctx)->is_fifo_idle(m_ctx) && m_frame_resources->zcull_control.open_query_pending())
 		{
 			MTL_PROBE_LATCH(2, "sync/zcull commit backstop");
 			m_frame_resources->recorder.commit_open_no_wait("zcull backstop");
@@ -368,7 +368,11 @@ namespace mtl
 		// 64 KiB and 3 above.
 		MTL_PROBE_LATCH(2, "sync/write barrier");
 		MTL_PROBE_HISTOGRAM(2, "sync/write barrier size",
-			memory_range <= 256 ? 0 : memory_range <= 4096 ? 1 : memory_range <= 65536 ? 2 : 3, "barrier range bucket");
+			memory_range <= 256   ? 0 :
+			memory_range <= 4096  ? 1 :
+			memory_range <= 65536 ? 2 :
+									3,
+			"barrier range bucket");
 
 #if MTL_DEBUG_LOGS
 		static u32 diagnostic_barriers = 0;
@@ -426,8 +430,8 @@ namespace mtl
 
 			// Wait for the RSX thread to clear the handshake.  A lost device stops
 			// servicing it, so observe the loss rather than spin through shutdown.
-			while (m_offloader_deadlock.load(std::memory_order_acquire) &&
-				!m_device->lost_flag().load(std::memory_order_relaxed) && !Emu.IsStopped())
+			while (m_offloader_deadlock.load(std::memory_order_acquire) && !m_device->lost_flag().load(std::memory_order_relaxed) &&
+				   !Emu.IsStopped())
 			{
 				utils::pause();
 			}
@@ -464,9 +468,9 @@ namespace mtl
 		}
 		// EXCISE-END fault-thread-trace
 
-		const rsx::invalidation_cause cause = is_writing
-			? (can_flush ? rsx::invalidation_cause::write : rsx::invalidation_cause::deferred_write)
-			: (can_flush ? rsx::invalidation_cause::read : rsx::invalidation_cause::deferred_read);
+		const rsx::invalidation_cause cause = is_writing ?
+		                                          (can_flush ? rsx::invalidation_cause::write : rsx::invalidation_cause::deferred_write) :
+		                                          (can_flush ? rsx::invalidation_cause::read : rsx::invalidation_cause::deferred_read);
 
 		if (!can_flush)
 		{
@@ -511,7 +515,8 @@ namespace mtl
 			rsx::mm_flush(address);
 		}
 
-		auto result = [&] {
+		auto result = [&]
+		{
 			// TODO(excise): level 1; block timer.
 			MTL_PERF_SCOPE(1, "fault/invalidate address");
 
@@ -552,18 +557,17 @@ namespace mtl
 
 			if (index < 32)
 			{
-				rsx_log.notice("Metal 4: deferred fault %u addr 0x%x writing %u read %u deferred %u range 0x%x+0x%x flush %zu unprotect %zu",
-					index, address, is_writing ? 1u : 0u, result.cause.is_read() ? 1u : 0u,
-					result.cause.deferred_flush() ? 1u : 0u,
-					result.fault_range.start, result.fault_range.length(),
-					result.sections_to_flush.size(), result.sections_to_unprotect.size());
+				rsx_log.notice(
+					"Metal 4: deferred fault %u addr 0x%x writing %u read %u deferred %u range 0x%x+0x%x flush %zu unprotect %zu", index,
+					address, is_writing ? 1u : 0u, result.cause.is_read() ? 1u : 0u, result.cause.deferred_flush() ? 1u : 0u,
+					result.fault_range.start, result.fault_range.length(), result.sections_to_flush.size(),
+					result.sections_to_unprotect.size());
 
 				for (const auto* section : result.sections_to_flush)
 				{
-					rsx_log.notice("Metal 4:   section 0x%x+0x%x class %u context %u flushable %u locked %u",
-						section->get_section_base(), section->get_section_size(),
-						static_cast<u32>(section->get_format_class()), static_cast<u32>(section->get_context()),
-						section->is_flushable() ? 1u : 0u, section->is_locked() ? 1u : 0u);
+					rsx_log.notice("Metal 4:   section 0x%x+0x%x class %u context %u flushable %u locked %u", section->get_section_base(),
+						section->get_section_size(), static_cast<u32>(section->get_format_class()),
+						static_cast<u32>(section->get_context()), section->is_flushable() ? 1u : 0u, section->is_locked() ? 1u : 0u);
 				}
 			}
 		}
@@ -590,10 +594,9 @@ namespace mtl
 				void* frames[8]{};
 				const int depth = backtrace(frames, static_cast<int>(std::size(frames)));
 
-				rsx_log.notice("Metal 4: RSX-thread fault %u addr 0x%x writing %u, range 0x%x+0x%x, flush %zu, unprotect %zu",
-					index, address, is_writing ? 1u : 0u,
-					result.fault_range.start, result.fault_range.length(),
-					result.sections_to_flush.size(), result.sections_to_unprotect.size());
+				rsx_log.notice("Metal 4: RSX-thread fault %u addr 0x%x writing %u, range 0x%x+0x%x, flush %zu, unprotect %zu", index,
+					address, is_writing ? 1u : 0u, result.fault_range.start, result.fault_range.length(), result.sections_to_flush.size(),
+					result.sections_to_unprotect.size());
 
 				for (int i = 2; i < depth && i < 5; ++i)
 				{
@@ -620,9 +623,8 @@ namespace mtl
 				for (const auto* section : result.sections_to_flush)
 				{
 					rsx_log.notice("Metal 4:   section 0x%x+0x%x class %u context %u protection %u flushable %u locked %u",
-						section->get_section_base(), section->get_section_size(),
-						static_cast<u32>(section->get_format_class()), static_cast<u32>(section->get_context()),
-						static_cast<u32>(section->get_protection()),
+						section->get_section_base(), section->get_section_size(), static_cast<u32>(section->get_format_class()),
+						static_cast<u32>(section->get_context()), static_cast<u32>(section->get_protection()),
 						section->is_flushable() ? 1u : 0u, section->is_locked() ? 1u : 0u);
 				}
 			}
@@ -711,6 +713,6 @@ namespace mtl
 		return true;
 	}
 
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

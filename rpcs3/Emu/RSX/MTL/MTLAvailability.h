@@ -42,4 +42,4 @@ namespace mtl
 	u32 macos_major();
 	bool metal4_supported();
 #endif
-}
+} // namespace mtl

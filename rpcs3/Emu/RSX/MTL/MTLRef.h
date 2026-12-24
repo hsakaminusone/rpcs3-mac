@@ -28,9 +28,7 @@ namespace mtl
 			}
 		}
 
-		ref(ref&& other) noexcept : m_p(std::exchange(other.m_p, nullptr))
-		{
-		}
+		ref(ref&& other) noexcept : m_p(std::exchange(other.m_p, nullptr)) {}
 
 		~ref()
 		{
@@ -114,11 +112,26 @@ namespace mtl
 			return std::exchange(m_p, nullptr);
 		}
 
-		T* get() const { return m_p; }
-		T* operator->() const { return m_p; }
-		T& operator*() const { return *m_p; }
-		operator T*() const { return m_p; }
-		explicit operator bool() const { return m_p != nullptr; }
+		T* get() const
+		{
+			return m_p;
+		}
+		T* operator->() const
+		{
+			return m_p;
+		}
+		T& operator*() const
+		{
+			return *m_p;
+		}
+		operator T*() const
+		{
+			return m_p;
+		}
+		explicit operator bool() const
+		{
+			return m_p != nullptr;
+		}
 
 		void swap(ref& other) noexcept
 		{
@@ -128,4 +141,4 @@ namespace mtl
 	private:
 		T* m_p = nullptr;
 	};
-}
+} // namespace mtl

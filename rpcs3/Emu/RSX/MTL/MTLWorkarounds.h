@@ -46,11 +46,11 @@ namespace mtl
 	inline constexpr u32 no_feedback_number = 0;
 
 	inline constexpr std::array<workaround_entry, 5> workaround_table{{
-		{ workaround::depth_bounds_family_gate, "depth-bounds-family-gate", no_feedback_number },
-		{ workaround::unknown_format_bgra8_fallback, "unknown-format-bgra8-fallback", no_feedback_number },
-		{ workaround::depth_pixel_format_view, "depth-pixel-format-view", no_feedback_number },
-		{ workaround::relaxed_math, "relaxed-math", no_feedback_number },
-		{ workaround::unaligned_index_copy, "unaligned-index-copy", 23291220u },
+		{workaround::depth_bounds_family_gate, "depth-bounds-family-gate", no_feedback_number},
+		{workaround::unknown_format_bgra8_fallback, "unknown-format-bgra8-fallback", no_feedback_number},
+		{workaround::depth_pixel_format_view, "depth-pixel-format-view", no_feedback_number},
+		{workaround::relaxed_math, "relaxed-math", no_feedback_number},
+		{workaround::unaligned_index_copy, "unaligned-index-copy", 23291220u},
 	}};
 
 	// Whether the platform still needs the workaround.  The native depth-bounds
@@ -60,15 +60,12 @@ namespace mtl
 	{
 		switch (id)
 		{
-		case workaround::depth_bounds_family_gate:
-			return platform.family != gpu_family::apple10_or_later;
+		case workaround::depth_bounds_family_gate: return platform.family != gpu_family::apple10_or_later;
 		case workaround::relaxed_math:
-		case workaround::unaligned_index_copy:
-			return platform.macos_major == 0 || platform.macos_major >= 26;
+		case workaround::unaligned_index_copy: return platform.macos_major == 0 || platform.macos_major >= 26;
 		case workaround::unknown_format_bgra8_fallback:
 		case workaround::depth_pixel_format_view:
-		default:
-			return true;
+		default: return true;
 		}
 	}
 
@@ -91,6 +88,6 @@ namespace mtl
 	{
 		return workaround_enabled(id, platform, g_cfg.video.metal_disable_workarounds.get());
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

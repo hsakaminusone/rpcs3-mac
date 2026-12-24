@@ -33,7 +33,7 @@ namespace mtl
 	{
 		const u32 base = address & ~(granularity - 1);
 		const u64 end = std::min<u64>((static_cast<u64>(address) + size + granularity - 1) & ~static_cast<u64>(granularity - 1), space);
-		return { base, static_cast<u32>(end - base) };
+		return {base, static_cast<u32>(end - base)};
 	}
 
 	// One placement heap class and its free list.  A sub-allocation is
@@ -67,7 +67,10 @@ namespace mtl
 
 		// The renderer's frame serial, so a pooled block empty for long enough
 		// can be released.  Called once per frame on the RSX thread.
-		void set_frame(u64 frame) { m_frame = frame; }
+		void set_frame(u64 frame)
+		{
+			m_frame = frame;
+		}
 
 		// Live bytes in this pool: heap capacity minus free spans, over the
 		// heaps that exist.  Released pooled blocks and retired dedicated
@@ -252,7 +255,10 @@ namespace mtl
 
 		// The id source is per manager too, so nothing about a manager's
 		// handles is shared with the other one.
-		u64 next_view_id() { return m_view_serial.fetch_add(1, std::memory_order_relaxed) + 1; }
+		u64 next_view_id()
+		{
+			return m_view_serial.fetch_add(1, std::memory_order_relaxed) + 1;
+		}
 
 		// A transient attachment that lives only in the tile of the render pass
 		// that uses it.  Metal gives a memoryless image no heap
@@ -262,11 +268,17 @@ namespace mtl
 		MTL::Texture* new_transient_texture(MTL::TextureDescriptor* descriptor);
 
 		// The pool-size multiplier for the owning device's memory tier.
-		u32 memory_tier_multiplier() const { return m_owner_device ? m_owner_device->memory_tier_multiplier() : 1; }
+		u32 memory_tier_multiplier() const
+		{
+			return m_owner_device ? m_owner_device->memory_tier_multiplier() : 1;
+		}
 
 		// The one no-copy buffer over the guest block.  A guest address
 		// is the offset into it, so a load needs no staging copy.
-		MTL::Buffer* guest_buffer() const { return m_guest; }
+		MTL::Buffer* guest_buffer() const
+		{
+			return m_guest;
+		}
 
 		// Window.  The application-lifetime import keeps the physical page that
 		// existed when it was made, so a guest range that is mapped later (shm-backed
@@ -313,7 +325,10 @@ namespace mtl
 		// A DXT texture is BC on a device that supports it and expanded BGRA8 on a
 		// device that does not.  The uploader and the format table must agree, or the
 		// texture descriptor names a format the device cannot allocate.
-		bool supports_bc_texture_compression() const { return m_supports_bc; }
+		bool supports_bc_texture_compression() const
+		{
+			return m_supports_bc;
+		}
 
 		void make_persistent(MTL::Allocation* allocation);
 
@@ -328,15 +343,24 @@ namespace mtl
 		// The frame clock.  A surface is stamped with the commit values its last
 		// use can still be referenced by, so the trim age and the lifetime gate are
 		// separate quantities.
-		u64 frame_serial() const { return m_frame_serial; }
+		u64 frame_serial() const
+		{
+			return m_frame_serial;
+		}
 
 		// One completion timeline per queue.  The RSX recorder owns the first
 		// event and the present recorder the second; each commit takes the next
 		// value and the queue signals it when that commit's work has run.  A
 		// surface or a deferred release stamped with a value is safe once the
 		// matching event has reached it.
-		void set_rsx_event(MTL::SharedEvent* event) { m_rsx_event = event; }
-		u64 open_commit_value() const { return m_open_commit_value; }
+		void set_rsx_event(MTL::SharedEvent* event)
+		{
+			m_rsx_event = event;
+		}
+		u64 open_commit_value() const
+		{
+			return m_open_commit_value;
+		}
 		bool rsx_complete(u64 value) const;
 
 		// Release an allocation that no in-flight command can reference.  The
@@ -369,7 +393,10 @@ namespace mtl
 		// The value the commit that is recording will signal.  Zero means the
 		// recorder has not opened a frame, so nothing in flight can reference an
 		// object created now.
-		void set_open_commit_value(u64 value) { m_open_commit_value = value; }
+		void set_open_commit_value(u64 value)
+		{
+			m_open_commit_value = value;
+		}
 
 		// Debug-only CPU write guard.  note_use records the completion value of
 		// the commit being recorded when a tracked resource becomes visible to
@@ -422,7 +449,10 @@ namespace mtl
 		// no-copy guest window (never pooled) excluded.  This is the number
 		// a trim can actually move, unlike the driver total that also counts
 		// idle heap reservations.
-		u64 live_span_bytes() const { return m_shared.live_span_bytes() + m_private.live_span_bytes(); }
+		u64 live_span_bytes() const
+		{
+			return m_shared.live_span_bytes() + m_private.live_span_bytes();
+		}
 
 	private:
 		struct external_ticket
@@ -557,6 +587,6 @@ namespace mtl
 	// A private placement heap holds GPU-only resources; a shared one holds the
 	// resources the CPU writes.
 	MTL::ResourceOptions storage_options(MTL::StorageMode storage);
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

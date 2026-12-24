@@ -67,7 +67,8 @@ namespace mtl
 		return extent;
 	}
 
-	texture_level_extent get_texture_level_extent(MTL::TextureType type, u32 width, u32 height, u32 depth, u32 level, u32 block_size, bool compressed)
+	texture_level_extent get_texture_level_extent(
+		MTL::TextureType type, u32 width, u32 height, u32 depth, u32 level, u32 block_size, bool compressed)
 	{
 		// A mip level halves in each direction down to one texel, and a 3-D level
 		// also halves in depth.  The clear path used the base depth for every level
@@ -100,7 +101,8 @@ namespace mtl
 		return extent;
 	}
 
-	texture_readback_region get_texture_readback_region(u32 width, u32 height, u32 pitch, u32 block_size, bool compressed, u32 byte_offset, u32 tail)
+	texture_readback_region get_texture_readback_region(
+		u32 width, u32 height, u32 pitch, u32 block_size, bool compressed, u32 byte_offset, u32 tail)
 	{
 		texture_readback_region region;
 		region.width = width;
@@ -132,7 +134,8 @@ namespace mtl
 		return region;
 	}
 
-	void texture_cache::upload_texture_data(command_recorder& cmd, texture* dst, u32 gcm_format, bool is_swizzled, const std::vector<rsx::subresource_layout>& layouts) const
+	void texture_cache::upload_texture_data(
+		command_recorder& cmd, texture* dst, u32 gcm_format, bool is_swizzled, const std::vector<rsx::subresource_layout>& layouts) const
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "texture/upload");
@@ -143,25 +146,21 @@ namespace mtl
 			// the image with magenta instead of uploading guest bytes through a
 			// layout the backend cannot name, so the substitution is visible.
 			const u32 levels = static_cast<u32>(dst->value()->mipmapLevelCount());
-			clear_texture(cmd, dst, CELL_GCM_TEXTURE_A8R8G8B8, 0,
-				static_cast<u8>(std::min<u32>(levels, 255)), unknown_format_magenta_word);
+			clear_texture(cmd, dst, CELL_GCM_TEXTURE_A8R8G8B8, 0, static_cast<u8>(std::min<u32>(levels, 255)), unknown_format_magenta_word);
 			return;
 		}
 #endif
-		rsx::texture_uploader_capabilities caps
-		{
-			// The guest words are copied into staging untouched and exchanged
-			// on the GPU (swap_bytes) before the blit reads them, so the CPU no
-			// longer walks every uploaded byte.  A format the uploader has to decode
-			// or expand itself is unaffected: those paths break out before the plain
-			// copy and never report `require_swap`.
+		rsx::texture_uploader_capabilities caps{// The guest words are copied into staging untouched and exchanged
+		                                        // on the GPU (swap_bytes) before the blit reads them, so the CPU no
+		                                        // longer walks every uploaded byte.  A format the uploader has to decode
+		                                        // or expand itself is unaffected: those paths break out before the plain
+		                                        // copy and never report `require_swap`.
 			.supports_byteswap = true,
 			.supports_vtc_decoding = false,
 			.supports_hw_deswizzle = false,
 			.supports_zero_copy = false,
 			.supports_dxt = cmd.resources().supports_bc_texture_compression(),
-			.alignment = 4
-		};
+			.alignment = 4};
 
 		// This command writes only `dst`, so a batch of uploads to different
 		// textures does not need the intra-encoder edge between them.
@@ -175,10 +174,9 @@ namespace mtl
 		// same decoded row shape; only the extent changes.  Size them all first and
 		// carve one staging buffer: per level, a separate allocation also costs a
 		// heap search, a residency commit and a free-list splice.
-		const bool decoded_dxt = !caps.supports_dxt &&
-			(gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT1 ||
-			 gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT23 ||
-			 gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT45);
+		const bool decoded_dxt =
+			!caps.supports_dxt && (gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT1 || gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT23 ||
+									  gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT45);
 
 		// On Apple the uploader expands the packed R6G5B5 upload to one BGRA8
 		// texel per guest texel (Metal does not hold the format); the staging
@@ -188,9 +186,8 @@ namespace mtl
 #else
 		const bool expanded_r6g5b5 = false;
 #endif
-		const bool expanded_blocks = decoded_dxt || expanded_r6g5b5 ||
-			gcm_format == CELL_GCM_TEXTURE_COMPRESSED_B8R8_G8R8 ||
-			gcm_format == CELL_GCM_TEXTURE_COMPRESSED_R8B8_R8G8;
+		const bool expanded_blocks = decoded_dxt || expanded_r6g5b5 || gcm_format == CELL_GCM_TEXTURE_COMPRESSED_B8R8_G8R8 ||
+		                             gcm_format == CELL_GCM_TEXTURE_COMPRESSED_R8B8_R8G8;
 
 		struct upload_span
 		{
@@ -210,8 +207,8 @@ namespace mtl
 		// decodes them into the planes; without it they stay guest-ordered
 		// for the CPU decode.
 		rsx::surface_depth_format2 depth_decode_format{};
-		const bool depth_decoded = get_depth_texture_decode_format(gcm_format, depth_decode_format) &&
-			depth_format_needs_decode(depth_decode_format);
+		const bool depth_decoded =
+			get_depth_texture_decode_format(gcm_format, depth_decode_format) && depth_format_needs_decode(depth_decode_format);
 		const bool gpu_depth_decode = depth_decoded && cmd.can_decode_depth_upload();
 
 		std::vector<upload_span> spans(layouts.size());
@@ -271,8 +268,7 @@ namespace mtl
 		{
 			// A failed allocation skips the upload rather than faulting: the
 			// destination keeps what it held, which is what the clear path does.
-			rsx_log.error("Metal 4: the %llu byte upload staging buffer could not be created",
-				static_cast<unsigned long long>(total_size));
+			rsx_log.error("Metal 4: the %llu byte upload staging buffer could not be created", static_cast<unsigned long long>(total_size));
 			return;
 		}
 
@@ -321,12 +317,9 @@ namespace mtl
 				static u32 diagnostic_key_count = 0;
 
 				const u32 address = static_cast<u32>(reinterpret_cast<uintptr_t>(layout.data.data()));
-				const u64 key = (static_cast<u64>(address) << 32) ^
-					(static_cast<u64>(gcm_format) << 24) ^
-					(static_cast<u64>(layout.width_in_texel) << 12) ^
-					(static_cast<u64>(layout.height_in_texel) << 4) ^
-					(static_cast<u64>(layout.level) << 1) ^
-					static_cast<u64>(layout.layer);
+				const u64 key = (static_cast<u64>(address) << 32) ^ (static_cast<u64>(gcm_format) << 24) ^
+				                (static_cast<u64>(layout.width_in_texel) << 12) ^ (static_cast<u64>(layout.height_in_texel) << 4) ^
+				                (static_cast<u64>(layout.level) << 1) ^ static_cast<u64>(layout.layer);
 
 				bool seen = false;
 				for (u32 index = 0; index < diagnostic_key_count; ++index)
@@ -335,7 +328,7 @@ namespace mtl
 				}
 
 				const usz raw_size = layout.data.size();
-				const usz scan_size = std::min<usz>({ raw_size, static_cast<usz>(span.size), 1024u * 1024u });
+				const usz scan_size = std::min<usz>({raw_size, static_cast<usz>(span.size), 1024u * 1024u});
 				const u8* raw = layout.data.data();
 				const u8* converted = static_cast<const u8*>(staging_data);
 				u32 raw_nonzero = 0;
@@ -403,16 +396,17 @@ namespace mtl
 					}
 				}
 
-				MTL_NOTE(5, "Metal 4: upload %u, address 0x%x fmt 0x%x swizzled %u level %u layer %u, tex %ux%u block %ux%u depth %u pitch %u span.rows %u span.size %u raw %llu, guest %u/%llu nonzero distinct %u first %08x %08x %08x %08x, staging %u/%u nonzero distinct %u first %08x %08x %08x %08x",
+				MTL_NOTE(5,
+					"Metal 4: upload %u, address 0x%x fmt 0x%x swizzled %u level %u layer %u, tex %ux%u block %ux%u depth %u pitch %u "
+				    "span.rows %u span.size %u raw %llu, guest %u/%llu nonzero distinct %u first %08x %08x %08x %08x, staging %u/%u "
+				    "nonzero distinct %u first %08x %08x %08x %08x",
 					diagnostic_uploads++, address, gcm_format, is_swizzled ? 1u : 0u, layout.level, layout.layer,
 					static_cast<u32>(layout.width_in_texel), static_cast<u32>(layout.height_in_texel),
-					static_cast<u32>(layout.width_in_block), static_cast<u32>(layout.height_in_block),
-					static_cast<u32>(layout.depth), span.row_pitch, span.rows, span.size,
-					static_cast<unsigned long long>(raw_size),
-					raw_nonzero, static_cast<unsigned long long>(std::max<usz>(raw_size, 1) / 4u), raw_distinct,
-					raw_first[0], raw_first[1], raw_first[2], raw_first[3],
-					converted_nonzero, span.size ? span.size / 4u : 0u, converted_distinct,
-					converted_first[0], converted_first[1], converted_first[2], converted_first[3]);
+					static_cast<u32>(layout.width_in_block), static_cast<u32>(layout.height_in_block), static_cast<u32>(layout.depth),
+					span.row_pitch, span.rows, span.size, static_cast<unsigned long long>(raw_size), raw_nonzero,
+					static_cast<unsigned long long>(std::max<usz>(raw_size, 1) / 4u), raw_distinct, raw_first[0], raw_first[1],
+					raw_first[2], raw_first[3], converted_nonzero, span.size ? span.size / 4u : 0u, converted_distinct, converted_first[0],
+					converted_first[1], converted_first[2], converted_first[3]);
 
 				if (!seen && diagnostic_key_count < 512 && layout.level == 0)
 				{
@@ -425,10 +419,9 @@ namespace mtl
 						diagnostic_dump_bytes += raw_size + span.size;
 						char path[512];
 
-						std::snprintf(path, sizeof(path), "%s/guest-%u-addr%x-fmt%x-sw%u-%ux%u-sz%llu.bin",
-							probe::dump_directory(), index, address, gcm_format, is_swizzled ? 1u : 0u,
-							static_cast<u32>(layout.width_in_texel), static_cast<u32>(layout.height_in_texel),
-							static_cast<unsigned long long>(raw_size));
+						std::snprintf(path, sizeof(path), "%s/guest-%u-addr%x-fmt%x-sw%u-%ux%u-sz%llu.bin", probe::dump_directory(), index,
+							address, gcm_format, is_swizzled ? 1u : 0u, static_cast<u32>(layout.width_in_texel),
+							static_cast<u32>(layout.height_in_texel), static_cast<unsigned long long>(raw_size));
 						if (std::FILE* out = std::fopen(path, "wb"))
 						{
 							if (raw)
@@ -438,9 +431,9 @@ namespace mtl
 							std::fclose(out);
 						}
 
-						std::snprintf(path, sizeof(path), "%s/conv-%u-addr%x-fmt%x-sw%u-%ux%u-sz%u.bin",
-							probe::dump_directory(), index, address, gcm_format, is_swizzled ? 1u : 0u,
-							static_cast<u32>(layout.width_in_texel), static_cast<u32>(layout.height_in_texel), span.size);
+						std::snprintf(path, sizeof(path), "%s/conv-%u-addr%x-fmt%x-sw%u-%ux%u-sz%u.bin", probe::dump_directory(), index,
+							address, gcm_format, is_swizzled ? 1u : 0u, static_cast<u32>(layout.width_in_texel),
+							static_cast<u32>(layout.height_in_texel), span.size);
 						if (std::FILE* out = std::fopen(path, "wb"))
 						{
 							if (converted)
@@ -457,10 +450,9 @@ namespace mtl
 				// never-initialised allocation at the sample), and the arm writes the
 				// named address' level-0 bytes, bypassing the dedupe keys and the run
 				// budgets above (its own budget applies).
-				const bool compressed_dxt =
-					gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT1 ||
-					gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT23 ||
-					gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT45;
+				const bool compressed_dxt = gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT1 ||
+				                            gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT23 ||
+				                            gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT45;
 				const u32 census_block_bytes = (gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT1) ? 8u : 16u;
 				const u64 census_blocks = compressed_dxt ? (span.size / census_block_bytes) : 0ull;
 				const u64 census_zero = compressed_dxt ? probe::bc_zero_block_scan(converted, span.size, census_block_bytes) : 0ull;
@@ -513,7 +505,7 @@ namespace mtl
 				continue;
 			}
 
-			swap_ranges.push_back({ staging.offset + span.offset, span.size, span.swap_element_size });
+			swap_ranges.push_back({staging.offset + span.offset, span.size, span.swap_element_size});
 		}
 
 		if (!swap_ranges.empty() && !cmd.swap_bytes_batch(encoder, staging.buffer, swap_ranges))
@@ -580,8 +572,9 @@ namespace mtl
 				// without that the uploaded texture keeps whatever its
 				// allocation held, which a later blit or read-back would expose.
 				const command_recorder::upload_allocation stencil =
-					want_stencil ? cmd.alloc_upload(static_cast<u64>(stencil_pitch) * plane_rows, 16, command_recorder::upload_tag::texture)
-						: command_recorder::upload_allocation{};
+					want_stencil ?
+						cmd.alloc_upload(static_cast<u64>(stencil_pitch) * plane_rows, 16, command_recorder::upload_tag::texture) :
+						command_recorder::upload_allocation{};
 
 				if (want_stencil && !stencil.data)
 				{
@@ -597,10 +590,8 @@ namespace mtl
 					// which is what the kernel reads.  A refused batch fell
 					// back to the CPU exchange over the same bytes, so the
 					// kernel input is host order either way.
-					gpu_decoded = cmd.decode_depth_upload(encoder,
-						staging.buffer, staging.offset + span.offset, span.row_pitch,
-						plane.buffer, plane.offset, plane_pitch,
-						stencil.data ? stencil.buffer : nullptr, stencil.offset, stencil_pitch,
+					gpu_decoded = cmd.decode_depth_upload(encoder, staging.buffer, staging.offset + span.offset, span.row_pitch,
+						plane.buffer, plane.offset, plane_pitch, stencil.data ? stencil.buffer : nullptr, stencil.offset, stencil_pitch,
 						layout.width_in_texel, plane_rows, depth_decode_format);
 				}
 
@@ -612,38 +603,33 @@ namespace mtl
 					// already host order and the decode reads them natively.
 					const source_order order = gpu_depth_decode ? source_order::host_native : source_order::guest_big_endian;
 
-					decode_depth_plane(plane.data, staging_data,
-						layout.width_in_texel, plane_rows, span.row_pitch,
+					decode_depth_plane(plane.data, staging_data, layout.width_in_texel, plane_rows, span.row_pitch,
 						rsx::get_format_block_size_in_bytes(gcm_format), depth_decode_format, order);
 
 					if (stencil.data)
 					{
-						decode_stencil_plane(stencil.data, staging_data,
-							layout.width_in_texel, plane_rows, span.row_pitch,
+						decode_stencil_plane(stencil.data, staging_data, layout.width_in_texel, plane_rows, span.row_pitch,
 							rsx::get_format_block_size_in_bytes(gcm_format), stencil_pitch, order);
 					}
 				}
 
 				encoder->copyFromBuffer(plane.buffer, plane.offset, plane_pitch, plane_pitch * layout.height_in_texel,
-					MTL::Size::Make(layout.width_in_texel, layout.height_in_texel, layout.depth),
-					dst->value(), slice, layout.level, MTL::Origin::Make(0, 0, z),
-					get_depth_plane_option(dst->value()->pixelFormat(), false));
+					MTL::Size::Make(layout.width_in_texel, layout.height_in_texel, layout.depth), dst->value(), slice, layout.level,
+					MTL::Origin::Make(0, 0, z), get_depth_plane_option(dst->value()->pixelFormat(), false));
 
 				if (stencil.data)
 				{
 					encoder->copyFromBuffer(stencil.buffer, stencil.offset, stencil_pitch, stencil_pitch * layout.height_in_texel,
-						MTL::Size::Make(layout.width_in_texel, layout.height_in_texel, layout.depth),
-						dst->value(), slice, layout.level, MTL::Origin::Make(0, 0, z),
-						get_depth_plane_option(dst->value()->pixelFormat(), true));
+						MTL::Size::Make(layout.width_in_texel, layout.height_in_texel, layout.depth), dst->value(), slice, layout.level,
+						MTL::Origin::Make(0, 0, z), get_depth_plane_option(dst->value()->pixelFormat(), true));
 				}
 			}
 			else
 			{
 				// The exchange of every subresource ran as one batch above.
-				encoder->copyFromBuffer(staging.buffer, staging.offset + span.offset,
-					span.row_pitch, span.row_pitch * span.image_rows,
-					MTL::Size::Make(layout.width_in_texel, layout.height_in_texel, layout.depth),
-					dst->value(), slice, layout.level, MTL::Origin::Make(0, 0, z));
+				encoder->copyFromBuffer(staging.buffer, staging.offset + span.offset, span.row_pitch, span.row_pitch * span.image_rows,
+					MTL::Size::Make(layout.width_in_texel, layout.height_in_texel, layout.depth), dst->value(), slice, layout.level,
+					MTL::Origin::Make(0, 0, z));
 			}
 		}
 
@@ -658,17 +644,16 @@ namespace mtl
 		}
 	}
 
-	void texture_cache::clear_texture(command_recorder& cmd, const texture* image, u32 gcm_format, u8 first_level, u8 level_count, u32 fill_word) const
+	void texture_cache::clear_texture(
+		command_recorder& cmd, const texture* image, u32 gcm_format, u8 first_level, u8 level_count, u32 fill_word) const
 	{
 		if (!image || !level_count)
 		{
 			return;
 		}
 
-		const bool compressed =
-			gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT1 ||
-			gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT23 ||
-			gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT45;
+		const bool compressed = gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT1 || gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT23 ||
+		                        gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT45;
 
 		const u32 block_size = rsx::get_format_block_size_in_bytes(gcm_format);
 		const MTL::TextureType type = image->value()->textureType();
@@ -698,8 +683,8 @@ namespace mtl
 			// The level is a quarter of the previous one in each direction, and a
 			// compressed level holds four by four blocks.  A level below one block
 			// still occupies a whole block, and a 3-D level shrinks in depth too.
-			const texture_level_extent extent = get_texture_level_extent(
-				type, base_width, base_height, base_depth, level, block_size, compressed);
+			const texture_level_extent extent =
+				get_texture_level_extent(type, base_width, base_height, base_depth, level, block_size, compressed);
 
 			if (!extent.row_bytes || !extent.rows)
 			{
@@ -725,7 +710,7 @@ namespace mtl
 				// The copy below reads what the fill just wrote, and commands in
 				// one compute encoder may run concurrently, so the blit needs an
 				// intra-encoder edge before it consumes the staging block.
-				static_cast<void>(emit_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false }));
+				static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 			}
 			else
 			{
@@ -739,8 +724,7 @@ namespace mtl
 			for (u32 slice = 0; slice < slices; ++slice)
 			{
 				encoder->copyFromBuffer(staging.buffer, staging.offset, extent.row_bytes, extent.row_bytes * extent.rows,
-					MTL::Size::Make(extent.width, extent.height, extent.depth),
-					image->value(), slice, level, MTL::Origin::Make(0, 0, 0));
+					MTL::Size::Make(extent.width, extent.height, extent.depth), image->value(), slice, level, MTL::Origin::Make(0, 0, 0));
 			}
 		}
 
@@ -748,7 +732,7 @@ namespace mtl
 		// the producer-side queue edge makes this encoder's writes visible to everything after it, matching
 		// the resolve path and clear_memory/load_background.  On untracked heaps there
 		// is no other edge before the next sample of this image.
-		emit_producer_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageAll, MTL4::VisibilityOptionDevice });
+		emit_producer_barrier(encoder, barrier_spec{all_write_stages, MTL::StageAll, MTL4::VisibilityOptionDevice});
 	}
 
 	void cached_texture_section::copy_texture(command_recorder& cmd, bool miss)
@@ -820,24 +804,23 @@ namespace mtl
 			const auto note_scaled_failure = [&](const char* why)
 			{
 				const u64 key = (static_cast<u64>(static_cast<u32>(target->pixel_format())) << 32) |
-					((static_cast<u64>(readback_width) & 0xffffu) << 16) |
-					(static_cast<u64>(readback_height) & 0xffffu);
+				                ((static_cast<u64>(readback_width) & 0xffffu) << 16) | (static_cast<u64>(readback_height) & 0xffffu);
 
 				if (m_scaled_copy_failures.insert(key).second)
 				{
-					rsx_log.error("Metal 4: a scaled read-back from %ux%u to %ux%u could not be made (%s); clamping",
-						target->width(), target->height(), readback_width, readback_height, why);
+					rsx_log.error("Metal 4: a scaled read-back from %ux%u to %ux%u could not be made (%s); clamping", target->width(),
+						target->height(), readback_width, readback_height, why);
 				}
 			};
 
 			if (!is_depth_format(target->pixel_format()) && cmd.get_blitter())
 			{
-				if (texture* helper = static_cast<mtl::texture_cache*>(m_tex_cache)->acquire_readback_helper(cmd, target->pixel_format(), readback_width, readback_height))
+				if (texture* helper = static_cast<mtl::texture_cache*>(m_tex_cache)
+				        ->acquire_readback_helper(cmd, target->pixel_format(), readback_width, readback_height))
 				{
 					cmd.get_blitter()->scale_image(cmd, target->value(), helper->value(),
 						areai{0, 0, static_cast<s32>(target->width()), static_cast<s32>(target->height())},
-						areai{0, 0, static_cast<s32>(readback_width), static_cast<s32>(readback_height)},
-						true);
+						areai{0, 0, static_cast<s32>(readback_width), static_cast<s32>(readback_height)}, true);
 
 					target = helper;
 				}
@@ -865,7 +848,8 @@ namespace mtl
 
 				if (!combined || stencil_source)
 				{
-					if (texture* helper = static_cast<mtl::texture_cache*>(m_tex_cache)->acquire_readback_helper(cmd, target->pixel_format(), readback_width, readback_height))
+					if (texture* helper = static_cast<mtl::texture_cache*>(m_tex_cache)
+					        ->acquire_readback_helper(cmd, target->pixel_format(), readback_width, readback_height))
 					{
 						if (cmd.get_blitter()->scale_depth_image(cmd, target->value(), helper->value(), stencil_source))
 						{
@@ -892,10 +876,8 @@ namespace mtl
 			}
 		}
 
-		const bool compressed =
-			gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT1 ||
-			gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT23 ||
-			gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT45;
+		const bool compressed = gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT1 || gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT23 ||
+		                        gcm_format == CELL_GCM_TEXTURE_COMPRESSED_DXT45;
 		const u32 block_size = rsx::get_format_block_size_in_bytes(gcm_format);
 
 		const auto valid_range = get_confirmed_range();
@@ -907,8 +889,8 @@ namespace mtl
 			transfer_tail = section_range.end - valid_range.end;
 		}
 
-		const texture_readback_region region = get_texture_readback_region(
-			readback_width, readback_height, rsx_pitch, block_size, compressed, transfer_offset, transfer_tail);
+		const texture_readback_region region =
+			get_texture_readback_region(readback_width, readback_height, rsx_pitch, block_size, compressed, transfer_offset, transfer_tail);
 		u32 transfer_width = region.width;
 		u32 transfer_height = region.height;
 		u32 transfer_x = region.x;
@@ -927,11 +909,10 @@ namespace mtl
 			const u32 clamped_w = std::min(transfer_width, source_width - clamped_x);
 			const u32 clamped_h = std::min(transfer_height, source_height - clamped_y);
 
-			if (clamped_x != transfer_x || clamped_y != transfer_y ||
-				clamped_w != transfer_width || clamped_h != transfer_height)
+			if (clamped_x != transfer_x || clamped_y != transfer_y || clamped_w != transfer_width || clamped_h != transfer_height)
 			{
-				rsx_log.warning("Metal 4: read-back rectangle %ux%u at %u,%u exceeds the %ux%u host image; clamping",
-					transfer_width, transfer_height, transfer_x, transfer_y, source_width, source_height);
+				rsx_log.warning("Metal 4: read-back rectangle %ux%u at %u,%u exceeds the %ux%u host image; clamping", transfer_width,
+					transfer_height, transfer_x, transfer_y, source_width, source_height);
 				transfer_x = clamped_x;
 				transfer_y = clamped_y;
 				transfer_width = clamped_w;
@@ -978,8 +959,8 @@ namespace mtl
 			if (!m_staging || !m_staging->value())
 			{
 				// assign() only stores the pointer; every later use dereferences it.
-				rsx_log.error("Metal 4: the %llu byte read-back staging buffer could not be created",
-					static_cast<unsigned long long>(staging_size));
+				rsx_log.error(
+					"Metal 4: the %llu byte read-back staging buffer could not be created", static_cast<unsigned long long>(staging_size));
 				m_staging.reset();
 				return;
 			}
@@ -1079,19 +1060,15 @@ namespace mtl
 				return;
 			}
 
-			encoder->copyFromTexture(source, 0, 0,
-				MTL::Origin::Make(transfer_x, transfer_y, 0),
-				MTL::Size::Make(transfer_width, transfer_height, 1),
-				plane->value(), 0, plane_pitch, plane_pitch * plane_rows,
+			encoder->copyFromTexture(source, 0, 0, MTL::Origin::Make(transfer_x, transfer_y, 0),
+				MTL::Size::Make(transfer_width, transfer_height, 1), plane->value(), 0, plane_pitch, plane_pitch * plane_rows,
 				get_depth_plane_option(format, false));
 
 			if (combined)
 			{
-				encoder->copyFromTexture(source, 0, 0,
-					MTL::Origin::Make(transfer_x, transfer_y, 0),
-					MTL::Size::Make(transfer_width, transfer_height, 1),
-					plane->value(), depth_bytes, stencil_pitch, stencil_pitch * plane_rows,
-					get_depth_plane_option(format, true));
+				encoder->copyFromTexture(source, 0, 0, MTL::Origin::Make(transfer_x, transfer_y, 0),
+					MTL::Size::Make(transfer_width, transfer_height, 1), plane->value(), depth_bytes, stencil_pitch,
+					stencil_pitch * plane_rows, get_depth_plane_option(format, true));
 			}
 
 			// The kernel encodes the planes into the staging pack in this
@@ -1100,15 +1077,11 @@ namespace mtl
 			// or the CPU encode below stays in charge.
 			const u32 element_size = guest_endian_element_size(bpp);
 			const u64 pack_length = static_cast<u64>(rsx_pitch) * transfer_height;
-			const bool exchange_aligned = element_size == 0 ||
-				((dst_offset % element_size) == 0 && (pack_length % element_size) == 0);
+			const bool exchange_aligned = element_size == 0 || ((dst_offset % element_size) == 0 && (pack_length % element_size) == 0);
 
 			if (exchange_aligned && cmd.can_encode_depth_readback() &&
-				cmd.encode_depth_readback(encoder,
-					plane->value(), 0, plane_pitch,
-					combined ? plane->value() : nullptr, depth_bytes, stencil_pitch,
-					m_staging->value(), dst_offset, rsx_pitch,
-					transfer_width, transfer_height, depth_format))
+				cmd.encode_depth_readback(encoder, plane->value(), 0, plane_pitch, combined ? plane->value() : nullptr, depth_bytes,
+					stencil_pitch, m_staging->value(), dst_offset, rsx_pitch, transfer_width, transfer_height, depth_format))
 			{
 				if (element_size)
 				{
@@ -1178,10 +1151,8 @@ namespace mtl
 						return;
 					}
 
-					encoder->copyFromTexture(source, 0, 0,
-						MTL::Origin::Make(transfer_x, transfer_y, 0),
-						MTL::Size::Make(transfer_width, transfer_height, 1),
-						plane->value(), 0, plane_pitch, plane_pitch * plane_rows);
+					encoder->copyFromTexture(source, 0, 0, MTL::Origin::Make(transfer_x, transfer_y, 0),
+						MTL::Size::Make(transfer_width, transfer_height, 1), plane->value(), 0, plane_pitch, plane_pitch * plane_rows);
 
 					publish_readback(cmd);
 					m_readback_encode = readback_encode::packed16;
@@ -1223,10 +1194,8 @@ namespace mtl
 				return;
 			}
 
-			encoder->copyFromTexture(source, 0, 0,
-				MTL::Origin::Make(transfer_x, transfer_y, 0),
-				MTL::Size::Make(transfer_width, transfer_height, 1),
-				plane->value(), 0, plane_pitch, plane_pitch * plane_rows);
+			encoder->copyFromTexture(source, 0, 0, MTL::Origin::Make(transfer_x, transfer_y, 0),
+				MTL::Size::Make(transfer_width, transfer_height, 1), plane->value(), 0, plane_pitch, plane_pitch * plane_rows);
 
 			publish_readback(cmd);
 			m_readback_encode = readback_encode::r6g5b5;
@@ -1250,18 +1219,15 @@ namespace mtl
 
 			if (format == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8)
 			{
-				encoder->copyFromTexture(source, 0, 0,
-					MTL::Origin::Make(transfer_x, transfer_y, 0),
-					MTL::Size::Make(transfer_width, transfer_height, 1),
-					m_staging->value(), dst_offset, rsx_pitch, rsx_pitch * transfer_height,
-					get_depth_plane_option(format, false));
+				encoder->copyFromTexture(source, 0, 0, MTL::Origin::Make(transfer_x, transfer_y, 0),
+					MTL::Size::Make(transfer_width, transfer_height, 1), m_staging->value(), dst_offset, rsx_pitch,
+					rsx_pitch * transfer_height, get_depth_plane_option(format, false));
 			}
 			else
 			{
-				encoder->copyFromTexture(source, 0, 0,
-					MTL::Origin::Make(transfer_x, transfer_y, 0),
-					MTL::Size::Make(transfer_width, transfer_height, 1),
-					m_staging->value(), dst_offset, rsx_pitch, rsx_pitch * transfer_height);
+				encoder->copyFromTexture(source, 0, 0, MTL::Origin::Make(transfer_x, transfer_y, 0),
+					MTL::Size::Make(transfer_width, transfer_height, 1), m_staging->value(), dst_offset, rsx_pitch,
+					rsx_pitch * transfer_height);
 
 				// The raw copy moved the host words unchanged.  A surface whose
 				// guest layout is big-endian needs the word exchange the upload and
@@ -1270,8 +1236,7 @@ namespace mtl
 				// encode the guest order themselves and never reach this one.
 				if (pack_unpack_swap_bytes)
 				{
-					if (const u32 element_size = guest_endian_element_size(
-						rsx::get_format_block_size_in_bytes(get_gcm_format())))
+					if (const u32 element_size = guest_endian_element_size(rsx::get_format_block_size_in_bytes(get_gcm_format())))
 					{
 						const u64 length = static_cast<u64>(rsx_pitch) * transfer_height;
 
@@ -1355,8 +1320,7 @@ namespace mtl
 
 	void cached_texture_section::release_readback_buffers(bool completed)
 	{
-		mtl::texture_cache* cache = completed && m_tex_cache
-			? static_cast<mtl::texture_cache*>(m_tex_cache) : nullptr;
+		mtl::texture_cache* cache = completed && m_tex_cache ? static_cast<mtl::texture_cache*>(m_tex_cache) : nullptr;
 
 		if (cache)
 		{
@@ -1390,8 +1354,7 @@ namespace mtl
 		u64 cached_bytes = temporary_pool_bytes();
 
 		for (auto it = m_temporary_surfaces.begin();
-			(m_temporary_surfaces.size() > max_entries || cached_bytes > max_bytes) &&
-			it != m_temporary_surfaces.end();)
+			(m_temporary_surfaces.size() > max_entries || cached_bytes > max_bytes) && it != m_temporary_surfaces.end();)
 		{
 			if ((*it)->has_refs())
 			{
@@ -1423,8 +1386,7 @@ namespace mtl
 	{
 		bool changed = false;
 
-		for (auto it = m_readback_buffer_pool.begin();
-			it != m_readback_buffer_pool.end() && m_readback_pool_bytes > max_bytes;)
+		for (auto it = m_readback_buffer_pool.begin(); it != m_readback_buffer_pool.end() && m_readback_pool_bytes > max_bytes;)
 		{
 			const u64 length = *it && (*it)->value() ? (*it)->value()->length() : 0;
 			m_readback_pool_bytes = m_readback_pool_bytes > length ? m_readback_pool_bytes - length : 0;
@@ -1497,22 +1459,18 @@ namespace mtl
 		switch (m_readback_encode)
 		{
 		case readback_encode::depth:
-			encode_depth_plane(dst, plane, m_readback_encode_width, m_readback_encode_height,
-				m_readback_encode_pitch, m_readback_encode_bpp,
-				static_cast<rsx::surface_depth_format2>(m_readback_encode_format),
-				m_readback_stencil_offset ? plane + m_readback_stencil_offset : nullptr,
-				m_readback_stencil_pitch);
+			encode_depth_plane(dst, plane, m_readback_encode_width, m_readback_encode_height, m_readback_encode_pitch,
+				m_readback_encode_bpp, static_cast<rsx::surface_depth_format2>(m_readback_encode_format),
+				m_readback_stencil_offset ? plane + m_readback_stencil_offset : nullptr, m_readback_stencil_pitch);
 			break;
 		case readback_encode::packed16:
-			encode_packed16_plane(dst, plane, m_readback_encode_width, m_readback_encode_height,
-				m_readback_encode_pitch, static_cast<rsx::surface_color_format>(m_readback_encode_format));
+			encode_packed16_plane(dst, plane, m_readback_encode_width, m_readback_encode_height, m_readback_encode_pitch,
+				static_cast<rsx::surface_color_format>(m_readback_encode_format));
 			break;
 		case readback_encode::r6g5b5:
-			encode_r6g5b5_plane(dst, plane, m_readback_encode_width, m_readback_encode_height,
-				m_readback_encode_pitch);
+			encode_r6g5b5_plane(dst, plane, m_readback_encode_width, m_readback_encode_height, m_readback_encode_pitch);
 			break;
-		case readback_encode::none:
-			break;
+		case readback_encode::none: break;
 		}
 
 		m_readback_encode = readback_encode::none;
@@ -1566,9 +1524,8 @@ namespace mtl
 			// unchanged but its copy never ran, so it discards the same way.
 			const auto discarded = [&]
 			{
-				return m_readback_cmd->queue_epoch() != m_readback_epoch ||
-					m_readback_cmd->device_lost() ||
-					m_readback_cmd->dropped(m_readback_value);
+				return m_readback_cmd->queue_epoch() != m_readback_epoch || m_readback_cmd->device_lost() ||
+				       m_readback_cmd->dropped(m_readback_value);
 			};
 
 			bool stale = discarded();
@@ -1601,27 +1558,26 @@ namespace mtl
 				// and report the failure to the caller.
 				if (m_readback_cmd->dropped(m_readback_value))
 				{
-					rsx_log.error("Metal 4: read-back for 0x%x was dropped by a GPU hang; guest memory left unchanged",
-						get_section_base());
+					rsx_log.error("Metal 4: read-back for 0x%x was dropped by a GPU hang; guest memory left unchanged", get_section_base());
 				}
 				else if (!confirmed)
 				{
-					rsx_log.error("Metal 4: read-back for 0x%x never saw its commit's feedback; guest memory left unchanged",
-						get_section_base());
+					rsx_log.error(
+						"Metal 4: read-back for 0x%x never saw its commit's feedback; guest memory left unchanged", get_section_base());
 				}
 				else if (stale)
 				{
 					if (!m_readback_stale_logged)
 					{
 						m_readback_stale_logged = true;
-						rsx_log.error("Metal 4: read-back for 0x%x was recorded on a replaced queue epoch %u (current %u); guest memory left unchanged",
+						rsx_log.error("Metal 4: read-back for 0x%x was recorded on a replaced queue epoch %u (current %u); guest memory "
+						              "left unchanged",
 							get_section_base(), m_readback_epoch, m_readback_cmd->queue_epoch());
 					}
 				}
 				else
 				{
-					rsx_log.error("Metal 4: read-back for 0x%x timed out; guest memory left unchanged",
-						get_section_base());
+					rsx_log.error("Metal 4: read-back for 0x%x timed out; guest memory left unchanged", get_section_base());
 				}
 				// The deferred CPU transform must not run against a plane the GPU
 				// never filled.
@@ -1675,8 +1631,8 @@ namespace mtl
 		{
 			// Fallback: the GPU could not exchange the words, and the wait
 			// above makes the bytes valid, so the CPU restores guest order now.
-			swap_guest_words(static_cast<u8*>(m_staging->value()->contents()) + m_deferred_swap_offset,
-				m_deferred_swap_length, m_deferred_swap_element);
+			swap_guest_words(
+				static_cast<u8*>(m_staging->value()->contents()) + m_deferred_swap_offset, m_deferred_swap_length, m_deferred_swap_element);
 			m_deferred_swap_element = 0;
 		}
 
@@ -1723,12 +1679,13 @@ namespace mtl
 		auto helper = std::make_unique<texture>(&cmd.resources());
 		helper->assign(image);
 		texture* result = helper.get();
-		m_readback_helpers.push_back({ std::move(helper), format, width, height });
+		m_readback_helpers.push_back({std::move(helper), format, width, height});
 		return result;
 	}
 
-	texture* texture_cache::create_temporary_subresource_impl(command_recorder& cmd, texture* src, MTL::PixelFormat format, MTL::TextureType dst_type,
-		u32 gcm_format, u16 width, u16 height, u16 depth, u8 mipmaps, const rsx::texture_channel_remap_t& remap, const copy_region_descriptor* copy)
+	texture* texture_cache::create_temporary_subresource_impl(command_recorder& cmd, texture* src, MTL::PixelFormat format,
+		MTL::TextureType dst_type, u32 gcm_format, u16 width, u16 height, u16 depth, u8 mipmaps, const rsx::texture_channel_remap_t& remap,
+		const copy_region_descriptor* copy)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "texture/temp subresource");
@@ -1779,7 +1736,7 @@ namespace mtl
 
 		if (copy)
 		{
-			rsx::simple_array<copy_region_descriptor> region = { *copy };
+			rsx::simple_array<copy_region_descriptor> region = {*copy};
 			copy_transfer_regions_impl(cmd, dst, region);
 		}
 
@@ -1796,7 +1753,8 @@ namespace mtl
 		return dst->get_view(remap);
 	}
 
-	void texture_cache::copy_transfer_regions_impl(command_recorder& cmd, texture* dst_image, const rsx::simple_array<copy_region_descriptor>& sources) const
+	void texture_cache::copy_transfer_regions_impl(
+		command_recorder& cmd, texture* dst_image, const rsx::simple_array<copy_region_descriptor>& sources) const
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "texture/transfer");
@@ -1816,7 +1774,7 @@ namespace mtl
 		// so nothing orders that pair on its own, and both halves cross an encoder:
 		// the edge is queue-scope, the same form every other copy in this backend
 		// takes.
-		emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
+		emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
 
 		const bool dst_3d = dst_image->value()->textureType() == MTL::TextureType3D;
 
@@ -1890,12 +1848,9 @@ namespace mtl
 
 						switch (format)
 						{
-						case MTL::PixelFormat::PixelFormatDepth16Unorm:
-							return rsx::surface_depth_format2::z16_uint;
-						case MTL::PixelFormat::PixelFormatDepth32Float:
-							return rsx::surface_depth_format2::z16_float;
-						default:
-							return rsx::surface_depth_format2::z24s8_uint;
+						case MTL::PixelFormat::PixelFormatDepth16Unorm: return rsx::surface_depth_format2::z16_uint;
+						case MTL::PixelFormat::PixelFormatDepth32Float: return rsx::surface_depth_format2::z16_float;
+						default: return rsx::surface_depth_format2::z24s8_uint;
 						}
 					}
 
@@ -1904,8 +1859,8 @@ namespace mtl
 
 				command_recorder::typeless_region src_region{};
 				src_region.image = slice.src->value();
-				src_region.rect = areai{static_cast<s32>(src_x), static_cast<s32>(src_y),
-					static_cast<s32>(src_x + src_w), static_cast<s32>(src_y + src_h)};
+				src_region.rect = areai{
+					static_cast<s32>(src_x), static_cast<s32>(src_y), static_cast<s32>(src_x + src_w), static_cast<s32>(src_y + src_h)};
 				src_region.depth = is_depth_format(src_format);
 				src_region.depth_format = depth_format_of(slice.src, src_format);
 
@@ -1933,10 +1888,10 @@ namespace mtl
 						slice.src->format_class() == dst_image->format_class())
 					{
 						m_blitter.scale_image(cmd, slice.src->value(), dst_image->value(),
-							areai{ static_cast<s32>(src_x), static_cast<s32>(src_y),
-								static_cast<s32>(src_x + src_w), static_cast<s32>(src_y + src_h) },
-							areai{ static_cast<s32>(slice.dst_x), static_cast<s32>(slice.dst_y),
-								static_cast<s32>(slice.dst_x + slice.dst_w), static_cast<s32>(slice.dst_y + slice.dst_h) },
+							areai{static_cast<s32>(src_x), static_cast<s32>(src_y), static_cast<s32>(src_x + src_w),
+								static_cast<s32>(src_y + src_h)},
+							areai{static_cast<s32>(slice.dst_x), static_cast<s32>(slice.dst_y), static_cast<s32>(slice.dst_x + slice.dst_w),
+								static_cast<s32>(slice.dst_y + slice.dst_h)},
 							false, slice.level, static_cast<u32>(dst_slice), static_cast<u32>(dst_z));
 						encoder = nullptr;
 					}
@@ -1945,8 +1900,7 @@ namespace mtl
 						// The pooled temporary still holds its previous user's
 						// pixels.  Clearing the destination is defined and keeps the
 						// stale image from being sampled as if it were the conversion.
-						clear_texture(cmd, dst_image, dst_image->get_guest_format(),
-							static_cast<u8>(slice.level), 1);
+						clear_texture(cmd, dst_image, dst_image->get_guest_format(), static_cast<u8>(slice.level), 1);
 
 						const u64 refusal_key = (static_cast<u64>(src_format) << 32) | static_cast<u32>(dst_format);
 
@@ -1977,11 +1931,8 @@ namespace mtl
 					return;
 				}
 
-				encoder->copyFromTexture(slice.src->value(), 0, 0,
-					MTL::Origin::Make(src_x, src_y, 0),
-					MTL::Size::Make(src_w, src_h, 1),
-					dst_image->value(), dst_slice, slice.level,
-					MTL::Origin::Make(slice.dst_x, slice.dst_y, dst_z));
+				encoder->copyFromTexture(slice.src->value(), 0, 0, MTL::Origin::Make(src_x, src_y, 0), MTL::Size::Make(src_w, src_h, 1),
+					dst_image->value(), dst_slice, slice.level, MTL::Origin::Make(slice.dst_x, slice.dst_y, dst_z));
 				continue;
 			}
 
@@ -1994,8 +1945,7 @@ namespace mtl
 			{
 				// A block-compressed format is neither sampled as float nor a colour
 				// attachment, so a resample of it has no route here.
-				rsx_log.error("Metal 4: scaled texture copy of format %u is not supported",
-					static_cast<u32>(src_format));
+				rsx_log.error("Metal 4: scaled texture copy of format %u is not supported", static_cast<u32>(src_format));
 				continue;
 			}
 
@@ -2006,13 +1956,11 @@ namespace mtl
 				// images, so only a region that covers both is exact.
 				MTL::Texture* source_image = slice.src->value();
 				MTL::Texture* target_image = dst_image->value();
-				const bool covers =
-					src_x == 0 && src_y == 0 &&
-					slice.dst_x == 0 && slice.dst_y == 0 &&
-					static_cast<u32>(src_x + src_w) == source_image->width() &&
-					static_cast<u32>(src_y + src_h) == source_image->height() &&
-					static_cast<u32>(slice.dst_x + slice.dst_w) == target_image->width() &&
-					static_cast<u32>(slice.dst_y + slice.dst_h) == target_image->height();
+				const bool covers = src_x == 0 && src_y == 0 && slice.dst_x == 0 && slice.dst_y == 0 &&
+				                    static_cast<u32>(src_x + src_w) == source_image->width() &&
+				                    static_cast<u32>(src_y + src_h) == source_image->height() &&
+				                    static_cast<u32>(slice.dst_x + slice.dst_w) == target_image->width() &&
+				                    static_cast<u32>(slice.dst_y + slice.dst_h) == target_image->height();
 
 				MTL::Texture* stencil = nullptr;
 
@@ -2026,11 +1974,9 @@ namespace mtl
 
 				const bool combined = target_image->pixelFormat() == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
 
-				if (!covers || combined != (stencil != nullptr) ||
-					!m_blitter.scale_depth_image(cmd, source_image, target_image, stencil))
+				if (!covers || combined != (stencil != nullptr) || !m_blitter.scale_depth_image(cmd, source_image, target_image, stencil))
 				{
-					rsx_log.error("Metal 4: scaled texture copy of depth format %u was declined",
-						static_cast<u32>(src_format));
+					rsx_log.error("Metal 4: scaled texture copy of depth format %u was declined", static_cast<u32>(src_format));
 				}
 
 				encoder = nullptr;
@@ -2038,10 +1984,9 @@ namespace mtl
 			}
 
 			m_blitter.scale_image(cmd, slice.src->value(), dst_image->value(),
-				areai{ static_cast<s32>(src_x), static_cast<s32>(src_y),
-					static_cast<s32>(src_x + src_w), static_cast<s32>(src_y + src_h) },
-				areai{ static_cast<s32>(slice.dst_x), static_cast<s32>(slice.dst_y),
-					static_cast<s32>(slice.dst_x + slice.dst_w), static_cast<s32>(slice.dst_y + slice.dst_h) },
+				areai{static_cast<s32>(src_x), static_cast<s32>(src_y), static_cast<s32>(src_x + src_w), static_cast<s32>(src_y + src_h)},
+				areai{static_cast<s32>(slice.dst_x), static_cast<s32>(slice.dst_y), static_cast<s32>(slice.dst_x + slice.dst_w),
+					static_cast<s32>(slice.dst_y + slice.dst_h)},
 				false, slice.level, static_cast<u32>(dst_slice), static_cast<u32>(dst_z));
 
 			encoder = nullptr;
@@ -2058,8 +2003,8 @@ namespace mtl
 		}
 	}
 
-	texture* texture_cache::generate_from_images(command_recorder& cmd, const deferred_subresource& desc,
-		MTL::TextureType dst_type, u16 depth, u8 mipmaps, rsx::texture_dimension_extended layout)
+	texture* texture_cache::generate_from_images(command_recorder& cmd, const deferred_subresource& desc, MTL::TextureType dst_type,
+		u16 depth, u8 mipmaps, rsx::texture_dimension_extended layout)
 	{
 		auto* _template = get_template_from_collection_impl(desc.sections_to_copy);
 		auto* result = create_temporary_subresource_impl(cmd, _template, MTL::PixelFormat::PixelFormatInvalid, dst_type, desc.gcm_format,
@@ -2070,8 +2015,7 @@ namespace mtl
 		// copies do not cover go to the shader as heap garbage.
 		if (!desc.force_bg_load)
 		{
-			clear_texture(cmd, result->image(), desc.gcm_format, 0,
-				static_cast<u8>(result->image()->value()->mipmapLevelCount()), 0);
+			clear_texture(cmd, result->image(), desc.gcm_format, 0, static_cast<u8>(result->image()->value()->mipmapLevelCount()), 0);
 		}
 
 		if (desc.force_bg_load)
@@ -2085,20 +2029,19 @@ namespace mtl
 
 	texture* texture_cache::generate_cubemap_from_images(command_recorder& cmd, const deferred_subresource& desc)
 	{
-		return generate_from_images(cmd, desc, MTL::TextureTypeCube, 1, desc.exact_mip_count(),
-			rsx::texture_dimension_extended::texture_dimension_cubemap);
+		return generate_from_images(
+			cmd, desc, MTL::TextureTypeCube, 1, desc.exact_mip_count(), rsx::texture_dimension_extended::texture_dimension_cubemap);
 	}
 
 	texture* texture_cache::generate_3d_from_2d_images(command_recorder& cmd, const deferred_subresource& desc)
 	{
-		return generate_from_images(cmd, desc, MTL::TextureType3D, desc.depth, desc.exact_mip_count(),
-			rsx::texture_dimension_extended::texture_dimension_3d);
+		return generate_from_images(
+			cmd, desc, MTL::TextureType3D, desc.depth, desc.exact_mip_count(), rsx::texture_dimension_extended::texture_dimension_3d);
 	}
 
 	texture* texture_cache::generate_atlas_from_images(command_recorder& cmd, const deferred_subresource& desc)
 	{
-		return generate_from_images(cmd, desc, MTL::TextureType2D, 1, 1,
-			rsx::texture_dimension_extended::texture_dimension_2d);
+		return generate_from_images(cmd, desc, MTL::TextureType2D, 1, 1, rsx::texture_dimension_extended::texture_dimension_2d);
 	}
 
 	texture* texture_cache::generate_2d_mipmaps_from_images(command_recorder& cmd, const deferred_subresource& desc)
@@ -2114,11 +2057,10 @@ namespace mtl
 			return {};
 		}
 
-		return { image->resource_id(), sampler->gpuResourceID() };
+		return {image->resource_id(), sampler->gpuResourceID()};
 	}
 
-	texture* texture_cache::resolve_texture_image(command_recorder& cmd, rsx::sampled_image_descriptor_base* descriptor,
-		bool& deferred)
+	texture* texture_cache::resolve_texture_image(command_recorder& cmd, rsx::sampled_image_descriptor_base* descriptor, bool& deferred)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "texture/bind");
@@ -2188,8 +2130,7 @@ namespace mtl
 			// whose image the capture window never had at bind time.
 			if (probe::at_least(5) || probe::tape_depth())
 			{
-				probe::deferred_dump = { image->value(), desc->ref_address,
-					static_cast<u32>(desc->external_subresource_desc.op) };
+				probe::deferred_dump = {image->value(), desc->ref_address, static_cast<u32>(desc->external_subresource_desc.op)};
 			}
 		}
 
@@ -2198,8 +2139,8 @@ namespace mtl
 		// The decision lives in format_ex: the shader's control word is built from
 		// it after this resolve, and texture_bind has no room for a flag.  The
 		// caller captures its sampler from the same format afterwards.
-		if (desc->upload_context == rsx::texture_upload_context::shader_read &&
-			desc->format_ex.hw_SRGB_possible() && !g_cfg.video.disable_hardware_texel_remapping.get())
+		if (desc->upload_context == rsx::texture_upload_context::shader_read && desc->format_ex.hw_SRGB_possible() &&
+			!g_cfg.video.disable_hardware_texel_remapping.get())
 		{
 			const MTL::PixelFormat srgb_format = to_srgb(image->pixel_format());
 
@@ -2216,6 +2157,6 @@ namespace mtl
 
 		return image;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -23,8 +23,7 @@ namespace mtl::compute
 	// thread-position domain the kernels use.
 	constexpr bool valid_extent(u32 width, u32 height) noexcept
 	{
-		return width != 0 && height != 0 &&
-			static_cast<u64>(width) * height <= std::numeric_limits<u32>::max();
+		return width != 0 && height != 0 && static_cast<u64>(width) * height <= std::numeric_limits<u32>::max();
 	}
 
 	// Row-major byte and element offsets are formed in u32 arithmetic inside
@@ -36,7 +35,7 @@ namespace mtl::compute
 	{
 		const u64 row = static_cast<u64>(width) * bytes_per_texel;
 		return width && height && bytes_per_texel && stride_bytes >= row &&
-			static_cast<u64>(stride_bytes) * (height - 1) + row <= std::numeric_limits<u32>::max();
+		       static_cast<u64>(stride_bytes) * (height - 1) + row <= std::numeric_limits<u32>::max();
 	}
 
 	// Per-element kernels run one invocation per element.  The count travels in
@@ -57,12 +56,11 @@ namespace mtl::compute
 	// mirrors the kernel's `max(outer / inner, 1)` division and caps the product
 	// at the host limit, so a kernel loop over the grid is bounded before it is
 	// dispatched.
-	constexpr region_grid region_grid_for(u32 outer_width, u32 outer_height,
-		u32 inner_width, u32 inner_height) noexcept
+	constexpr region_grid region_grid_for(u32 outer_width, u32 outer_height, u32 inner_width, u32 inner_height) noexcept
 	{
 		if (!valid_extent(outer_width, outer_height) || !valid_extent(inner_width, inner_height))
 		{
-			return { 0, 0, false };
+			return {0, 0, false};
 		}
 
 		const u32 x = outer_width / inner_width ? outer_width / inner_width : 1u;
@@ -70,10 +68,10 @@ namespace mtl::compute
 
 		if (static_cast<u64>(x) * y > max_region_loops)
 		{
-			return { x, y, false };
+			return {x, y, false};
 		}
 
-		return { x, y, true };
+		return {x, y, true};
 	}
 
 	// Rounded-up threadgroup count for a tiled dispatch.  Written with a
@@ -89,4 +87,4 @@ namespace mtl::compute
 	{
 		return offset <= buffer_length && size <= buffer_length - offset;
 	}
-}
+} // namespace mtl::compute

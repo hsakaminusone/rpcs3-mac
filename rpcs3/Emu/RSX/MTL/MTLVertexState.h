@@ -30,6 +30,6 @@ namespace mtl
 	{
 		return vertex_textures_slot + index;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

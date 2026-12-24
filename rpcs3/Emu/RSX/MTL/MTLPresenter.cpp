@@ -29,7 +29,12 @@ namespace mtl
 	// TODO(excise): level 3; the wall clock the acquire and present traces stamp.
 	static f64 debug_now_seconds()
 	{
-		static const mach_timebase_info_data_t timebase = [] { mach_timebase_info_data_t value{}; mach_timebase_info(&value); return value; }();
+		static const mach_timebase_info_data_t timebase = []
+		{
+			mach_timebase_info_data_t value{};
+			mach_timebase_info(&value);
+			return value;
+		}();
 
 		return static_cast<f64>(mach_absolute_time()) * static_cast<f64>(timebase.numer) / static_cast<f64>(timebase.denom) * 1e-9;
 	}
@@ -81,14 +86,17 @@ namespace mtl
 
 		// The window state is read on the main thread from here on.
 		metal_layer_request_state_refresh(m_view, m_layer);
-		m_target_rate.store(std::max<f64>(1.0, static_cast<f64>(g_cfg.video.vblank_rate.get())),
-			std::memory_order_release);
+		m_target_rate.store(std::max<f64>(1.0, static_cast<f64>(g_cfg.video.vblank_rate.get())), std::memory_order_release);
 
 		// The drawable fetch moves off the RSX thread before the first
 		// present, so no flip can wait on the display.  The display link drives
 		// acquisition on the display's cadence.
 		m_acquire_stop.store(false, std::memory_order_release);
-		m_acquire_thread = std::thread([this] { acquire_worker(); });
+		m_acquire_thread = std::thread(
+			[this]
+			{
+				acquire_worker();
+			});
 
 		return true;
 	}
@@ -278,7 +286,11 @@ namespace mtl
 				const f64 refresh_interval = metal_layer_refresh_interval(m_view);
 				const auto drawable_handover_timeout = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
 					std::chrono::duration<f64>(refresh_interval > 0.0 ? refresh_interval : 1.0 / 60.0));
-				m_acquire_cv.wait_for(lock, drawable_handover_timeout, [this] { return m_acquired != nullptr; });
+				m_acquire_cv.wait_for(lock, drawable_handover_timeout,
+					[this]
+					{
+						return m_acquired != nullptr;
+					});
 
 				candidate = static_cast<CA::MetalDrawable*>(m_acquired.release());
 				lock.unlock();
@@ -300,7 +312,8 @@ namespace mtl
 			MTL::Texture* probed = candidate->texture();
 			u32 published_width = 0;
 			u32 published_height = 0;
-			const bool stale_size = probed && metal_layer_published_size(m_layer, published_width, published_height) &&
+			const bool stale_size =
+				probed && metal_layer_published_size(m_layer, published_width, published_height) &&
 				(static_cast<u32>(probed->width()) != published_width || static_cast<u32>(probed->height()) != published_height);
 
 			if (stale_size)
@@ -436,7 +449,8 @@ namespace mtl
 		}
 
 		// TODO(excise): level 3; per-event trace line.
-		MTL_NOTE(3, "Metal 4: present at %.3f, drawable %p, paced %d", debug_now_seconds(), static_cast<void*>(drawable), m_present_interval > 0.0 ? 1 : 0);
+		MTL_NOTE(3, "Metal 4: present at %.3f, drawable %p, paced %d", debug_now_seconds(), static_cast<void*>(drawable),
+			m_present_interval > 0.0 ? 1 : 0);
 
 #if MTL_DIAGNOSTICS
 		// The measured interval between presents, sampled here so the next acquire
@@ -456,7 +470,11 @@ namespace mtl
 		// TODO(excise): level 2; the present cadence (area D).  The bucket is 0 up to
 		// 8 ms, 1 to 17 ms, 2 to 34 ms, 3 to 67 ms and 4 above.
 		MTL_PROBE_HISTOGRAM(2, "present cadence",
-			m_present_gap_ms <= 8.0 ? 0 : m_present_gap_ms <= 17.0 ? 1 : m_present_gap_ms <= 34.0 ? 2 : m_present_gap_ms <= 67.0 ? 3 : 4,
+			m_present_gap_ms <= 8.0  ? 0 :
+			m_present_gap_ms <= 17.0 ? 1 :
+			m_present_gap_ms <= 34.0 ? 2 :
+			m_present_gap_ms <= 67.0 ? 3 :
+									   4,
 			"present gap bucket");
 #endif // MTL_DIAGNOSTICS
 
@@ -493,13 +511,14 @@ namespace mtl
 			if (hold_duration > 0.0)
 			{
 				const std::shared_ptr<present_pacer> pacer = m_pacer;
-				drawable->addPresentedHandler([pacer](MTL::Drawable* presented)
-				{
-					if (presented)
+				drawable->addPresentedHandler(
+					[pacer](MTL::Drawable* presented)
 					{
-						pacer->observe_presented(presented->presentedTime());
-					}
-				});
+						if (presented)
+						{
+							pacer->observe_presented(presented->presentedTime());
+						}
+					});
 				drawable->presentAfterMinimumDuration(hold_duration);
 			}
 			else
@@ -521,6 +540,6 @@ namespace mtl
 			drawable.reset();
 		}
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

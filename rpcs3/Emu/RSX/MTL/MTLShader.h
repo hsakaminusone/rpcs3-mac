@@ -30,7 +30,8 @@ namespace mtl
 	// `color_output_mask` is not null it receives one bit per [[color(i)]] the
 	// stage writes.  Returns false and leaves `msl` untouched on a translation
 	// failure.
-	bool spv_to_msl(const std::vector<u32>& spv, bool is_vertex, std::string& msl, u32* color_output_mask = nullptr, u32 push_slot = rsx_push_slot);
+	bool spv_to_msl(
+		const std::vector<u32>& spv, bool is_vertex, std::string& msl, u32* color_output_mask = nullptr, u32 push_slot = rsx_push_slot);
 
 	// MSL -> MTL::Library.  One MTL4::Compiler per device
 	// Null on a compile error; `error` carries the diagnostic.
@@ -39,8 +40,8 @@ namespace mtl
 	// The completion form used by the async pipeline registry.  Returns the task
 	// that owns the in-flight compile; the handler runs on a Metal compiler thread
 	// and must retain anything it stores.  Null when the submission itself failed.
-	MTL4::CompilerTask* compile_msl_async(MTL4::Compiler* compiler, const std::string& msl,
-		MTL::NewLibraryCompletionHandlerFunction handler);
-}
+	MTL4::CompilerTask* compile_msl_async(
+		MTL4::Compiler* compiler, const std::string& msl, MTL::NewLibraryCompletionHandlerFunction handler);
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

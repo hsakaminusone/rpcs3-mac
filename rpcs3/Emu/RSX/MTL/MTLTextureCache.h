@@ -28,15 +28,15 @@ namespace mtl
 
 	struct texture_cache_traits
 	{
-		using commandbuffer_type      = mtl::command_recorder&;
-		using section_storage_type    = mtl::cached_texture_section;
-		using texture_cache_type      = mtl::texture_cache;
+		using commandbuffer_type = mtl::command_recorder&;
+		using section_storage_type = mtl::cached_texture_section;
+		using texture_cache_type = mtl::texture_cache;
 		using texture_cache_base_type = rsx::texture_cache<mtl::texture_cache, mtl::texture_cache_traits>;
-		using image_resource_type     = mtl::texture*;
-		using image_view_type         = mtl::texture*;
-		using image_storage_type      = mtl::texture;
-		using texture_format          = MTL::PixelFormat;
-		using viewable_image_type     = mtl::texture*;
+		using image_resource_type = mtl::texture*;
+		using image_view_type = mtl::texture*;
+		using image_storage_type = mtl::texture;
+		using texture_format = MTL::PixelFormat;
+		using viewable_image_type = mtl::texture*;
 
 		// Metal has no feedback-loop primitive, so a bound render target that is
 		// sampled by the same draw must be copied before it can be read.
@@ -82,7 +82,8 @@ namespace mtl
 		u32 rows = 0;
 	};
 
-	texture_level_extent get_texture_level_extent(MTL::TextureType type, u32 width, u32 height, u32 depth, u32 level, u32 block_size, bool compressed);
+	texture_level_extent get_texture_level_extent(
+		MTL::TextureType type, u32 width, u32 height, u32 depth, u32 level, u32 block_size, bool compressed);
 
 	// The sub-rectangle a CPU readback copies out of one texture, and the byte
 	// offset of the same rectangle in the guest-pitch staging buffer.  A guest
@@ -97,7 +98,8 @@ namespace mtl
 		u32 byte_offset = 0;
 	};
 
-	texture_readback_region get_texture_readback_region(u32 width, u32 height, u32 pitch, u32 block_size, bool compressed, u32 byte_offset, u32 tail);
+	texture_readback_region get_texture_readback_region(
+		u32 width, u32 height, u32 pitch, u32 block_size, bool compressed, u32 byte_offset, u32 tail);
 
 	class cached_texture_section : public rsx::cached_texture_section<mtl::cached_texture_section, mtl::texture_cache_traits>
 	{
@@ -206,15 +208,12 @@ namespace mtl
 			ensure(!exists() || !is_managed() || vram_texture == image);
 
 			// EXCISE-BEGIN surface-diag
-			if (rsx::surface_diag::enabled() &&
-				context == rsx::texture_upload_context::framebuffer_storage &&
-				vram_texture != image)
+			if (rsx::surface_diag::enabled() && context == rsx::texture_upload_context::framebuffer_storage && vram_texture != image)
 			{
 				const u64 old_surface = reinterpret_cast<u64>(vram_texture);
 				const u32 base = get_section_range().valid() ? get_section_range().start : 0;
 
-				rsx::surface_diag::record(rsx::surface_diag::event_kind::bind,
-					reinterpret_cast<u64>(image), base, 0,
+				rsx::surface_diag::record(rsx::surface_diag::event_kind::bind, reinterpret_cast<u64>(image), base, 0,
 					static_cast<u32>(old_surface), is_locked(), false);
 
 				if (auto incoming = static_cast<surface*>(image))
@@ -288,8 +287,7 @@ namespace mtl
 			// not read this field today, but setting it keeps the section's
 			// contract identical to VK's, so a future shared flush path cannot
 			// silently swap (or fail to swap) this surface.
-			pack_unpack_swap_bytes = surf->is_depth_surface() ||
-			                         rsx::get_compatible_gcm_format(surf->get_surface_color_format()).second;
+			pack_unpack_swap_bytes = surf->is_depth_surface() || rsx::get_compatible_gcm_format(surf->get_surface_color_format()).second;
 		}
 
 		void set_dimensions(u32 width, u32 height, u32 /*depth*/, u32 pitch)
@@ -299,12 +297,21 @@ namespace mtl
 			rsx_pitch = pitch;
 		}
 
-		void set_format(MTL::PixelFormat new_format) { format = new_format; }
-		MTL::PixelFormat get_format() const { return format; }
+		void set_format(MTL::PixelFormat new_format)
+		{
+			format = new_format;
+		}
+		MTL::PixelFormat get_format() const
+		{
+			return format;
+		}
 
 		// The guest word order a writeback has to restore.  The flag lives in
 		// the shared section, which keeps it protected like the other layout state.
-		void set_unpack_swap_bytes(bool swap_bytes) { pack_unpack_swap_bytes = swap_bytes; }
+		void set_unpack_swap_bytes(bool swap_bytes)
+		{
+			pack_unpack_swap_bytes = swap_bytes;
+		}
 
 		void copy_texture(command_recorder& cmd, bool miss);
 
@@ -315,21 +322,17 @@ namespace mtl
 		void destroy()
 		{
 			// EXCISE-BEGIN surface-diag
-			if (rsx::surface_diag::enabled() &&
-				context == rsx::texture_upload_context::framebuffer_storage &&
-				vram_texture)
+			if (rsx::surface_diag::enabled() && context == rsx::texture_upload_context::framebuffer_storage && vram_texture)
 			{
 				static_cast<surface*>(vram_texture)->diag_note(rsx::surface_diag::event_kind::destroy_section);
 
-				rsx::surface_diag::record(rsx::surface_diag::event_kind::destroy_section,
-					reinterpret_cast<u64>(vram_texture),
-					get_section_range().valid() ? get_section_range().start : 0,
-					0, 0, is_locked(), false);
+				rsx::surface_diag::record(rsx::surface_diag::event_kind::destroy_section, reinterpret_cast<u64>(vram_texture),
+					get_section_range().valid() ? get_section_range().start : 0, 0, 0, is_locked(), false);
 			}
 			// EXCISE-END surface-diag
 
-			if (!is_locked() && !m_staging && vram_texture == nullptr && !managed_texture &&
-				!m_readback_cmd && m_readback_encode == readback_encode::none)
+			if (!is_locked() && !m_staging && vram_texture == nullptr && !managed_texture && !m_readback_cmd &&
+				m_readback_encode == readback_encode::none)
 			{
 				return;
 			}
@@ -377,20 +380,34 @@ namespace mtl
 			}
 		}
 
-		bool exists() const { return vram_texture != nullptr; }
-		bool is_managed() const { return !exists() || managed_texture != nullptr; }
+		bool exists() const
+		{
+			return vram_texture != nullptr;
+		}
+		bool is_managed() const
+		{
+			return !exists() || managed_texture != nullptr;
+		}
 
-		texture* get_view(const rsx::texture_channel_remap_t& remap) { return vram_texture->get_view(remap); }
-		texture* get_raw_texture() const { return managed_texture.get(); }
+		texture* get_view(const rsx::texture_channel_remap_t& remap)
+		{
+			return vram_texture->get_view(remap);
+		}
+		texture* get_raw_texture() const
+		{
+			return managed_texture.get();
+		}
 
 		// Only called for framebuffer_storage sections, so vram_texture is a surface.
-		surface* get_render_target() const { return static_cast<surface*>(vram_texture); }
+		surface* get_render_target() const
+		{
+			return static_cast<surface*>(vram_texture);
+		}
 
 		bool is_depth_texture() const
 		{
-			return format == MTL::PixelFormat::PixelFormatDepth16Unorm ||
-				format == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8 ||
-				format == MTL::PixelFormat::PixelFormatDepth32Float;
+			return format == MTL::PixelFormat::PixelFormatDepth16Unorm || format == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8 ||
+			       format == MTL::PixelFormat::PixelFormatDepth32Float;
 		}
 	};
 
@@ -454,7 +471,6 @@ namespace mtl
 		}
 
 	private:
-
 		// The pool is consulted for every temporary view, and a linear
 		// walk of up to 256 entries was paid per lookup.  The entries are indexed
 		// by their property encoding; the vector stays the owner (its order drives
@@ -514,7 +530,10 @@ namespace mtl
 
 		// Bytes the section storage currently holds, for the pressure
 		// handler's freed-fraction measurement.
-		u64 memory_in_use() const { return m_storage.memory_in_use(); }
+		u64 memory_in_use() const
+		{
+			return m_storage.memory_in_use();
+		}
 
 		// A cached read-back image of the requested shape, created on first use.
 		// The section's read-back runs on the RSX thread and the images are only
@@ -530,7 +549,10 @@ namespace mtl
 		// pool cap the buffer is released through its handle instead.
 		void release_readback_buffer(std::unique_ptr<buffer> staging);
 
-		void set_bc_texture_support(bool supported) { m_supports_bc = supported; }
+		void set_bc_texture_support(bool supported)
+		{
+			m_supports_bc = supported;
+		}
 		void set_blitter(blit_pass* pass, constants_heap* constants);
 
 	private:
@@ -574,15 +596,12 @@ namespace mtl
 			ensure(depth >= 1 && depth <= 512);
 			ensure(mipmaps <= 13);
 
-			return (static_cast<u64>(width) << 0) |
-				(static_cast<u64>(height) << 14) |
-				(static_cast<u64>(depth - 1) << 28) |
-				(static_cast<u64>(mipmaps) << 37) |
-				(static_cast<u64>(type) << 41) |
-				(static_cast<u64>(format) << 45);
+			return (static_cast<u64>(width) << 0) | (static_cast<u64>(height) << 14) | (static_cast<u64>(depth - 1) << 28) |
+			       (static_cast<u64>(mipmaps) << 37) | (static_cast<u64>(type) << 41) | (static_cast<u64>(format) << 45);
 		}
 
-		texture* create_image(command_recorder& cmd, MTL::PixelFormat format, MTL::TextureType type, u16 width, u16 height, u16 depth, u8 mipmaps)
+		texture* create_image(
+			command_recorder& cmd, MTL::PixelFormat format, MTL::TextureType type, u16 width, u16 height, u16 depth, u8 mipmaps)
 		{
 			MTL::TextureDescriptor* descriptor = make_descriptor(format, type, width, height, depth, mipmaps);
 
@@ -602,7 +621,8 @@ namespace mtl
 					const u64 key = (static_cast<u64>(width) << 32) | (static_cast<u64>(height) << 8) | static_cast<u64>(format);
 					if (m_failed_allocations.insert(key).second)
 					{
-						rsx_log.error("Metal 4: a %ux%u texture (format %u, %u mips) could not be allocated", width, height, static_cast<u32>(format), static_cast<u32>(mipmaps));
+						rsx_log.error("Metal 4: a %ux%u texture (format %u, %u mips) could not be allocated", width, height,
+							static_cast<u32>(format), static_cast<u32>(mipmaps));
 					}
 
 					descriptor->release();
@@ -631,38 +651,36 @@ namespace mtl
 		{
 			switch (type)
 			{
-			case rsx::texture_dimension_extended::texture_dimension_1d:
-				return MTL::TextureType1D;
-			case rsx::texture_dimension_extended::texture_dimension_cubemap:
-				return MTL::TextureTypeCube;
-			case rsx::texture_dimension_extended::texture_dimension_3d:
-				return MTL::TextureType3D;
-			default:
-				return MTL::TextureType2D;
+			case rsx::texture_dimension_extended::texture_dimension_1d: return MTL::TextureType1D;
+			case rsx::texture_dimension_extended::texture_dimension_cubemap: return MTL::TextureTypeCube;
+			case rsx::texture_dimension_extended::texture_dimension_3d: return MTL::TextureType3D;
+			default: return MTL::TextureType2D;
 			}
 		}
 
 		// Pure descriptor construction, exposed for the GPU-free contract tests.
-		static MTL::TextureDescriptor* make_descriptor(MTL::PixelFormat format, MTL::TextureType type, u16 width, u16 height, u16 depth, u8 mipmaps)
+		static MTL::TextureDescriptor* make_descriptor(
+			MTL::PixelFormat format, MTL::TextureType type, u16 width, u16 height, u16 depth, u8 mipmaps)
 		{
 			const texture_extent extent = normalize_texture_extent(type, width, height, depth, mipmaps);
 
 			// A cube arrives as six faces in the RSX depth field.  Metal takes those
 			// faces through the upload slice, so the descriptor depth of one is the
 			// expected form and is not a corrected illegal request.
-			const bool cube_face_extent = type == MTL::TextureTypeCube && depth == 6 &&
-				extent.depth == 1 && extent.height == extent.width;
+			const bool cube_face_extent = type == MTL::TextureTypeCube && depth == 6 && extent.depth == 1 && extent.height == extent.width;
 
-			if (!cube_face_extent && (extent.width != width || extent.height != height || extent.depth != depth || extent.mipmaps != mipmaps))
+			if (!cube_face_extent &&
+				(extent.width != width || extent.height != height || extent.depth != depth || extent.mipmaps != mipmaps))
 			{
 				// The first few reports name the guest state; a title can hit this
 				// every frame, so the latch is bounded.
 				static std::atomic<u32> reports{0};
 				if (reports.fetch_add(1, std::memory_order_relaxed) < 8)
 				{
-					rsx_log.error("Metal 4: texture descriptor %ux%ux%u with %u mips is not legal; using %ux%ux%u with %u mips (type %u, format %u)",
-						width, height, depth, mipmaps, extent.width, extent.height, extent.depth, extent.mipmaps,
-						static_cast<u32>(type), static_cast<u32>(format));
+					rsx_log.error(
+						"Metal 4: texture descriptor %ux%ux%u with %u mips is not legal; using %ux%ux%u with %u mips (type %u, format %u)",
+						width, height, depth, mipmaps, extent.width, extent.height, extent.depth, extent.mipmaps, static_cast<u32>(type),
+						static_cast<u32>(format));
 				}
 			}
 
@@ -705,25 +723,24 @@ namespace mtl
 			case CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT:
 			case CELL_GCM_TEXTURE_DEPTH16:
 			case CELL_GCM_TEXTURE_DEPTH16_FLOAT:
-				return { MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed };
-			default:
-				break;
+				return {MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed, MTL::TextureSwizzleRed};
+			default: break;
 			}
 
 			switch (flags)
 			{
 			case rsx::component_order::native:
-				return { MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+				return {MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 			case rsx::component_order::swapped_native:
-				return { MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen };
-			default:
-				return get_texture_component_layout(gcm_format);
+				return {MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen};
+			default: return get_texture_component_layout(gcm_format);
 			}
 		}
 
 		// The upload helper.  It is not the base's sampled-image resolver
 		// which this class must keep reachable by name.
-		void upload_texture_data(command_recorder& cmd, texture* dst, u32 gcm_format, bool is_swizzled, const std::vector<rsx::subresource_layout>& layouts) const;
+		void upload_texture_data(command_recorder& cmd, texture* dst, u32 gcm_format, bool is_swizzled,
+			const std::vector<rsx::subresource_layout>& layouts) const;
 
 		// A Metal texture's contents are undefined until something writes them, so
 		// a level that no upload covers keeps whatever the previous occupant of the
@@ -733,17 +750,21 @@ namespace mtl
 		// Metal has neither, so the levels that no
 		// upload covers are cleared here.  The clear is a blit of a zeroed buffer
 		// over the level, because Metal 4 has no texture clear.
-		void clear_texture(command_recorder& cmd, const texture* image, u32 gcm_format, u8 first_level, u8 level_count, u32 fill_word = 0) const;
+		void clear_texture(
+			command_recorder& cmd, const texture* image, u32 gcm_format, u8 first_level, u8 level_count, u32 fill_word = 0) const;
 
-		void initialize_subresource_from_memory(command_recorder& cmd, texture* dst, const deferred_subresource& desc, rsx::texture_dimension_extended type) const
+		void initialize_subresource_from_memory(
+			command_recorder& cmd, texture* dst, const deferred_subresource& desc, rsx::texture_dimension_extended type) const
 		{
 			upload_texture_data(cmd, dst, desc.gcm_format, desc.swizzled, rsx::get_subresources_layout(desc, type));
 		}
 
-		texture* create_temporary_subresource_impl(command_recorder& cmd, texture* src, MTL::PixelFormat format, MTL::TextureType dst_type, u32 gcm_format,
-			u16 width, u16 height, u16 depth, u8 mipmaps, const rsx::texture_channel_remap_t& remap, const copy_region_descriptor* copy = nullptr);
+		texture* create_temporary_subresource_impl(command_recorder& cmd, texture* src, MTL::PixelFormat format, MTL::TextureType dst_type,
+			u32 gcm_format, u16 width, u16 height, u16 depth, u8 mipmaps, const rsx::texture_channel_remap_t& remap,
+			const copy_region_descriptor* copy = nullptr);
 
-		void copy_transfer_regions_impl(command_recorder& cmd, texture* dst_image, const rsx::simple_array<copy_region_descriptor>& sources) const;
+		void copy_transfer_regions_impl(
+			command_recorder& cmd, texture* dst_image, const rsx::simple_array<copy_region_descriptor>& sources) const;
 
 		texture* get_template_from_collection_impl(const rsx::simple_array<copy_region_descriptor>& sections_to_transfer) const
 		{
@@ -779,21 +800,16 @@ namespace mtl
 		// Build the temporary view for a deferred gather, initialize its uncovered
 		// texels, copy the source regions into it, and return the result.  All four
 		// gather forms share this sequence and differ only in their shape.
-		texture* generate_from_images(command_recorder& cmd, const deferred_subresource& desc,
-			MTL::TextureType dst_type, u16 depth, u8 mipmaps, rsx::texture_dimension_extended layout);
+		texture* generate_from_images(command_recorder& cmd, const deferred_subresource& desc, MTL::TextureType dst_type, u16 depth,
+			u8 mipmaps, rsx::texture_dimension_extended layout);
 
 	protected:
 		texture* create_temporary_subresource_view(command_recorder& cmd, const deferred_subresource& desc) override
 		{
 			ensure(desc.sections_to_copy.size() == 1);
 			const auto& section = desc.sections_to_copy.front();
-			return create_temporary_subresource_impl(
-				cmd, section.src,
-				MTL::PixelFormat::PixelFormatInvalid,
-				MTL::TextureType2D, desc.gcm_format,
-				desc.width, desc.height, 1, 1,
-				desc.remap,
-				&section);
+			return create_temporary_subresource_impl(cmd, section.src, MTL::PixelFormat::PixelFormatInvalid, MTL::TextureType2D,
+				desc.gcm_format, desc.width, desc.height, 1, 1, desc.remap, &section);
 		}
 
 		texture* generate_cubemap_from_images(command_recorder& cmd, const deferred_subresource& desc) override;
@@ -818,8 +834,9 @@ namespace mtl
 			copy_transfer_regions_impl(cmd, dst, desc.sections_to_copy);
 		}
 
-		cached_texture_section* create_new_texture(command_recorder& cmd, const utils::address_range32& rsx_range, u16 width, u16 height, u16 depth, u16 mipmaps, u32 pitch,
-			u32 gcm_format, rsx::texture_upload_context context, rsx::texture_dimension_extended type, bool swizzled, rsx::component_order swizzle_flags, rsx::flags32_t /*flags*/) override
+		cached_texture_section* create_new_texture(command_recorder& cmd, const utils::address_range32& rsx_range, u16 width, u16 height,
+			u16 depth, u16 mipmaps, u32 pitch, u32 gcm_format, rsx::texture_upload_context context, rsx::texture_dimension_extended type,
+			bool swizzled, rsx::component_order swizzle_flags, rsx::flags32_t /*flags*/) override
 		{
 			// EXCISE-BEGIN texture-poison-state
 			// TODO(excise): level 5; MTL_PROBE_VARIANT=poison.  The creating guest address keys the fill word, so the
@@ -827,7 +844,8 @@ namespace mtl
 			const bool diagnostic_poison = probe::variant("poison");
 			const u32 diagnostic_poison_word = diagnostic_poison ? probe::poison_word(rsx_range.start) : 0;
 			// EXCISE-END texture-poison-state
-			const rsx::image_section_attributes_t search_desc = { .gcm_format = gcm_format, .width = width, .height = height, .depth = depth, .mipmaps = mipmaps };
+			const rsx::image_section_attributes_t search_desc = {
+				.gcm_format = gcm_format, .width = width, .height = height, .depth = depth, .mipmaps = mipmaps};
 			const bool allow_dirty = (context != rsx::texture_upload_context::framebuffer_storage);
 			auto& cached = *find_cached_texture(rsx_range, search_desc, true, true, allow_dirty);
 			ensure(!cached.is_locked());
@@ -858,14 +876,10 @@ namespace mtl
 				const MTL::PixelFormat wanted_format = get_texture_format(gcm_format, m_supports_bc);
 				const MTL::TextureType wanted_type = get_texture_type(type);
 				const texture_extent wanted_extent = normalize_texture_extent(wanted_type, width, height, depth, static_cast<u8>(mipmaps));
-				const bool fits =
-					image &&
-					cached.get_image_type() == type &&
-					image->pixel_format() == wanted_format &&
-					image->width() == wanted_extent.width &&
-					image->height() == wanted_extent.height &&
-					static_cast<u32>(image->value()->depth()) == wanted_extent.depth &&
-					image->value()->mipmapLevelCount() == wanted_extent.mipmaps;
+				const bool fits = image && cached.get_image_type() == type && image->pixel_format() == wanted_format &&
+				                  image->width() == wanted_extent.width && image->height() == wanted_extent.height &&
+				                  static_cast<u32>(image->value()->depth()) == wanted_extent.depth &&
+				                  image->value()->mipmapLevelCount() == wanted_extent.mipmaps;
 
 				if (!fits)
 				{
@@ -921,7 +935,8 @@ namespace mtl
 				// TODO(excise): level 2; a fresh host allocation.
 				MTL_PROBE_LATCH(2, "texture/create");
 				ensure(!cached.exists());
-				image = create_image(cmd, get_texture_format(gcm_format, m_supports_bc), get_texture_type(type), width, height, depth, static_cast<u8>(mipmaps));
+				image = create_image(cmd, get_texture_format(gcm_format, m_supports_bc), get_texture_type(type), width, height, depth,
+					static_cast<u8>(mipmaps));
 
 				if (!image)
 				{
@@ -934,8 +949,8 @@ namespace mtl
 				if (diagnostic_poison)
 				{
 					clear_texture(cmd, image, gcm_format, 0, mipmaps, diagnostic_poison_word);
-					MTL_NOTE(2, "Metal 4: poison texture, address 0x%x, %ux%ux%u, %u mips, fmt 0x%x, word 0x%08x",
-						rsx_range.start, width, height, depth, static_cast<u32>(mipmaps), gcm_format, diagnostic_poison_word);
+					MTL_NOTE(2, "Metal 4: poison texture, address 0x%x, %ux%ux%u, %u mips, fmt 0x%x, word 0x%08x", rsx_range.start, width,
+						height, depth, static_cast<u32>(mipmaps), gcm_format, diagnostic_poison_word);
 				}
 				image->set_format_class(rsx::classify_format(gcm_format));
 
@@ -971,10 +986,10 @@ namespace mtl
 			return &cached;
 		}
 
-		cached_texture_section* create_nul_section(command_recorder& /*cmd*/, const utils::address_range32& rsx_range, const rsx::image_section_attributes_t& attrs,
-			const rsx::GCM_tile_reference& /*tile*/, bool /*memory_load*/) override
+		cached_texture_section* create_nul_section(command_recorder& /*cmd*/, const utils::address_range32& rsx_range,
+			const rsx::image_section_attributes_t& attrs, const rsx::GCM_tile_reference& /*tile*/, bool /*memory_load*/) override
 		{
-			auto& cached = *find_cached_texture(rsx_range, { .gcm_format = RSX_GCM_FORMAT_IGNORED }, true, false, false);
+			auto& cached = *find_cached_texture(rsx_range, {.gcm_format = RSX_GCM_FORMAT_IGNORED}, true, false, false);
 			ensure(!cached.is_locked());
 
 			cached.reset(rsx_range);
@@ -989,8 +1004,10 @@ namespace mtl
 			return &cached;
 		}
 
-		cached_texture_section* upload_image_from_cpu(command_recorder& cmd, const utils::address_range32& rsx_range, u16 width, u16 height, u16 depth, u16 mipmaps, u32 pitch, u32 gcm_format,
-			rsx::texture_upload_context context, const std::vector<rsx::subresource_layout>& subresource_layout, rsx::texture_dimension_extended type, bool input_swizzled) override
+		cached_texture_section* upload_image_from_cpu(command_recorder& cmd, const utils::address_range32& rsx_range, u16 width, u16 height,
+			u16 depth, u16 mipmaps, u32 pitch, u32 gcm_format, rsx::texture_upload_context context,
+			const std::vector<rsx::subresource_layout>& subresource_layout, rsx::texture_dimension_extended type,
+			bool input_swizzled) override
 		{
 			// EXCISE-BEGIN texture-upload-poison-state
 			// TODO(excise): level 5; MTL_PROBE_VARIANT=poison, the uploaded allocation.
@@ -998,8 +1015,8 @@ namespace mtl
 			const u32 diagnostic_poison_word = diagnostic_poison ? probe::poison_word(rsx_range.start) : 0;
 			// EXCISE-END texture-upload-poison-state
 
-			auto* section = create_new_texture(cmd, rsx_range, width, height, depth, mipmaps, pitch, gcm_format, context, type, input_swizzled,
-				rsx::component_order::default_, 0);
+			auto* section = create_new_texture(cmd, rsx_range, width, height, depth, mipmaps, pitch, gcm_format, context, type,
+				input_swizzled, rsx::component_order::default_, 0);
 
 			if (!section)
 			{
@@ -1016,8 +1033,7 @@ namespace mtl
 			// depth of a 3D image is part of each mip's subresource, not a layer
 			// index.  Multiplying by depth counted slices that were never supplied,
 			// so every 3D upload looked partial and took the clear path.
-			const u32 layer_count =
-				(type == rsx::texture_dimension_extended::texture_dimension_cubemap) ? 6u : 1u;
+			const u32 layer_count = (type == rsx::texture_dimension_extended::texture_dimension_cubemap) ? 6u : 1u;
 			const u32 expected = static_cast<u32>(mipmaps) * layer_count;
 			const u32 supplied = static_cast<u32>(subresource_layout.size());
 
@@ -1089,8 +1105,8 @@ namespace mtl
 							++run_end;
 						}
 
-						clear_texture(cmd, section->get_raw_texture(), gcm_format,
-							static_cast<u8>(level), static_cast<u8>(run_end - level), clear_word);
+						clear_texture(cmd, section->get_raw_texture(), gcm_format, static_cast<u8>(level), static_cast<u8>(run_end - level),
+							clear_word);
 
 						level = run_end;
 					}
@@ -1142,11 +1158,9 @@ namespace mtl
 			return texture_format_is_compatible(tex->pixel_format(), gcm_format, m_supports_bc);
 		}
 
-		void prepare_for_dma_transfers(command_recorder&) override
-		{}
+		void prepare_for_dma_transfers(command_recorder&) override {}
 
-		void cleanup_after_dma_transfers(command_recorder&) override
-		{}
+		void cleanup_after_dma_transfers(command_recorder&) override {}
 
 	public:
 		using baseclass::texture_cache;
@@ -1265,8 +1279,7 @@ namespace mtl
 		// chosen here and written back into the descriptor's format, so the caller
 		// captures its sampler after this call and sees the format it will really
 		// sample.  A null return means the unit resolved to no image.
-		texture* resolve_texture_image(command_recorder& cmd, rsx::sampled_image_descriptor_base* descriptor,
-			bool& deferred);
+		texture* resolve_texture_image(command_recorder& cmd, rsx::sampled_image_descriptor_base* descriptor, bool& deferred);
 
 		// Package a resolved image with its sampler for the unit's argument entry.
 		// A null image or sampler yields an empty bind, the "unit not bound" value
@@ -1278,8 +1291,8 @@ namespace mtl
 		// shared code declined before touching the cache, so the caller runs its CPU
 		// fallback with the cache in its original state.
 		template <typename surface_store_type>
-		bool blit(const rsx::blit_src_info& src, const rsx::blit_dst_info& dst, bool interpolate,
-			surface_store_type& rtts, command_recorder& cmd)
+		bool blit(
+			const rsx::blit_src_info& src, const rsx::blit_dst_info& dst, bool interpolate, surface_store_type& rtts, command_recorder& cmd)
 		{
 			rsx::blit_op_result reply = upload_scaled_image(src, dst, interpolate, cmd, rtts, m_blitter);
 
@@ -1296,6 +1309,6 @@ namespace mtl
 			return true;
 		}
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

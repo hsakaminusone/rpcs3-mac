@@ -23,9 +23,7 @@ namespace mtl
 		case rsx::comparison_function::not_equal: return MTL::CompareFunctionNotEqual;
 		case rsx::comparison_function::greater_or_equal: return reverse ? MTL::CompareFunctionLessEqual : MTL::CompareFunctionGreaterEqual;
 		case rsx::comparison_function::always: return MTL::CompareFunctionAlways;
-		default:
-			rsx_log.error("Metal 4: unknown compare function 0x%x", static_cast<u32>(op));
-			return MTL::CompareFunctionAlways;
+		default: rsx_log.error("Metal 4: unknown compare function 0x%x", static_cast<u32>(op)); return MTL::CompareFunctionAlways;
 		}
 	}
 
@@ -41,9 +39,7 @@ namespace mtl
 		case rsx::stencil_op::invert: return MTL::StencilOperationInvert;
 		case rsx::stencil_op::incr_wrap: return MTL::StencilOperationIncrementWrap;
 		case rsx::stencil_op::decr_wrap: return MTL::StencilOperationDecrementWrap;
-		default:
-			rsx_log.error("Metal 4: unknown stencil op 0x%x", static_cast<u32>(op));
-			return MTL::StencilOperationKeep;
+		default: rsx_log.error("Metal 4: unknown stencil op 0x%x", static_cast<u32>(op)); return MTL::StencilOperationKeep;
 		}
 	}
 
@@ -97,11 +93,9 @@ namespace mtl
 		// A single-sided RSX draw applies the front reference to both faces
 		//
 		const u8 front = decoded.front.func_ref;
-		const u8 back = decoded.two_sided_stencil_test_enabled
-			? decoded.back.func_ref
-			: front;
+		const u8 back = decoded.two_sided_stencil_test_enabled ? decoded.back.func_ref : front;
 
-		return { front, back };
+		return {front, back};
 	}
 
 	depth_bounds capture_depth_bounds(const rsx::depth_stencil_state& decoded, bool emulate_depth_range)
@@ -143,10 +137,14 @@ namespace mtl
 		// The core remapped the channels to the host order and filtered them to the
 		// channels the surface format stores; this is a direct translation.
 		MTL::ColorWriteMask result = MTL::ColorWriteMaskNone;
-		if (mask.r) result |= MTL::ColorWriteMaskRed;
-		if (mask.g) result |= MTL::ColorWriteMaskGreen;
-		if (mask.b) result |= MTL::ColorWriteMaskBlue;
-		if (mask.a) result |= MTL::ColorWriteMaskAlpha;
+		if (mask.r)
+			result |= MTL::ColorWriteMaskRed;
+		if (mask.g)
+			result |= MTL::ColorWriteMaskGreen;
+		if (mask.b)
+			result |= MTL::ColorWriteMaskBlue;
+		if (mask.a)
+			result |= MTL::ColorWriteMaskAlpha;
 		return result;
 	}
 
@@ -193,20 +191,13 @@ namespace mtl
 
 	bool operator==(const stencil_face& a, const stencil_face& b)
 	{
-		return a.compare == b.compare
-			&& a.fail == b.fail
-			&& a.zfail == b.zfail
-			&& a.zpass == b.zpass
-			&& a.read_mask == b.read_mask
-			&& a.write_mask == b.write_mask;
+		return a.compare == b.compare && a.fail == b.fail && a.zfail == b.zfail && a.zpass == b.zpass && a.read_mask == b.read_mask &&
+		       a.write_mask == b.write_mask;
 	}
 
 	bool operator==(const depth_stencil_state& a, const depth_stencil_state& b)
 	{
-		return a.depth_compare == b.depth_compare
-			&& a.depth_write == b.depth_write
-			&& a.front == b.front
-			&& a.back == b.back;
+		return a.depth_compare == b.depth_compare && a.depth_write == b.depth_write && a.front == b.front && a.back == b.back;
 	}
 
 	u64 hash_depth_stencil_state(const depth_stencil_state& state)
@@ -266,6 +257,6 @@ namespace mtl
 			encoder->setDepthStencilState(object);
 		}
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

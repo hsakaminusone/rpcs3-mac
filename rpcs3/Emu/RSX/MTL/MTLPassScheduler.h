@@ -116,11 +116,17 @@ namespace mtl
 		// spurious one costs an encoder; neither changes the pixels.  The caller is
 		// therefore free to open a pass for reasons the scheduler did not predict
 		// (the framebuffer key, a feedback copy, a readback).
-		bool split_requested() const { return m_split; }
+		bool split_requested() const
+		{
+			return m_split;
+		}
 
 		// The edges the notes have queued since the last begin_pass.  flush() emits
 		// and clears them; the tests read them because a scheduler has no encoder.
-		usz queued_edges() const { return m_pending.size(); }
+		usz queued_edges() const
+		{
+			return m_pending.size();
+		}
 
 	private:
 		struct record
@@ -177,6 +183,6 @@ namespace mtl
 		u32 m_pass = 0;
 		bool m_split = false;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

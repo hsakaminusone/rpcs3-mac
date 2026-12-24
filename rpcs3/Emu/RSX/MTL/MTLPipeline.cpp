@@ -19,49 +19,33 @@ namespace mtl
 		{
 			const blend_key ka = make_blend_key(a);
 			const blend_key kb = make_blend_key(b);
-			return ka.enable_mask == kb.enable_mask
-				&& ka.source_rgb == kb.source_rgb
-				&& ka.source_a == kb.source_a
-				&& ka.destination_rgb == kb.destination_rgb
-				&& ka.destination_a == kb.destination_a
-				&& ka.equation_rgb == kb.equation_rgb
-				&& ka.equation_a == kb.equation_a
-				&& ka.logic_op_enabled == kb.logic_op_enabled;
+			return ka.enable_mask == kb.enable_mask && ka.source_rgb == kb.source_rgb && ka.source_a == kb.source_a &&
+			       ka.destination_rgb == kb.destination_rgb && ka.destination_a == kb.destination_a && ka.equation_rgb == kb.equation_rgb &&
+			       ka.equation_a == kb.equation_a && ka.logic_op_enabled == kb.logic_op_enabled;
 		}
-	}
+	} // namespace
 
 	bool operator==(const pipeline_properties& a, const pipeline_properties& b)
 	{
-		return a.color_format == b.color_format
-			&& a.attachment_count == b.attachment_count
-			&& a.sample_count == b.sample_count
-			&& a.alpha_to_coverage == b.alpha_to_coverage
-			&& a.alpha_to_one == b.alpha_to_one
-			&& a.emulate_clip_distances == b.emulate_clip_distances
-			&& a.raster_enabled == b.raster_enabled
-			&& same_blend_state(a.blend, b.blend)
-			&& a.write_mask == b.write_mask
-			&& a.input_primitive_topology == b.input_primitive_topology;
+		return a.color_format == b.color_format && a.attachment_count == b.attachment_count && a.sample_count == b.sample_count &&
+		       a.alpha_to_coverage == b.alpha_to_coverage && a.alpha_to_one == b.alpha_to_one &&
+		       a.emulate_clip_distances == b.emulate_clip_distances && a.raster_enabled == b.raster_enabled &&
+		       same_blend_state(a.blend, b.blend) && a.write_mask == b.write_mask &&
+		       a.input_primitive_topology == b.input_primitive_topology;
 	}
 
 	bool operator==(const pipeline_body_key& a, const pipeline_body_key& b)
 	{
-		return a.vertex_id == b.vertex_id
-			&& a.fragment_id == b.fragment_id
-			&& a.sample_count == b.sample_count
-			&& a.alpha_to_coverage == b.alpha_to_coverage
-			&& a.alpha_to_one == b.alpha_to_one
-			&& a.emulate_clip_distances == b.emulate_clip_distances
-			&& a.raster_enabled == b.raster_enabled
-			&& a.input_primitive_topology == b.input_primitive_topology;
+		return a.vertex_id == b.vertex_id && a.fragment_id == b.fragment_id && a.sample_count == b.sample_count &&
+		       a.alpha_to_coverage == b.alpha_to_coverage && a.alpha_to_one == b.alpha_to_one &&
+		       a.emulate_clip_distances == b.emulate_clip_distances && a.raster_enabled == b.raster_enabled &&
+		       a.input_primitive_topology == b.input_primitive_topology;
 	}
 
 	bool operator==(const pipeline_output_key& a, const pipeline_output_key& b)
 	{
-		return a.color_format == b.color_format
-			&& a.attachment_count == b.attachment_count
-			&& same_blend_state(a.blend, b.blend)
-			&& a.write_mask == b.write_mask;
+		return a.color_format == b.color_format && a.attachment_count == b.attachment_count && same_blend_state(a.blend, b.blend) &&
+		       a.write_mask == b.write_mask;
 	}
 
 	pipeline_body_key make_pipeline_body_key(u32 vertex_id, u32 fragment_id, const pipeline_properties& properties)
@@ -92,21 +76,17 @@ namespace mtl
 	{
 		switch (mode)
 		{
-		case rsx::primitive_type::points:
-			return MTL::PrimitiveTopologyClassPoint;
+		case rsx::primitive_type::points: return MTL::PrimitiveTopologyClassPoint;
 		case rsx::primitive_type::lines:
 		case rsx::primitive_type::line_loop:
-		case rsx::primitive_type::line_strip:
-			return MTL::PrimitiveTopologyClassLine;
+		case rsx::primitive_type::line_strip: return MTL::PrimitiveTopologyClassLine;
 		case rsx::primitive_type::triangles:
 		case rsx::primitive_type::triangle_strip:
 		case rsx::primitive_type::triangle_fan:
 		case rsx::primitive_type::quads:
 		case rsx::primitive_type::quad_strip:
-		case rsx::primitive_type::polygon:
-			return MTL::PrimitiveTopologyClassTriangle;
-		default:
-			return MTL::PrimitiveTopologyClassTriangle;
+		case rsx::primitive_type::polygon: return MTL::PrimitiveTopologyClassTriangle;
+		default: return MTL::PrimitiveTopologyClassTriangle;
 		}
 	}
 
@@ -121,7 +101,8 @@ namespace mtl
 
 		// Alpha-to-coverage and alpha-to-one are descriptor state in Metal 4, not
 		// encoder state.
-		descriptor->setAlphaToCoverageState(properties.alpha_to_coverage ? MTL4::AlphaToCoverageStateEnabled : MTL4::AlphaToCoverageStateDisabled);
+		descriptor->setAlphaToCoverageState(
+			properties.alpha_to_coverage ? MTL4::AlphaToCoverageStateEnabled : MTL4::AlphaToCoverageStateDisabled);
 		descriptor->setAlphaToOneState(properties.alpha_to_one ? MTL4::AlphaToOneStateEnabled : MTL4::AlphaToOneStateDisabled);
 
 		descriptor->setRasterizationEnabled(properties.raster_enabled);
@@ -188,6 +169,6 @@ namespace mtl
 		apply_pipeline_body_properties(descriptor, properties);
 		apply_pipeline_output_properties(descriptor, properties);
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

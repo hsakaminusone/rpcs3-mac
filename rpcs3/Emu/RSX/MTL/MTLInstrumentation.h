@@ -67,8 +67,9 @@
  *                          freeze-fs-offset[=<n>]          (every draw reads block <n>, default 0; level 5)
  *                          freeze-present[=<frames>]       (hold the present source for <frames>, default 120; level 5)
  *                          lod0                            (force min LOD 0)
- *                          dump-tex=<hex>                  (every upload and every sample of that guest address dumps its bytes; bypasses the dedupe and the run budgets; 16 files, 64 MB per run)
- *                          dump-draw=<id>                  (the named draw's raw persistent and volatile vertex streams dump; 16 MB per run)
+ *                          dump-tex=<hex>                  (every upload and every sample of that guest address dumps its bytes; bypasses
+ * the dedupe and the run budgets; 16 files, 64 MB per run) dump-draw=<id>                  (the named draw's raw persistent and volatile
+ * vertex streams dump; 16 MB per run)
  *
  * The fragment-literal family is a separate switch, because it is shared with
  * the program cache rather than the Metal renderer:
@@ -193,7 +194,8 @@ namespace mtl::probe
 	// is read once, because the switch is an environment variable.
 	inline int level()
 	{
-		static const int cached = [] {
+		static const int cached = []
+		{
 			const char* text = value();
 
 			if (!text[0] || std::strcmp(text, "0") == 0)
@@ -245,7 +247,8 @@ namespace mtl::probe
 	// Read once.
 	inline const std::vector<std::string>& variant_tokens()
 	{
-		static const std::vector<std::string> value = [] {
+		static const std::vector<std::string> value = []
+		{
 #if !MTL_DIAGNOSTICS
 			// A build without the diagnostic facility has no environment switch.
 			return std::vector<std::string>{};
@@ -358,8 +361,8 @@ namespace mtl::probe
 	// the numeric halves agree.
 	inline u64 now_ns()
 	{
-		return static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-			std::chrono::steady_clock::now().time_since_epoch()).count());
+		return static_cast<u64>(
+			std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 	}
 
 	// A 64-bit FNV-1a hash of a byte range, which the coverage histograms use as a
@@ -415,7 +418,8 @@ namespace mtl::probe
 	public:
 		static const char* path()
 		{
-			static const std::string value = [] {
+			static const std::string value = []
+			{
 #if !MTL_DIAGNOSTICS
 				return std::string("/tmp/rpcs3-mtl-probe.log");
 #else
@@ -493,7 +497,8 @@ namespace mtl::probe
 	// inside the repository (MTL_PROBE_DUMP_DIR).
 	inline const char* dump_directory()
 	{
-		static const std::string value = [] {
+		static const std::string value = []
+		{
 #if !MTL_DIAGNOSTICS
 			return std::string("/tmp/mtl4-dump");
 #else
@@ -516,7 +521,8 @@ namespace mtl::probe
 	// there.  Zero (the default) leaves the wait to the driver.
 	inline u32 watchdog_ms()
 	{
-		static const u32 cached = [] {
+		static const u32 cached = []
+		{
 #if !MTL_DIAGNOSTICS
 			return 0u;
 #else
@@ -531,7 +537,8 @@ namespace mtl::probe
 
 	inline u64 capture_frame_count()
 	{
-		static const u64 cached = [] {
+		static const u64 cached = []
+		{
 #if !MTL_DIAGNOSTICS
 			return 1ull;
 #else
@@ -578,7 +585,8 @@ namespace mtl::probe
 	// to 8, because a slot must not be reused while its frame is still in flight.
 	inline u32 tape_depth()
 	{
-		static const u32 cached = [] {
+		static const u32 cached = []
+		{
 #if !MTL_DIAGNOSTICS
 			return 0u;
 #else
@@ -808,26 +816,25 @@ namespace mtl::probe
 
 			if (entry.samples && !entry.uploads)
 			{
-				sink().write("Metal 4: census never-uploaded 0x%x, samples %llu, frames %llu..%llu",
-					pair.first, static_cast<unsigned long long>(entry.samples),
+				sink().write("Metal 4: census never-uploaded 0x%x, samples %llu, frames %llu..%llu", pair.first,
+					static_cast<unsigned long long>(entry.samples),
 					static_cast<unsigned long long>(entry.first_frame == ~0ull ? 0 : entry.first_frame),
 					static_cast<unsigned long long>(entry.last_frame));
 			}
 
 			if (entry.faults)
 			{
-				sink().write("Metal 4: census fault target 0x%x, faults %llu, frames %llu..%llu",
-					pair.first, static_cast<unsigned long long>(entry.faults),
+				sink().write("Metal 4: census fault target 0x%x, faults %llu, frames %llu..%llu", pair.first,
+					static_cast<unsigned long long>(entry.faults),
 					static_cast<unsigned long long>(entry.first_frame == ~0ull ? 0 : entry.first_frame),
 					static_cast<unsigned long long>(entry.last_frame));
 			}
 		}
 
-		sink().write("Metal 4: census %s: %zu entries, uploads %llu, bytes %llu, samples %llu, bc zero %llu/%llu blocks, hazards %llu, faults %llu, suppressed %llu",
-			reason, census_map().size(),
-			static_cast<unsigned long long>(uploads), static_cast<unsigned long long>(upload_bytes),
-			static_cast<unsigned long long>(samples),
-			static_cast<unsigned long long>(bc_zero), static_cast<unsigned long long>(bc_blocks),
+		sink().write("Metal 4: census %s: %zu entries, uploads %llu, bytes %llu, samples %llu, bc zero %llu/%llu blocks, hazards %llu, "
+		             "faults %llu, suppressed %llu",
+			reason, census_map().size(), static_cast<unsigned long long>(uploads), static_cast<unsigned long long>(upload_bytes),
+			static_cast<unsigned long long>(samples), static_cast<unsigned long long>(bc_zero), static_cast<unsigned long long>(bc_blocks),
 			static_cast<unsigned long long>(hazards), static_cast<unsigned long long>(faults),
 			static_cast<unsigned long long>(census_suppressed()));
 
@@ -850,12 +857,11 @@ namespace mtl::probe
 				continue;
 			}
 
-			sink().write("Metal 4: census 0x%x, uploads %u, bytes %llu, samples %llu, fmt 0x%x bc zero %llu/%llu (%uB), hazards %llu, frames %llu..%llu",
-				key, entry.uploads, static_cast<unsigned long long>(entry.upload_bytes),
-				static_cast<unsigned long long>(entry.samples), entry.gcm_format,
-				static_cast<unsigned long long>(entry.bc_zero_blocks),
-				static_cast<unsigned long long>(entry.bc_blocks), entry.bc_block_bytes,
-				static_cast<unsigned long long>(entry.hazard_target),
+			sink().write("Metal 4: census 0x%x, uploads %u, bytes %llu, samples %llu, fmt 0x%x bc zero %llu/%llu (%uB), hazards %llu, "
+			             "frames %llu..%llu",
+				key, entry.uploads, static_cast<unsigned long long>(entry.upload_bytes), static_cast<unsigned long long>(entry.samples),
+				entry.gcm_format, static_cast<unsigned long long>(entry.bc_zero_blocks), static_cast<unsigned long long>(entry.bc_blocks),
+				entry.bc_block_bytes, static_cast<unsigned long long>(entry.hazard_target),
 				static_cast<unsigned long long>(entry.first_frame == ~0ull ? 0 : entry.first_frame),
 				static_cast<unsigned long long>(entry.last_frame));
 		}
@@ -870,7 +876,8 @@ namespace mtl::probe
 	// 0x.  A run that names nothing takes the fast path (one compare, zero).
 	inline u32 dump_tex_address()
 	{
-		static const u32 value = [] {
+		static const u32 value = []
+		{
 			const std::string arg = variant_arg("dump-tex");
 
 			if (arg.empty())
@@ -942,7 +949,8 @@ namespace mtl::probe
 	// draw, 16 MB per run.
 	inline u64 dump_draw_id()
 	{
-		static const u64 value = [] {
+		static const u64 value = []
+		{
 			const std::string arg = variant_arg("dump-draw");
 
 			if (arg.empty())
@@ -1063,7 +1071,8 @@ namespace mtl::probe
 
 			if (line == site_line_cap())
 			{
-				mtl_log.warning("Metal 4 probe: a site reached its cap of %u lines; later lines of that site are counted only", site_line_cap());
+				mtl_log.warning(
+					"Metal 4 probe: a site reached its cap of %u lines; later lines of that site are counted only", site_line_cap());
 			}
 
 			return false;
@@ -1080,11 +1089,12 @@ namespace mtl::probe
 			suppressed_lines().fetch_add(1, std::memory_order_relaxed);
 
 			static std::once_flag once;
-			std::call_once(once, []
-			{
-				mtl_log.warning("Metal 4 probe: the run reached its budget of %lld lines; later lines are counted only",
-					static_cast<long long>(run_line_budget()));
-			});
+			std::call_once(once,
+				[]
+				{
+					mtl_log.warning("Metal 4 probe: the run reached its budget of %lld lines; later lines are counted only",
+						static_cast<long long>(run_line_budget()));
+				});
 
 			return false;
 		}
@@ -1117,8 +1127,8 @@ namespace mtl::probe
 		{
 			if (line == witness_line_cap())
 			{
-				mtl_log.warning("Metal 4 probe: the witness reached its cap of %u lines; later witness lines are dropped",
-					witness_line_cap());
+				mtl_log.warning(
+					"Metal 4 probe: the witness reached its cap of %u lines; later witness lines are dropped", witness_line_cap());
 			}
 
 			return false;
@@ -1134,7 +1144,8 @@ namespace mtl::probe
 	// which switches produced it.
 	inline const std::vector<std::string>& active_switches()
 	{
-		static const std::vector<std::string> value = [] {
+		static const std::vector<std::string> value = []
+		{
 #if !MTL_DIAGNOSTICS
 			return std::vector<std::string>{};
 #else
@@ -1145,19 +1156,42 @@ namespace mtl::probe
 				names.push_back("MTL_PROBE_VARIANT=" + token);
 			}
 
-			static constexpr const char* switches[] =
-			{
-				"MTL_PROBE", "MTL_PROBE_DUMP_DIR", "MTL_PROBE_FRAME_COUNT", "MTL_PROBE_LOG",
-				"MTL_PROBE_ONLY_DRAW", "MTL_PROBE_PIXELS", "MTL_PROBE_PREFETCH_LOG",
-				"MTL_PROBE_SKIP_DRAWABLE_WAIT", "MTL_PROBE_SKIP_FP", "MTL_PROBE_TAPE",
-				"MTL_PROBE_WATCHDOG", "MTL_PROBE_WRITE_LOG",
-				"MTL_FORCE_DEPTH_MIRROR", "RPCS3_MTL_CAPTURE",
-				"RSX_FP_LEDGER", "RSX_FP_LEDGER_LOG", "RSX_FP_LEDGER_MS", "RSX_FP_LEDGER_ORIGIN",
-				"RSX_FP_LEDGER_SAMPLE", "RSX_FP_LEDGER_SEED", "RSX_FP_LITERAL_LOG",
-				"RSX_FP_STAGE_BASE", "RSX_FP_STAGE_FIX", "RSX_FP_STAGE_HIST", "RSX_FP_STAGE_LEVEL",
-				"RSX_FP_STAGE_LOG", "RSX_FP_STAGE_NEEDLE", "RSX_FP_STAGE_NO_JIT",
-				"RSX_FP_STAGE_NO_SPU", "RSX_FP_STAGE_NO_VMW", "RSX_FP_STAGE_PROBE",
-				"RSX_FP_STAGE_SCAN", "RSX_FP_STAGE_WATCH", "RSX_FP_STRAY_LOG", "RSX_FP_WATCH_LOG",
+			static constexpr const char* switches[] = {
+				"MTL_PROBE",
+				"MTL_PROBE_DUMP_DIR",
+				"MTL_PROBE_FRAME_COUNT",
+				"MTL_PROBE_LOG",
+				"MTL_PROBE_ONLY_DRAW",
+				"MTL_PROBE_PIXELS",
+				"MTL_PROBE_PREFETCH_LOG",
+				"MTL_PROBE_SKIP_DRAWABLE_WAIT",
+				"MTL_PROBE_SKIP_FP",
+				"MTL_PROBE_TAPE",
+				"MTL_PROBE_WATCHDOG",
+				"MTL_PROBE_WRITE_LOG",
+				"MTL_FORCE_DEPTH_MIRROR",
+				"RPCS3_MTL_CAPTURE",
+				"RSX_FP_LEDGER",
+				"RSX_FP_LEDGER_LOG",
+				"RSX_FP_LEDGER_MS",
+				"RSX_FP_LEDGER_ORIGIN",
+				"RSX_FP_LEDGER_SAMPLE",
+				"RSX_FP_LEDGER_SEED",
+				"RSX_FP_LITERAL_LOG",
+				"RSX_FP_STAGE_BASE",
+				"RSX_FP_STAGE_FIX",
+				"RSX_FP_STAGE_HIST",
+				"RSX_FP_STAGE_LEVEL",
+				"RSX_FP_STAGE_LOG",
+				"RSX_FP_STAGE_NEEDLE",
+				"RSX_FP_STAGE_NO_JIT",
+				"RSX_FP_STAGE_NO_SPU",
+				"RSX_FP_STAGE_NO_VMW",
+				"RSX_FP_STAGE_PROBE",
+				"RSX_FP_STAGE_SCAN",
+				"RSX_FP_STAGE_WATCH",
+				"RSX_FP_STRAY_LOG",
+				"RSX_FP_WATCH_LOG",
 				"RSX_SURFACE_DIAG",
 			};
 
@@ -1222,8 +1256,8 @@ namespace mtl::probe
 			return;
 		}
 
-		mtl_log.notice("Metal 4 probe level %d, interval %llu frames, stall threshold %.1f ms",
-			level(), static_cast<unsigned long long>(interval()), stall_ms());
+		mtl_log.notice("Metal 4 probe level %d, interval %llu frames, stall threshold %.1f ms", level(),
+			static_cast<unsigned long long>(interval()), stall_ms());
 		mtl_log.notice("Metal 4 probe: the report, the coverage table and the verbose lines go to %s", sink().path());
 
 		// TODO(excise): the switches that change what the backend emits, not only
@@ -1234,62 +1268,63 @@ namespace mtl::probe
 		if (variant("no-alpha-test"))
 		{
 			mtl_log.warning("Metal 4 probe: diagnostic, the alpha test is compiled out of every fragment "
-				"program (MTL_PROBE_VARIANT=no-alpha-test); a fragment the guest would discard is drawn instead, and "
-				"this run's pipeline archive is kept apart.");
+							"program (MTL_PROBE_VARIANT=no-alpha-test); a fragment the guest would discard is drawn instead, and "
+							"this run's pipeline archive is kept apart.");
 		}
 
 		if (variant("heaps"))
 		{
 			mtl_log.warning("Metal 4 probe: diagnostic, every heap tracks hazards (MTL_PROBE_VARIANT=heaps); the "
-				"driver orders conflicting accesses, so a defect that goes is a missing edge and a defect that "
-				"stays is content.");
+							"driver orders conflicting accesses, so a defect that goes is a missing edge and a defect that "
+							"stays is content.");
 		}
 
 		if (variant("sentinel"))
 		{
 			mtl_log.warning("Metal 4 probe: diagnostic, every pass clears its colour attachments to the sentinel "
-				"(MTL_PROBE_VARIANT=sentinel); a pass that does not write a pixel leaves it magenta, so a delivered "
-				"image that keeps a magenta block is a surface no draw painted and a delivered image that keeps a "
-				"non-magenta block in that position is one this run's draws painted.");
+							"(MTL_PROBE_VARIANT=sentinel); a pass that does not write a pixel leaves it magenta, so a delivered "
+							"image that keeps a magenta block is a surface no draw painted and a delivered image that keeps a "
+							"non-magenta block in that position is one this run's draws painted.");
 		}
 
 		if (variant("poison"))
 		{
 			mtl_log.warning("Metal 4 probe: diagnostic, every freshly allocated texture and shared buffer is filled "
-				"with a word (MTL_PROBE_VARIANT=poison); textures' words encode the creating guest address and buffers' "
-				"words an allocation index, with a log line per allocation.  An unwritten resource samples as the "
-				"word itself, and the log line with the same word names the allocation.");
+							"with a word (MTL_PROBE_VARIANT=poison); textures' words encode the creating guest address and buffers' "
+							"words an allocation index, with a log line per allocation.  An unwritten resource samples as the "
+							"word itself, and the log line with the same word names the allocation.");
 		}
 
 		if (variant("serialise"))
 		{
 			mtl_log.warning("Metal 4 probe: diagnostic, the GPU is serialised (MTL_PROBE_VARIANT=serialise); one "
-				"command buffer per flush and wait-idle per draw, so a fault that goes is a missing GPU edge and a "
-				"fault that stays is content.");
+							"command buffer per flush and wait-idle per draw, so a fault that goes is a missing GPU edge and a "
+							"fault that stays is content.");
 		}
 
 		if (dump_tex_address() != 0)
 		{
 			mtl_log.warning("Metal 4 probe: diagnostic, every upload and every sample of 0x%x dumps its bytes to the "
-				"dump directory (MTL_PROBE_VARIANT=dump-tex=0x%x); 16 files and 64 MB per run, bypassing the "
-				"dedupe keys and the run budgets.", dump_tex_address(), dump_tex_address());
+							"dump directory (MTL_PROBE_VARIANT=dump-tex=0x%x); 16 files and 64 MB per run, bypassing the "
+							"dedupe keys and the run budgets.",
+				dump_tex_address(), dump_tex_address());
 		}
 
 		if (dump_draw_id() != ~0ull)
 		{
 			mtl_log.warning("Metal 4 probe: diagnostic, the draw named by MTL_PROBE_VARIANT=dump-draw dumps its raw "
-				"persistent and volatile vertex streams to the dump directory (16 MB per run).");
+							"persistent and volatile vertex streams to the dump directory (16 MB per run).");
 		}
 
 		if (const char* only = std::getenv("MTL_PROBE_ONLY_DRAW"); only && *only && *only != '0')
 		{
 			mtl_log.warning("Metal 4 probe: diagnostic, only the draws named by MTL_PROBE_ONLY_DRAW are encoded "
-				"(<n> or <lo>-<hi>, draw ids are the 'draw <n>' ids in the log); every other draw is counted and "
-				"dropped, so the isolated draw's contribution to the target can be read on its own.");
+							"(<n> or <lo>-<hi>, draw ids are the 'draw <n>' ids in the log); every other draw is counted and "
+							"dropped, so the isolated draw's contribution to the target can be read on its own.");
 		}
 #endif
 	}
-}
+} // namespace mtl::probe
 
 #if MTL_PERF_ENABLED
 
@@ -1307,9 +1342,11 @@ namespace mtl::probe
 	{
 		static std::once_flag once;
 
-		std::call_once(once, [table] {
-			mtl_log.warning("Metal 4 coverage: the %s table is full; later keys are dropped", table);
-		});
+		std::call_once(once,
+			[table]
+			{
+				mtl_log.warning("Metal 4 coverage: the %s table is full; later keys are dropped", table);
+			});
 	}
 
 	struct latch_entry
@@ -1388,8 +1425,7 @@ namespace mtl::probe
 
 		for (u32 i = 0; i < next; ++i)
 		{
-			if (histograms()[i].key == key &&
-				(histograms()[i].family == family || std::strcmp(histograms()[i].family, family) == 0))
+			if (histograms()[i].key == key && (histograms()[i].family == family || std::strcmp(histograms()[i].family, family) == 0))
 			{
 				return i + 1;
 			}
@@ -1474,10 +1510,14 @@ namespace mtl::probe
 			}
 		}
 
-		std::sort(latch_rows.begin(), latch_rows.end(), [](const row& left, const row& right) { return left.count > right.count; });
+		std::sort(latch_rows.begin(), latch_rows.end(),
+			[](const row& left, const row& right)
+			{
+				return left.count > right.count;
+			});
 
-		sink().write("Metal 4 coverage: begin, %zu latches and %u histogram keys fired over %llu frames",
-			latch_rows.size(), keys, static_cast<unsigned long long>(frames_now));
+		sink().write("Metal 4 coverage: begin, %zu latches and %u histogram keys fired over %llu frames", latch_rows.size(), keys,
+			static_cast<unsigned long long>(frames_now));
 
 		for (const row& value : latch_rows)
 		{
@@ -1503,14 +1543,18 @@ namespace mtl::probe
 				}
 			}
 
-			std::sort(family_rows.begin(), family_rows.end(), [](const row& left, const row& right) { return left.count > right.count; });
+			std::sort(family_rows.begin(), family_rows.end(),
+				[](const row& left, const row& right)
+				{
+					return left.count > right.count;
+				});
 
 			sink().write("Metal 4 coverage: family %s", family);
 
 			for (const row& value : family_rows)
 			{
-				sink().write("Metal 4 coverage:   %12llu  %s (key %llu)", static_cast<unsigned long long>(value.count),
-					value.name, static_cast<unsigned long long>(value.key));
+				sink().write("Metal 4 coverage:   %12llu  %s (key %llu)", static_cast<unsigned long long>(value.count), value.name,
+					static_cast<unsigned long long>(value.key));
 			}
 		}
 
@@ -1519,7 +1563,7 @@ namespace mtl::probe
 		(void)frames_now;
 #endif
 	}
-}
+} // namespace mtl::probe
 
 namespace mtl::perf
 {
@@ -1742,13 +1786,16 @@ namespace mtl::perf
 			rows.push_back({value.name, samples, total, max_value, min_value, value.kind});
 		}
 
-		std::sort(rows.begin(), rows.end(), [](const row& left, const row& right) { return left.total > right.total; });
+		std::sort(rows.begin(), rows.end(),
+			[](const row& left, const row& right)
+			{
+				return left.total > right.total;
+			});
 
 		const u64 suppressed = probe::suppressed_lines().exchange(0, std::memory_order_relaxed);
 
-		probe::sink().write("Metal 4 perf: %zu rows over %llu frames, drawables in flight %llu, suppressed lines %llu",
-			rows.size(), static_cast<unsigned long long>(interval_frames),
-			static_cast<unsigned long long>(drawables_in_flight()),
+		probe::sink().write("Metal 4 perf: %zu rows over %llu frames, drawables in flight %llu, suppressed lines %llu", rows.size(),
+			static_cast<unsigned long long>(interval_frames), static_cast<unsigned long long>(drawables_in_flight()),
 			static_cast<unsigned long long>(suppressed));
 
 		for (const row& value : rows)
@@ -1802,7 +1849,7 @@ namespace mtl::perf
 			}
 		}
 	}
-}
+} // namespace mtl::perf
 
 #endif // MTL_PERF_ENABLED
 
@@ -1817,50 +1864,82 @@ namespace mtl::perf
 // channel carries the trace level gate on top.  A trace site is also capped: one
 // site prints at most `mtl::probe::site_line_cap` lines, and the run shares the
 // interval budget.  A capped site counts instead of printing.
-#define MTL_NOTE(level, ...) \
-	do { \
-		static std::atomic<u32> MTL_PERF_CAT(_mtl_note_site_, __LINE__){0}; \
-		if (::mtl::probe::at_least(level) && ::mtl::probe::allow_line(MTL_PERF_CAT(_mtl_note_site_, __LINE__))) \
-		{ \
-			::mtl::probe::sink().write(__VA_ARGS__); \
-		} \
+#define MTL_NOTE(level, ...)                                                                                                               \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		static std::atomic<u32> MTL_PERF_CAT(_mtl_note_site_, __LINE__){0};                                                                \
+		if (::mtl::probe::at_least(level) && ::mtl::probe::allow_line(MTL_PERF_CAT(_mtl_note_site_, __LINE__)))                            \
+		{                                                                                                                                  \
+			::mtl::probe::sink().write(__VA_ARGS__);                                                                                       \
+		}                                                                                                                                  \
 	} while (false)
 
 // A witness line is the evidence the run exists to produce, so it is not bound
 // by the per-site cap that silences an ordinary trace before the race.  It has
 // its own large cap and prints at the level gate alone.
-#define MTL_NOTE_WITNESS(level, ...) \
-	do { \
-		if (::mtl::probe::at_least(level) && ::mtl::probe::allow_witness_line()) \
-		{ \
-			::mtl::probe::sink().write(__VA_ARGS__); \
-		} \
+#define MTL_NOTE_WITNESS(level, ...)                                                                                                       \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		if (::mtl::probe::at_least(level) && ::mtl::probe::allow_witness_line())                                                           \
+		{                                                                                                                                  \
+			::mtl::probe::sink().write(__VA_ARGS__);                                                                                       \
+		}                                                                                                                                  \
 	} while (false)
 
 // One warning line at the given level.  A warning carries a decision, so it is
 // not capped: it is gated by the level alone.
-#define MTL_WARN(level, ...) do { if (::mtl::probe::at_least(level)) { mtl_log.warning(__VA_ARGS__); } } while (false)
+#define MTL_WARN(level, ...)                                                                                                               \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		if (::mtl::probe::at_least(level))                                                                                                 \
+		{                                                                                                                                  \
+			mtl_log.warning(__VA_ARGS__);                                                                                                  \
+		}                                                                                                                                  \
+	} while (false)
 
 // One error line at the given level.  Like a warning, an error is not capped.
-#define MTL_ERROR(level, ...) do { if (::mtl::probe::at_least(level)) { mtl_log.error(__VA_ARGS__); } } while (false)
+#define MTL_ERROR(level, ...)                                                                                                              \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		if (::mtl::probe::at_least(level))                                                                                                 \
+		{                                                                                                                                  \
+			mtl_log.error(__VA_ARGS__);                                                                                                    \
+		}                                                                                                                                  \
+	} while (false)
 
 // One sampled dump of a pre-built string block.
-#define MTL_NOTE_DUMP(level, expr) \
-	do { \
-		static std::atomic<u32> MTL_PERF_CAT(_mtl_note_dump_site_, __LINE__){0}; \
-		if (::mtl::probe::at_least(level) && ::mtl::probe::allow_line(MTL_PERF_CAT(_mtl_note_dump_site_, __LINE__))) \
-		{ \
-			::mtl::probe::sink().write("%s", (expr)); \
-		} \
+#define MTL_NOTE_DUMP(level, expr)                                                                                                         \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		static std::atomic<u32> MTL_PERF_CAT(_mtl_note_dump_site_, __LINE__){0};                                                           \
+		if (::mtl::probe::at_least(level) && ::mtl::probe::allow_line(MTL_PERF_CAT(_mtl_note_dump_site_, __LINE__)))                       \
+		{                                                                                                                                  \
+			::mtl::probe::sink().write("%s", (expr));                                                                                      \
+		}                                                                                                                                  \
 	} while (false)
 
 #else
 
-#define MTL_NOTE(level, ...) do {} while (false)
-#define MTL_NOTE_WITNESS(level, ...) do {} while (false)
-#define MTL_WARN(level, ...) do {} while (false)
-#define MTL_ERROR(level, ...) do {} while (false)
-#define MTL_NOTE_DUMP(level, expr) do {} while (false)
+#define MTL_NOTE(level, ...)                                                                                                               \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_NOTE_WITNESS(level, ...)                                                                                                       \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_WARN(level, ...)                                                                                                               \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_ERROR(level, ...)                                                                                                              \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_NOTE_DUMP(level, expr)                                                                                                         \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
 
 #endif // MTL_DEBUG_LOGS
 
@@ -1869,52 +1948,85 @@ namespace mtl::perf
 // Measures the time of the block it is placed in.  The slot is resolved once per
 // call site, so a run below the level pays one cached flag load and two branches,
 // and reads no clock.
-#define MTL_PERF_SCOPE(level, name) \
-	static const u32 MTL_PERF_CAT(_mtl_perf_scope_slot_, __LINE__) = ::mtl::probe::at_least(level) ? ::mtl::perf::slot_id(name, 0) : 0u; \
+#define MTL_PERF_SCOPE(level, name)                                                                                                        \
+	static const u32 MTL_PERF_CAT(_mtl_perf_scope_slot_, __LINE__) = ::mtl::probe::at_least(level) ? ::mtl::perf::slot_id(name, 0) : 0u;   \
 	const ::mtl::perf::scope MTL_PERF_CAT(_mtl_perf_scope_, __LINE__)(MTL_PERF_CAT(_mtl_perf_scope_slot_, __LINE__))
 
 // Adds `value` to the running total of `name`, one row per call site.  The value
 // is not evaluated below the level.
-#define MTL_PERF_COUNT(level, name, value) \
-	do { \
-		static const u32 MTL_PERF_CAT(_mtl_perf_count_slot_, __LINE__) = ::mtl::probe::at_least(level) ? ::mtl::perf::slot_id(name, 1) : 0u; \
-		const u32 _mtl_perf_count_id = MTL_PERF_CAT(_mtl_perf_count_slot_, __LINE__); \
-		if (_mtl_perf_count_id) \
-		{ \
-			::mtl::perf::add_count(_mtl_perf_count_id, static_cast<u64>(value)); \
-		} \
+#define MTL_PERF_COUNT(level, name, value)                                                                                                 \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		static const u32 MTL_PERF_CAT(_mtl_perf_count_slot_, __LINE__) =                                                                   \
+			::mtl::probe::at_least(level) ? ::mtl::perf::slot_id(name, 1) : 0u;                                                            \
+		const u32 _mtl_perf_count_id = MTL_PERF_CAT(_mtl_perf_count_slot_, __LINE__);                                                      \
+		if (_mtl_perf_count_id)                                                                                                            \
+		{                                                                                                                                  \
+			::mtl::perf::add_count(_mtl_perf_count_id, static_cast<u64>(value));                                                           \
+		}                                                                                                                                  \
 	} while (false)
 
 // Samples the instantaneous `value` of `name`, keeping its min, average and max.
-#define MTL_PERF_GAUGE(level, name, value) \
-	do { \
-		static const u32 MTL_PERF_CAT(_mtl_perf_gauge_slot_, __LINE__) = ::mtl::probe::at_least(level) ? ::mtl::perf::slot_id(name, 2) : 0u; \
-		const u32 _mtl_perf_gauge_id = MTL_PERF_CAT(_mtl_perf_gauge_slot_, __LINE__); \
-		if (_mtl_perf_gauge_id) \
-		{ \
-			::mtl::perf::add_gauge(_mtl_perf_gauge_id, static_cast<u64>(value)); \
-		} \
+#define MTL_PERF_GAUGE(level, name, value)                                                                                                 \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		static const u32 MTL_PERF_CAT(_mtl_perf_gauge_slot_, __LINE__) =                                                                   \
+			::mtl::probe::at_least(level) ? ::mtl::perf::slot_id(name, 2) : 0u;                                                            \
+		const u32 _mtl_perf_gauge_id = MTL_PERF_CAT(_mtl_perf_gauge_slot_, __LINE__);                                                      \
+		if (_mtl_perf_gauge_id)                                                                                                            \
+		{                                                                                                                                  \
+			::mtl::perf::add_gauge(_mtl_perf_gauge_id, static_cast<u64>(value));                                                           \
+		}                                                                                                                                  \
 	} while (false)
 
 // One frame boundary for the report schedule.
-#define MTL_PERF_FRAME(level) do { if (::mtl::probe::at_least(level)) { ::mtl::perf::tick_frame(); } } while (false)
+#define MTL_PERF_FRAME(level)                                                                                                              \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		if (::mtl::probe::at_least(level))                                                                                                 \
+		{                                                                                                                                  \
+			::mtl::perf::tick_frame();                                                                                                     \
+		}                                                                                                                                  \
+	} while (false)
 
 // The drawable pool bookkeeping: one acquire and one display-shown callback.
-#define MTL_PERF_NOTE_ACQUIRED(level) do { if (::mtl::probe::at_least(level)) { ::mtl::perf::note_drawable_acquired(); } } while (false)
-#define MTL_PERF_NOTE_PRESENTED(level) do { if (::mtl::probe::at_least(level)) { ::mtl::perf::note_drawable_presented(); } } while (false)
+#define MTL_PERF_NOTE_ACQUIRED(level)                                                                                                      \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		if (::mtl::probe::at_least(level))                                                                                                 \
+		{                                                                                                                                  \
+			::mtl::perf::note_drawable_acquired();                                                                                         \
+		}                                                                                                                                  \
+	} while (false)
+#define MTL_PERF_NOTE_PRESENTED(level)                                                                                                     \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		if (::mtl::probe::at_least(level))                                                                                                 \
+		{                                                                                                                                  \
+			::mtl::perf::note_drawable_presented();                                                                                        \
+		}                                                                                                                                  \
+	} while (false)
 
 // The aggregate report, which the renderer prints when it goes down.
-#define MTL_PERF_REPORT(level) do { if (::mtl::probe::at_least(level)) { ::mtl::perf::report(); } } while (false)
+#define MTL_PERF_REPORT(level)                                                                                                             \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		if (::mtl::probe::at_least(level))                                                                                                 \
+		{                                                                                                                                  \
+			::mtl::perf::report();                                                                                                         \
+		}                                                                                                                                  \
+	} while (false)
 
 // Counts `value` events on a named coverage latch, cumulatively.  The value is not
 // evaluated below the level.
-#define MTL_PROBE_TOTAL(level, name, value) \
-	do { \
-		static const u32 MTL_PERF_CAT(_mtl_probe_latch_, __LINE__) = ::mtl::probe::at_least(level) ? ::mtl::probe::latch_id(name) : 0u; \
-		if (MTL_PERF_CAT(_mtl_probe_latch_, __LINE__)) \
-		{ \
-			::mtl::probe::note(MTL_PERF_CAT(_mtl_probe_latch_, __LINE__), static_cast<u64>(value)); \
-		} \
+#define MTL_PROBE_TOTAL(level, name, value)                                                                                                \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		static const u32 MTL_PERF_CAT(_mtl_probe_latch_, __LINE__) = ::mtl::probe::at_least(level) ? ::mtl::probe::latch_id(name) : 0u;    \
+		if (MTL_PERF_CAT(_mtl_probe_latch_, __LINE__))                                                                                     \
+		{                                                                                                                                  \
+			::mtl::probe::note(MTL_PERF_CAT(_mtl_probe_latch_, __LINE__), static_cast<u64>(value));                                        \
+		}                                                                                                                                  \
 	} while (false)
 
 // One event on a named coverage latch.  The name binds to the call site on the first
@@ -1922,50 +2034,93 @@ namespace mtl::perf
 // that varies per call (a ternary, a computed string) registers only the variant that
 // ran first and then attributes every later event to it; write one macro per variant
 // in an if/else instead.
-#define MTL_PROBE_LATCH(level, name) \
-	do { \
-		static const u32 MTL_PERF_CAT(_mtl_probe_latch_one_, __LINE__) = ::mtl::probe::at_least(level) ? ::mtl::probe::latch_id(name) : 0u; \
-		if (MTL_PERF_CAT(_mtl_probe_latch_one_, __LINE__)) \
-		{ \
-			::mtl::probe::note(MTL_PERF_CAT(_mtl_probe_latch_one_, __LINE__), 1); \
-		} \
+#define MTL_PROBE_LATCH(level, name)                                                                                                       \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		static const u32 MTL_PERF_CAT(_mtl_probe_latch_one_, __LINE__) =                                                                   \
+			::mtl::probe::at_least(level) ? ::mtl::probe::latch_id(name) : 0u;                                                             \
+		if (MTL_PERF_CAT(_mtl_probe_latch_one_, __LINE__))                                                                                 \
+		{                                                                                                                                  \
+			::mtl::probe::note(MTL_PERF_CAT(_mtl_probe_latch_one_, __LINE__), 1);                                                          \
+		}                                                                                                                                  \
 	} while (false)
 
 // One key of a named histogram.  The id and the last key are cached per call site,
 // so a stable key costs one atomic add per sample.
-#define MTL_PROBE_HISTOGRAM(level, family, key, key_name) \
-	do { \
-		static std::atomic<u64> MTL_PERF_CAT(_mtl_probe_hist_key_, __LINE__){std::numeric_limits<u64>::max()}; \
-		static std::atomic<u32> MTL_PERF_CAT(_mtl_probe_hist_slot_, __LINE__){0u}; \
-		if (::mtl::probe::at_least(level)) \
-		{ \
-			const u64 _mtl_probe_key = static_cast<u64>(key); \
-			u32 _mtl_probe_slot = MTL_PERF_CAT(_mtl_probe_hist_slot_, __LINE__).load(std::memory_order_relaxed); \
-			if (!_mtl_probe_slot || MTL_PERF_CAT(_mtl_probe_hist_key_, __LINE__).load(std::memory_order_relaxed) != _mtl_probe_key) \
-			{ \
-				_mtl_probe_slot = ::mtl::probe::histogram_id(family, _mtl_probe_key, key_name); \
-				MTL_PERF_CAT(_mtl_probe_hist_key_, __LINE__).store(_mtl_probe_key, std::memory_order_relaxed); \
-				MTL_PERF_CAT(_mtl_probe_hist_slot_, __LINE__).store(_mtl_probe_slot, std::memory_order_relaxed); \
-			} \
-			::mtl::probe::add_histogram(_mtl_probe_slot, 1); \
-		} \
+#define MTL_PROBE_HISTOGRAM(level, family, key, key_name)                                                                                  \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		static std::atomic<u64> MTL_PERF_CAT(_mtl_probe_hist_key_, __LINE__){std::numeric_limits<u64>::max()};                             \
+		static std::atomic<u32> MTL_PERF_CAT(_mtl_probe_hist_slot_, __LINE__){0u};                                                         \
+		if (::mtl::probe::at_least(level))                                                                                                 \
+		{                                                                                                                                  \
+			const u64 _mtl_probe_key = static_cast<u64>(key);                                                                              \
+			u32 _mtl_probe_slot = MTL_PERF_CAT(_mtl_probe_hist_slot_, __LINE__).load(std::memory_order_relaxed);                           \
+			if (!_mtl_probe_slot || MTL_PERF_CAT(_mtl_probe_hist_key_, __LINE__).load(std::memory_order_relaxed) != _mtl_probe_key)        \
+			{                                                                                                                              \
+				_mtl_probe_slot = ::mtl::probe::histogram_id(family, _mtl_probe_key, key_name);                                            \
+				MTL_PERF_CAT(_mtl_probe_hist_key_, __LINE__).store(_mtl_probe_key, std::memory_order_relaxed);                             \
+				MTL_PERF_CAT(_mtl_probe_hist_slot_, __LINE__).store(_mtl_probe_slot, std::memory_order_relaxed);                           \
+			}                                                                                                                              \
+			::mtl::probe::add_histogram(_mtl_probe_slot, 1);                                                                               \
+		}                                                                                                                                  \
 	} while (false)
 
 // One coverage table, which the renderer prints when it goes down.
-#define MTL_PROBE_DUMP(level) do { if (::mtl::probe::at_least(level)) { ::mtl::probe::report_coverage(::mtl::perf::frames().load(std::memory_order_relaxed)); } } while (false)
+#define MTL_PROBE_DUMP(level)                                                                                                              \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+		if (::mtl::probe::at_least(level))                                                                                                 \
+		{                                                                                                                                  \
+			::mtl::probe::report_coverage(::mtl::perf::frames().load(std::memory_order_relaxed));                                          \
+		}                                                                                                                                  \
+	} while (false)
 
 #else
 
-#define MTL_PERF_SCOPE(level, name) do {} while (false)
-#define MTL_PERF_COUNT(level, name, value) do {} while (false)
-#define MTL_PERF_GAUGE(level, name, value) do {} while (false)
-#define MTL_PERF_FRAME(level) do {} while (false)
-#define MTL_PERF_NOTE_ACQUIRED(level) do {} while (false)
-#define MTL_PERF_NOTE_PRESENTED(level) do {} while (false)
-#define MTL_PERF_REPORT(level) do {} while (false)
-#define MTL_PROBE_TOTAL(level, name, value) do {} while (false)
-#define MTL_PROBE_LATCH(level, name) do {} while (false)
-#define MTL_PROBE_HISTOGRAM(level, family, key, key_name) do {} while (false)
-#define MTL_PROBE_DUMP(level) do {} while (false)
+#define MTL_PERF_SCOPE(level, name)                                                                                                        \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PERF_COUNT(level, name, value)                                                                                                 \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PERF_GAUGE(level, name, value)                                                                                                 \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PERF_FRAME(level)                                                                                                              \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PERF_NOTE_ACQUIRED(level)                                                                                                      \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PERF_NOTE_PRESENTED(level)                                                                                                     \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PERF_REPORT(level)                                                                                                             \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PROBE_TOTAL(level, name, value)                                                                                                \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PROBE_LATCH(level, name)                                                                                                       \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PROBE_HISTOGRAM(level, family, key, key_name)                                                                                  \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
+#define MTL_PROBE_DUMP(level)                                                                                                              \
+	do                                                                                                                                     \
+	{                                                                                                                                      \
+	} while (false)
 
 #endif // MTL_PERF_ENABLED

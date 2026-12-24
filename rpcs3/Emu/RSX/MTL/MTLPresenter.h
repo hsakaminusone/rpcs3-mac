@@ -47,7 +47,10 @@ namespace mtl
 		// stop or it keeps taking drawables from a layer the leaked renderer owned.
 		void stop_acquire();
 
-		bool valid() const { return m_layer != nullptr; }
+		bool valid() const
+		{
+			return m_layer != nullptr;
+		}
 
 		// Acquire the frame's drawable, sized to the client area, and return its
 		// texture as the render target.  False when no drawable is available or the
@@ -73,7 +76,10 @@ namespace mtl
 		// mutex, which the present thread can hold across a refresh interval while
 		// it waits for a drawable.  The present thread applies it under the lock it
 		// already takes.
-		void request_vsync_update() { m_vsync_update_requested.store(true, std::memory_order_release); }
+		void request_vsync_update()
+		{
+			m_vsync_update_requested.store(true, std::memory_order_release);
+		}
 
 	private:
 		MTL::Device* m_device = nullptr;
@@ -136,6 +142,6 @@ namespace mtl
 		static void deliver_drawable(void* ctx, void* drawable);
 		void on_delivered_drawable(MTL::Drawable* drawable);
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

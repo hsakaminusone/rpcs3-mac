@@ -87,4 +87,4 @@ kernel void rsx_index_convert(device const uchar* src [[buffer(0)]],
 	}
 }
 )";
-}
+} // namespace mtl

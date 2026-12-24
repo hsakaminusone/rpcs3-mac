@@ -30,7 +30,11 @@ namespace mtl
 
 			// Only folders this backend created ("v" followed by digits) are ours to remove.
 			const bool is_version_folder = entry.name.size() > 1 && entry.name[0] == 'v' &&
-				std::all_of(entry.name.begin() + 1, entry.name.end(), [](char c) { return c >= '0' && c <= '9'; });
+			                               std::all_of(entry.name.begin() + 1, entry.name.end(),
+											   [](char c)
+											   {
+												   return c >= '0' && c <= '9';
+											   });
 
 			if (!is_version_folder)
 			{
@@ -52,6 +56,6 @@ namespace mtl
 
 		return removed;
 	}
-}
+} // namespace mtl
 
 #endif

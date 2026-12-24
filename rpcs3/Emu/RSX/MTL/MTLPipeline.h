@@ -131,7 +131,7 @@ namespace mtl
 	void apply_pipeline_body_properties(MTL4::RenderPipelineDescriptor* descriptor, const pipeline_properties& properties);
 	void apply_pipeline_output_properties(MTL4::RenderPipelineDescriptor* descriptor, const pipeline_properties& properties);
 	void apply_unspecialized_pipeline_properties(MTL4::RenderPipelineDescriptor* descriptor, const pipeline_properties& properties);
-}
+} // namespace mtl
 
 namespace rpcs3
 {
@@ -201,7 +201,7 @@ namespace rpcs3
 		seed = hash64(seed, hash_struct(key.write_mask));
 		return hash_base(seed);
 	}
-}
+} // namespace rpcs3
 
 namespace mtl
 {
@@ -220,6 +220,6 @@ namespace mtl
 			return rpcs3::hash_struct(key);
 		}
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

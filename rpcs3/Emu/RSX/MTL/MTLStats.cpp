@@ -15,33 +15,33 @@
 namespace mtl
 {
 	// EXCISE-BEGIN mtl-gpu-capture allow-control-flow: the capture arm returns before the frame is encoded
-		// One capture per run.  Starting a second capture without stopping the
-		// first is an error the manager reports, and a hotkey that fires twice must
-		// not spam it.
-		std::atomic<bool> g_capture_done{false};
-		std::atomic<u64> g_capture_frame{~0ull};
+	// One capture per run.  Starting a second capture without stopping the
+	// first is an error the manager reports, and a hotkey that fires twice must
+	// not spam it.
+	std::atomic<bool> g_capture_done{false};
+	std::atomic<u64> g_capture_frame{~0ull};
 
-		u64 configured_capture_frame()
+	u64 configured_capture_frame()
+	{
+		// The environment is read once.  This used to run getenv on every
+		// presented frame, which is a shipping hot path for a developer knob.
+		static const u64 from_env = []() -> u64
 		{
-			// The environment is read once.  This used to run getenv on every
-			// presented frame, which is a shipping hot path for a developer knob.
-			static const u64 from_env = []() -> u64
-			{
 #if MTL_DIAGNOSTICS
-				if (const char* text = std::getenv("RPCS3_MTL_CAPTURE"))
-				{
-					const unsigned long long value = std::strtoull(text, nullptr, 10);
-					return value ? static_cast<u64>(value) : 0;
-				}
+			if (const char* text = std::getenv("RPCS3_MTL_CAPTURE"))
+			{
+				const unsigned long long value = std::strtoull(text, nullptr, 10);
+				return value ? static_cast<u64>(value) : 0;
+			}
 #endif
 
-				return 0;
-			}();
+			return 0;
+		}();
 
-							return from_env;
-			}
+		return from_env;
+	}
 
-		void capture_begin_frame(u64 frame, MTL::Device* device, MTL4::CommandQueue* queue)
+	void capture_begin_frame(u64 frame, MTL::Device* device, MTL4::CommandQueue* queue)
 	{
 		if (g_capture_done.load(std::memory_order_acquire) || !device || !queue)
 		{
@@ -101,8 +101,7 @@ namespace mtl
 		}
 		else
 		{
-			rsx_log.notice("Metal 4: GPU capture started for frame %llu, writing %s",
-				static_cast<unsigned long long>(frame), path);
+			rsx_log.notice("Metal 4: GPU capture started for frame %llu, writing %s", static_cast<unsigned long long>(frame), path);
 		}
 
 		descriptor->release();
@@ -132,6 +131,6 @@ namespace mtl
 		return MTL::CaptureManager::sharedCaptureManager()->isCapturing();
 	}
 	// EXCISE-END mtl-gpu-capture
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

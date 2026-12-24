@@ -437,7 +437,7 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 			text += "};\n\nconstant uint fsr_tile_point_count = " + std::to_string(fsr::tile_point_count) + ";\n";
 			return text;
 		}
-	}
+	} // namespace
 
 	namespace fsr
 	{
@@ -445,7 +445,10 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 		{
 			std::string source = fsr_msl;
 
-			const auto slot = [](u32 value) { return std::to_string(value); };
+			const auto slot = [](u32 value)
+			{
+				return std::to_string(value);
+			};
 
 			replace_token(source, "@FSR_LANE_TABLE@", build_lane_table());
 			replace_token(source, "@FSR_TILE_OFFSETS@", build_tile_offsets());
@@ -455,7 +458,7 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 			replace_token(source, "@FSR_SAMPLER_SLOT@", slot(sampler_slot));
 			return source;
 		}
-	}
+	} // namespace fsr
 
 	bool fsr_upscale_pass::init(const device& dev, resource_manager& resources)
 	{
@@ -656,9 +659,8 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 		return image;
 	}
 
-	void fsr_upscale_pass::dispatch(MTL4::ComputeCommandEncoder* encoder, MTL::ComputePipelineState* state,
-		MTL4::ArgumentTable* table, MTL::Texture* source, MTL::Texture* destination,
-		MTL::GPUAddress constants, u32 width, u32 height)
+	void fsr_upscale_pass::dispatch(MTL4::ComputeCommandEncoder* encoder, MTL::ComputePipelineState* state, MTL4::ArgumentTable* table,
+		MTL::Texture* source, MTL::Texture* destination, MTL::GPUAddress constants, u32 width, u32 height)
 	{
 		table->setTexture(source->gpuResourceID(), fsr::source_slot);
 		table->setTexture(destination->gpuResourceID(), fsr::destination_slot);
@@ -671,8 +673,8 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 		encoder->dispatchThreadgroups(groups, MTL::Size::Make(fsr::lane_count, 1, 1));
 	}
 
-	MTL::Texture* fsr_upscale_pass::run(command_recorder& recorder, constants_heap& constants,
-		MTL::Texture* source, u32 input_width, u32 input_height, u32 width, u32 height)
+	MTL::Texture* fsr_upscale_pass::run(command_recorder& recorder, constants_heap& constants, MTL::Texture* source, u32 input_width,
+		u32 input_height, u32 width, u32 height)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "present/fsr");
@@ -688,8 +690,7 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 
 		// A multisample or array source has no plain 2D gather, and the present
 		// image never is one.
-		const bool single_sample_2d = source &&
-			source->sampleCount() == 1 && source->textureType() == MTL::TextureType2D;
+		const bool single_sample_2d = source && source->sampleCount() == 1 && source->textureType() == MTL::TextureType2D;
 
 		if (!fsr::can_upscale(single_sample_2d, source != nullptr, input_width, input_height, width, height))
 		{
@@ -716,10 +717,8 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 			return nullptr;
 		}
 
-		FsrEasuCon(&easu[0], &easu[4], &easu[8], &easu[12],
-			static_cast<f32>(input_width), static_cast<f32>(input_height),
-			static_cast<f32>(source->width()), static_cast<f32>(source->height()),
-			static_cast<f32>(width), static_cast<f32>(height));
+		FsrEasuCon(&easu[0], &easu[4], &easu[8], &easu[12], static_cast<f32>(input_width), static_cast<f32>(input_height),
+			static_cast<f32>(source->width()), static_cast<f32>(source->height()), static_cast<f32>(width), static_cast<f32>(height));
 
 		// 0 is the sharpest with 2 being the chosen limit, and each progressive unit
 		// halves the sharpening intensity.
@@ -734,25 +733,25 @@ kernel void fsr_rcas_kernel(texture2d<float, access::read> source [[texture(@FSR
 
 		// The source was written by the frame's own encoders, so the read needs the
 		// queue form of the edge.
-		emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageDispatch, MTL4::VisibilityOptionDevice, true });
+		emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageDispatch, MTL4::VisibilityOptionDevice, true});
 
 		// Only EASU gathers, so only its table carries the sampler.
 		easu_table->setSamplerState(m_sampler->gpuResourceID(), fsr::sampler_slot);
 
-		dispatch(encoder, m_easu, easu_table, source, intermediate,
-			constants.overlay_uniform_ring().address() + easu_offset, width, height);
+		dispatch(
+			encoder, m_easu, easu_table, source, intermediate, constants.overlay_uniform_ring().address() + easu_offset, width, height);
 
 		// EASU and RCAS share one encoder, so their edge is the encoder-scope form.
-		static_cast<void>(emit_barrier(encoder, barrier_spec{ MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false }));
+		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false}));
 
-		dispatch(encoder, m_rcas, rcas_table, intermediate, output,
-			constants.overlay_uniform_ring().address() + rcas_offset, width, height);
+		dispatch(
+			encoder, m_rcas, rcas_table, intermediate, output, constants.overlay_uniform_ring().address() + rcas_offset, width, height);
 
 		// TODO(excise): level 2; the FSR pass ran (area A).
 		MTL_PROBE_LATCH(2, "present/fsr ran");
 
 		return output;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

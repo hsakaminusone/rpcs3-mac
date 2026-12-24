@@ -21,15 +21,11 @@ namespace mtl
 	{
 		switch (mode)
 		{
-		case rsx::texture_wrap_mode::wrap:
-			return MTL::SamplerAddressModeRepeat;
-		case rsx::texture_wrap_mode::mirror:
-			return MTL::SamplerAddressModeMirrorRepeat;
+		case rsx::texture_wrap_mode::wrap: return MTL::SamplerAddressModeRepeat;
+		case rsx::texture_wrap_mode::mirror: return MTL::SamplerAddressModeMirrorRepeat;
 		case rsx::texture_wrap_mode::clamp_to_edge:
-		case rsx::texture_wrap_mode::clamp:
-			return MTL::SamplerAddressModeClampToEdge;
-		case rsx::texture_wrap_mode::border:
-			return MTL::SamplerAddressModeClampToBorderColor;
+		case rsx::texture_wrap_mode::clamp: return MTL::SamplerAddressModeClampToEdge;
+		case rsx::texture_wrap_mode::border: return MTL::SamplerAddressModeClampToBorderColor;
 		case rsx::texture_wrap_mode::mirror_once_clamp_to_edge:
 		case rsx::texture_wrap_mode::mirror_once_border:
 		case rsx::texture_wrap_mode::mirror_once_clamp:
@@ -47,13 +43,11 @@ namespace mtl
 		{
 		case rsx::texture_minify_filter::nearest:
 		case rsx::texture_minify_filter::nearest_nearest:
-		case rsx::texture_minify_filter::nearest_linear:
-			return MTL::SamplerMinMagFilterNearest;
+		case rsx::texture_minify_filter::nearest_linear: return MTL::SamplerMinMagFilterNearest;
 		case rsx::texture_minify_filter::linear:
 		case rsx::texture_minify_filter::linear_nearest:
 		case rsx::texture_minify_filter::linear_linear:
-		case rsx::texture_minify_filter::convolution_min:
-			return MTL::SamplerMinMagFilterLinear;
+		case rsx::texture_minify_filter::convolution_min: return MTL::SamplerMinMagFilterLinear;
 		}
 
 		return MTL::SamplerMinMagFilterNearest;
@@ -63,11 +57,9 @@ namespace mtl
 	{
 		switch (filter)
 		{
-		case rsx::texture_magnify_filter::nearest:
-			return MTL::SamplerMinMagFilterNearest;
+		case rsx::texture_magnify_filter::nearest: return MTL::SamplerMinMagFilterNearest;
 		case rsx::texture_magnify_filter::linear:
-		case rsx::texture_magnify_filter::convolution_mag:
-			return MTL::SamplerMinMagFilterLinear;
+		case rsx::texture_magnify_filter::convolution_mag: return MTL::SamplerMinMagFilterLinear;
 		}
 
 		return MTL::SamplerMinMagFilterNearest;
@@ -82,11 +74,9 @@ namespace mtl
 			// The minify filter names the mipmap base level.
 			return MTL::SamplerMipFilterNotMipmapped;
 		case rsx::texture_minify_filter::nearest_nearest:
-		case rsx::texture_minify_filter::linear_nearest:
-			return MTL::SamplerMipFilterNearest;
+		case rsx::texture_minify_filter::linear_nearest: return MTL::SamplerMipFilterNearest;
 		case rsx::texture_minify_filter::nearest_linear:
-		case rsx::texture_minify_filter::linear_linear:
-			return MTL::SamplerMipFilterLinear;
+		case rsx::texture_minify_filter::linear_linear: return MTL::SamplerMipFilterLinear;
 		case rsx::texture_minify_filter::convolution_min:
 			// Vulkan keeps the linear min filter but sets sample_mipmaps = false
 			// so the chain is not sampled.
@@ -208,10 +198,9 @@ namespace mtl
 
 			return state;
 		}
-	}
+	} // namespace
 
-	sampler_state capture_fragment_sampler(const rsx::rsx_state& regs, u8 unit,
-		const rsx::texture_format_ex* resolved_format_ex)
+	sampler_state capture_fragment_sampler(const rsx::rsx_state& regs, u8 unit, const rsx::texture_format_ex* resolved_format_ex)
 	{
 		const auto& texture = regs.fragment_textures[unit];
 		sampler_state state = capture_sampler(texture);
@@ -226,9 +215,8 @@ namespace mtl
 		// edge on the axes the shader tests, so the fetch itself is valid.
 		if (rsx::is_border_clamped_texture(texture))
 		{
-			const bool preset =
-				(border.r == 0.0f && border.g == 0.0f && border.b == 0.0f && (border.a == 0.0f || border.a == 1.0f)) ||
-				(border.r == 1.0f && border.g == 1.0f && border.b == 1.0f && border.a == 1.0f);
+			const bool preset = (border.r == 0.0f && border.g == 0.0f && border.b == 0.0f && (border.a == 0.0f || border.a == 1.0f)) ||
+			                    (border.r == 1.0f && border.g == 1.0f && border.b == 1.0f && border.a == 1.0f);
 
 			if (!preset)
 			{
@@ -249,8 +237,7 @@ namespace mtl
 					state.border_axis_mask |= (1u << rsx::texture_control_bits::BORDER_T);
 				}
 
-				if (texture.dimension() == rsx::texture_dimension::dimension3d &&
-					texture.wrap_r() == rsx::texture_wrap_mode::border)
+				if (texture.dimension() == rsx::texture_dimension::dimension3d && texture.wrap_r() == rsx::texture_wrap_mode::border)
 				{
 					state.border_axis_mask |= (1u << rsx::texture_control_bits::BORDER_R);
 				}
@@ -270,8 +257,7 @@ namespace mtl
 		// The resolved word carries the view the cache chose: it has the gamma bits
 		// cleared when an sRGB view is bound, so the sampler and the shader control
 		// word make the same decision.
-		const rsx::texture_format_ex format_ex =
-			resolved_format_ex ? *resolved_format_ex : texture.format_ex();
+		const rsx::texture_format_ex format_ex = resolved_format_ex ? *resolved_format_ex : texture.format_ex();
 		const u32 format = texture.format() & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN);
 		const bool gamma_in_shader = format_ex.hw_SRGB_possible() && !guest_format_has_srgb_host(format);
 		// A comparison sampler is not forced to nearest.  The hardware
@@ -279,9 +265,7 @@ namespace mtl
 		// PCF the guest asks for with a linear filter; Vulkan leaves the guest
 		// filter in place for the same reason.  Only a value the shader decodes
 		// after the fetch must not be filtered first.
-		state.force_nearest =
-			(format_ex.texel_remap_control & rsx::texture_control_bits::SEXT_MASK) != 0 ||
-			gamma_in_shader;
+		state.force_nearest = (format_ex.texel_remap_control & rsx::texture_control_bits::SEXT_MASK) != 0 || gamma_in_shader;
 
 		// `force_nearest` also switches the mip filter to nearest, so the
 		// bias must be quantised for that filter and not for the guest's, or a
@@ -320,9 +304,7 @@ namespace mtl
 		// KK -60,:108-110).  A vertex texture is 2D, so R is unused
 		// otherwise; Vulkan binds repeat there.
 		state.unnormalized_coords = (texture.format() & CELL_GCM_TEXTURE_UN) != 0;
-		state.wrap_r = state.unnormalized_coords
-			? rsx::texture_wrap_mode::clamp_to_edge
-			: rsx::texture_wrap_mode::wrap;
+		state.wrap_r = state.unnormalized_coords ? rsx::texture_wrap_mode::clamp_to_edge : rsx::texture_wrap_mode::wrap;
 
 		state.border_color = get_closest_border_color(texture.remapped_border_color());
 		state.depth_compare = false;
@@ -349,9 +331,15 @@ namespace mtl
 		// buffer, so the descriptor has to allow it.
 		descriptor->setSupportArgumentBuffers(true);
 
-		descriptor->setSAddressMode((state.border_axis_mask & (1u << rsx::texture_control_bits::BORDER_S)) ? MTL::SamplerAddressModeClampToEdge : get_address_mode(state.wrap_s));
-		descriptor->setTAddressMode((state.border_axis_mask & (1u << rsx::texture_control_bits::BORDER_T)) ? MTL::SamplerAddressModeClampToEdge : get_address_mode(state.wrap_t));
-		descriptor->setRAddressMode((state.border_axis_mask & (1u << rsx::texture_control_bits::BORDER_R)) ? MTL::SamplerAddressModeClampToEdge : get_address_mode(state.wrap_r));
+		descriptor->setSAddressMode((state.border_axis_mask & (1u << rsx::texture_control_bits::BORDER_S)) ?
+										MTL::SamplerAddressModeClampToEdge :
+										get_address_mode(state.wrap_s));
+		descriptor->setTAddressMode((state.border_axis_mask & (1u << rsx::texture_control_bits::BORDER_T)) ?
+										MTL::SamplerAddressModeClampToEdge :
+										get_address_mode(state.wrap_t));
+		descriptor->setRAddressMode((state.border_axis_mask & (1u << rsx::texture_control_bits::BORDER_R)) ?
+										MTL::SamplerAddressModeClampToEdge :
+										get_address_mode(state.wrap_r));
 		if (state.force_nearest)
 		{
 			// The filter must not run on the stored value; the shader decodes it.
@@ -389,8 +377,8 @@ namespace mtl
 			// applies to both: an unnormalized unit can still be bilinear.  A
 			// forced-nearest unit stays nearest, or the shader would decode a
 			// value the hardware already filtered.
-			const MTL::SamplerMinMagFilter unnormalized_filter = state.force_nearest
-				? MTL::SamplerMinMagFilterNearest : get_min_mag_filter(state.mag_filter);
+			const MTL::SamplerMinMagFilter unnormalized_filter =
+				state.force_nearest ? MTL::SamplerMinMagFilterNearest : get_min_mag_filter(state.mag_filter);
 			descriptor->setMinFilter(unnormalized_filter);
 			descriptor->setMagFilter(unnormalized_filter);
 			descriptor->setMipFilter(MTL::SamplerMipFilterNotMipmapped);
@@ -414,7 +402,12 @@ namespace mtl
 
 	bool operator==(const sampler_state& a, const sampler_state& b)
 	{
-		return a.wrap_s == b.wrap_s && a.wrap_t == b.wrap_t && a.wrap_r == b.wrap_r && a.min_filter == b.min_filter && a.mag_filter == b.mag_filter && sampler_key_lod(a.min_lod) == sampler_key_lod(b.min_lod) && sampler_key_lod(a.max_lod) == sampler_key_lod(b.max_lod) && sampler_key_lod(a.lod_bias) == sampler_key_lod(b.lod_bias) && a.max_aniso == b.max_aniso && a.unnormalized_coords == b.unnormalized_coords && a.border_color == b.border_color && a.border_axis_mask == b.border_axis_mask && a.depth_compare == b.depth_compare && a.compare == b.compare && a.force_nearest == b.force_nearest;
+		return a.wrap_s == b.wrap_s && a.wrap_t == b.wrap_t && a.wrap_r == b.wrap_r && a.min_filter == b.min_filter &&
+		       a.mag_filter == b.mag_filter && sampler_key_lod(a.min_lod) == sampler_key_lod(b.min_lod) &&
+		       sampler_key_lod(a.max_lod) == sampler_key_lod(b.max_lod) && sampler_key_lod(a.lod_bias) == sampler_key_lod(b.lod_bias) &&
+		       a.max_aniso == b.max_aniso && a.unnormalized_coords == b.unnormalized_coords && a.border_color == b.border_color &&
+		       a.border_axis_mask == b.border_axis_mask && a.depth_compare == b.depth_compare && a.compare == b.compare &&
+		       a.force_nearest == b.force_nearest;
 	}
 
 	u64 hash_sampler_state(const sampler_state& state)
@@ -451,7 +444,11 @@ namespace mtl
 		m_order.clear();
 
 		// At shutdown the device has idled, so retired samplers can go too.
-		m_retired.release_all([](MTL::SamplerState* object) { object->release(); });
+		m_retired.release_all(
+			[](MTL::SamplerState* object)
+			{
+				object->release();
+			});
 
 		if (m_fallback)
 		{
@@ -471,8 +468,14 @@ namespace mtl
 		}
 
 		m_retired.collect(
-			[this](u64 value) { return m_resources->rsx_complete(value); },
-			[](MTL::SamplerState* object) { object->release(); });
+			[this](u64 value)
+			{
+				return m_resources->rsx_complete(value);
+			},
+			[](MTL::SamplerState* object)
+			{
+				object->release();
+			});
 	}
 
 	MTL::SamplerState* sampler_cache::get(const sampler_state& state)
@@ -542,9 +545,9 @@ namespace mtl
 		}
 
 		m_order.push_front(state);
-		m_cache.emplace(state, entry{ object, m_order.begin() });
+		m_cache.emplace(state, entry{object, m_order.begin()});
 		return object;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

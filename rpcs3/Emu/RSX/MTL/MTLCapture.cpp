@@ -90,16 +90,13 @@ namespace mtl::capture
 				if (gap >= 5'000'000'000ull && !mtl::diagnostic_watchdog_gap.exchange(true))
 				{
 					rsx_log.error("Metal 4: watchdog, no present for %.3f s, present %u, frame %u, slot %u, draw %u",
-						static_cast<f64>(gap) / 1e9,
-						mtl::diagnostic_watchdog_present.load(),
-						mtl::diagnostic_watchdog_frame.load(),
-						mtl::diagnostic_watchdog_slot.load(),
-						mtl::diagnostic_watchdog_draw.load());
+						static_cast<f64>(gap) / 1e9, mtl::diagnostic_watchdog_present.load(), mtl::diagnostic_watchdog_frame.load(),
+						mtl::diagnostic_watchdog_slot.load(), mtl::diagnostic_watchdog_draw.load());
 				}
 			}
 		}
 #endif // MTL_DEBUG_LOGS
-	}
+	} // namespace
 
 	frame_target_table& frame_targets()
 	{
@@ -114,15 +111,15 @@ namespace mtl::capture
 #if MTL_DEBUG_LOGS
 	bool freeze_present_armed()
 	{
-		static const bool armed = probe::variant("freeze-present") ||
-			!probe::variant_arg("freeze-present").empty();
+		static const bool armed = probe::variant("freeze-present") || !probe::variant_arg("freeze-present").empty();
 
 		return armed;
 	}
 
 	u32 freeze_present_hold_frames()
 	{
-		static const u32 value = [] {
+		static const u32 value = []
+		{
 			const std::string arg = probe::variant_arg("freeze-present");
 			const u32 parsed = arg.empty() ? 0u : static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10));
 			return parsed ? parsed : 120u;
@@ -182,8 +179,8 @@ namespace mtl::capture
 		}
 
 		g_tape_frozen = true;
-		MTL_NOTE(2, "Metal 4: pixel tape frozen at frame %llu, depth %u",
-			static_cast<unsigned long long>(mtl::diagnostic_frame_index), probe::tape_depth());
+		MTL_NOTE(2, "Metal 4: pixel tape frozen at frame %llu, depth %u", static_cast<unsigned long long>(mtl::diagnostic_frame_index),
+			probe::tape_depth());
 	}
 #endif // MTL_DEBUG_LOGS
 
@@ -246,9 +243,8 @@ namespace mtl::capture
 			return false;
 		}
 
-		if (!manual && ((g_windows >= window_limit) ||
-			(mtl::diagnostic_frame_index <= g_last_frame) ||
-			(mtl::diagnostic_frame_index < g_gap_until)))
+		if (!manual &&
+			((g_windows >= window_limit) || (mtl::diagnostic_frame_index <= g_last_frame) || (mtl::diagnostic_frame_index < g_gap_until)))
 		{
 			return false;
 		}
@@ -269,9 +265,9 @@ namespace mtl::capture
 			reset_window_budgets();
 			g_snapshot_end = mtl::diagnostic_present_index + probe::capture_frame_count();
 
-			MTL_NOTE(2, "Metal 4: probe capture press %s at frame %llu, extended to %llu, %.3f s",
-				reason, static_cast<unsigned long long>(mtl::diagnostic_frame_index),
-				static_cast<unsigned long long>(g_last_frame), probe::elapsed_seconds());
+			MTL_NOTE(2, "Metal 4: probe capture press %s at frame %llu, extended to %llu, %.3f s", reason,
+				static_cast<unsigned long long>(mtl::diagnostic_frame_index), static_cast<unsigned long long>(g_last_frame),
+				probe::elapsed_seconds());
 			return true;
 		}
 
@@ -285,12 +281,9 @@ namespace mtl::capture
 		tape_freeze();
 		g_snapshot_end = mtl::diagnostic_present_index + probe::capture_frame_count();
 
-		MTL_NOTE(2, "Metal 4: probe capture %u armed by %s at frame %llu, window %llu..%llu, %.3f s",
-			g_windows, reason,
-			static_cast<unsigned long long>(mtl::diagnostic_frame_index),
-			static_cast<unsigned long long>(first_frame),
-			static_cast<unsigned long long>(g_last_frame),
-			probe::elapsed_seconds());
+		MTL_NOTE(2, "Metal 4: probe capture %u armed by %s at frame %llu, window %llu..%llu, %.3f s", g_windows, reason,
+			static_cast<unsigned long long>(mtl::diagnostic_frame_index), static_cast<unsigned long long>(first_frame),
+			static_cast<unsigned long long>(g_last_frame), probe::elapsed_seconds());
 		return true;
 	}
 #endif // MTL_DEBUG_LOGS
@@ -400,8 +393,8 @@ namespace mtl::capture
 		return true;
 	}
 
-	void diagnostic_tape_copy(command_recorder& recorder, resource_manager& resources, MTL::Texture* image,
-		u32 address, u32 draw, u32 unit, u64 frame, u32 stream, bool present, bool copy)
+	void diagnostic_tape_copy(command_recorder& recorder, resource_manager& resources, MTL::Texture* image, u32 address, u32 draw, u32 unit,
+		u64 frame, u32 stream, bool present, bool copy)
 	{
 		if (!probe::tape_depth() || !image)
 		{
@@ -444,9 +437,9 @@ namespace mtl::capture
 			return;
 		}
 
-		emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
-		encoder->copyFromTexture(image, 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(width, height, 1),
-			slot->buffer, 0, row_pitch, row_pitch * height);
+		emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
+		encoder->copyFromTexture(
+			image, 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(width, height, 1), slot->buffer, 0, row_pitch, row_pitch * height);
 		recorder.close_encoder();
 
 		slot->width = width;
@@ -461,7 +454,6 @@ namespace mtl::capture
 		slot->copy = copy;
 		slot->valid = true;
 	}
-
 
 	void diagnostic_tape_flush(command_recorder& recorder)
 	{
@@ -509,7 +501,7 @@ namespace mtl::capture
 						++black;
 						++dark;
 					}
-					else if (std::max({ pixel[0], pixel[1], pixel[2] }) <= 16)
+					else if (std::max({pixel[0], pixel[1], pixel[2]}) <= 16)
 					{
 						++dark;
 					}
@@ -529,9 +521,8 @@ namespace mtl::capture
 			count_pixels(slot, black, dark);
 
 			MTL_NOTE_WITNESS(5, "Metal 4: tape sample frame %llu draw %u unit %u addr 0x%x %ux%u path %s, black %u dark %u of %u",
-				static_cast<unsigned long long>(slot.frame), slot.draw, slot.unit, slot.address,
-				slot.width, slot.height, slot.copy ? "copy" : "live",
-				black, dark, slot.width * slot.height);
+				static_cast<unsigned long long>(slot.frame), slot.draw, slot.unit, slot.address, slot.width, slot.height,
+				slot.copy ? "copy" : "live", black, dark, slot.width * slot.height);
 		}
 
 		// EXCISE-BEGIN tape-detail allow-control-flow: the tape arm returns before the draw is taped
@@ -604,10 +595,10 @@ namespace mtl::capture
 			const f64 top = energy(0, slot.width, 0, mid_y);
 			const f64 bottom = energy(0, slot.width, mid_y, slot.height);
 
-			MTL_NOTE_WITNESS(5, "Metal 4: tape detail frame %llu draw %u unit %u addr 0x%x %ux%u kind %s %s left %.3f right %.3f top %.3f bottom %.3f",
-				static_cast<unsigned long long>(slot.frame), slot.draw, slot.unit, slot.address,
-				slot.width, slot.height, slot.present ? "present" : "sample",
-				slot.copy ? "copy" : "live", left, right, top, bottom);
+			MTL_NOTE_WITNESS(5,
+				"Metal 4: tape detail frame %llu draw %u unit %u addr 0x%x %ux%u kind %s %s left %.3f right %.3f top %.3f bottom %.3f",
+				static_cast<unsigned long long>(slot.frame), slot.draw, slot.unit, slot.address, slot.width, slot.height,
+				slot.present ? "present" : "sample", slot.copy ? "copy" : "live", left, right, top, bottom);
 		}
 		// EXCISE-END tape-detail
 
@@ -628,10 +619,11 @@ namespace mtl::capture
 				}
 			}
 
-			std::sort(presents.begin(), presents.end(), [](const diagnostic_tape_slot* a, const diagnostic_tape_slot* b)
-			{
-				return a->frame < b->frame;
-			});
+			std::sort(presents.begin(), presents.end(),
+				[](const diagnostic_tape_slot* a, const diagnostic_tape_slot* b)
+				{
+					return a->frame < b->frame;
+				});
 
 			// EXCISE-BEGIN tape-class allow-control-flow: the tape arm returns before the draw is taped
 			// TODO(excise): level 5; per-present class verdict.  The strobe's
@@ -667,7 +659,7 @@ namespace mtl::capture
 					const u32 r = pixel[0];
 					const u32 g = pixel[1];
 					const u32 b = pixel[2];
-					const u32 hi = std::max({ r, g, b });
+					const u32 hi = std::max({r, g, b});
 
 					sum += r + g + b;
 					peak = std::max(peak, hi);
@@ -686,15 +678,16 @@ namespace mtl::capture
 				const f64 black_frac = static_cast<f64>(pure_black) / sampled;
 				const f64 white_frac = static_cast<f64>(pure_white) / sampled;
 				const f64 dark_frac = static_cast<f64>(dark) / sampled;
-				const char* class_name = (black_frac >= 0.90) ? "black"
-					: (white_frac >= 0.90) ? "white"
-					: (dark_frac >= 0.90) ? "dark"
-					: "mixed";
+				const char* class_name = (black_frac >= 0.90) ? "black" :
+				                         (white_frac >= 0.90) ? "white" :
+				                         (dark_frac >= 0.90)  ? "dark" :
+				                                                "mixed";
 
-				MTL_NOTE_WITNESS(5, "Metal 4: tape class frame %llu addr 0x%x %ux%u path %s %s mean %.1f peak %u black %.3f white %.3f dark %.3f sampled %u",
-					static_cast<unsigned long long>(slot->frame), slot->address, slot->width, slot->height,
-					slot->copy ? "copy" : "live", class_name, mean, peak,
-					black_frac, white_frac, dark_frac, sampled);
+				MTL_NOTE_WITNESS(5,
+					"Metal 4: tape class frame %llu addr 0x%x %ux%u path %s %s mean %.1f peak %u black %.3f white %.3f dark %.3f sampled "
+				    "%u",
+					static_cast<unsigned long long>(slot->frame), slot->address, slot->width, slot->height, slot->copy ? "copy" : "live",
+					class_name, mean, peak, black_frac, white_frac, dark_frac, sampled);
 			}
 			// EXCISE-END tape-class
 
@@ -745,8 +738,8 @@ namespace mtl::capture
 						const bool now_black = !now_pixel[0] && !now_pixel[1] && !now_pixel[2];
 						const bool before_black = !before_pixel[0] && !before_pixel[1] && !before_pixel[2];
 
-						const bool now_dark = now_black || std::max({ now_pixel[0], now_pixel[1], now_pixel[2] }) <= 16;
-						const bool before_dark = before_black || std::max({ before_pixel[0], before_pixel[1], before_pixel[2] }) <= 16;
+						const bool now_dark = now_black || std::max({now_pixel[0], now_pixel[1], now_pixel[2]}) <= 16;
+						const bool before_dark = before_black || std::max({before_pixel[0], before_pixel[1], before_pixel[2]}) <= 16;
 
 						if (!now_black || before_black)
 						{
@@ -762,10 +755,14 @@ namespace mtl::capture
 						++newly_black;
 						++newly_dark;
 
-						if (x < x0) x0 = x;
-						if (y < y0) y0 = y;
-						if (x > x1) x1 = x;
-						if (y > y1) y1 = y;
+						if (x < x0)
+							x0 = x;
+						if (y < y0)
+							y0 = y;
+						if (x > x1)
+							x1 = x;
+						if (y > y1)
+							y1 = y;
 
 						const u32 cell = (y / 16u) * cell_columns + (x / 16u);
 						if (cell < std::size(cells) && ++cells[cell] > cell_count)
@@ -783,13 +780,13 @@ namespace mtl::capture
 
 					if (newly_black)
 					{
-						std::snprintf(bbox, sizeof(bbox), "%u,%u %ux%u", x0, y0,
-							x1 >= x0 ? x1 - x0 + 1 : 0u, y1 >= y0 ? y1 - y0 + 1 : 0u);
+						std::snprintf(bbox, sizeof(bbox), "%u,%u %ux%u", x0, y0, x1 >= x0 ? x1 - x0 + 1 : 0u, y1 >= y0 ? y1 - y0 + 1 : 0u);
 					}
 
-					MTL_NOTE_WITNESS(5, "Metal 4: tape present frame %llu vs %llu %ux%u, newly-black %u bbox %s, newly-dark %u, worst cell %u,%u n=%u",
-						static_cast<unsigned long long>(now.frame), static_cast<unsigned long long>(before.frame),
-						now.width, now.height, newly_black, bbox, newly_dark, cell_x, cell_y, cell_count);
+					MTL_NOTE_WITNESS(5,
+						"Metal 4: tape present frame %llu vs %llu %ux%u, newly-black %u bbox %s, newly-dark %u, worst cell %u,%u n=%u",
+						static_cast<unsigned long long>(now.frame), static_cast<unsigned long long>(before.frame), now.width, now.height,
+						newly_black, bbox, newly_dark, cell_x, cell_y, cell_count);
 				}
 			}
 		}
@@ -832,9 +829,9 @@ namespace mtl::capture
 			}
 
 			char path[1024];
-			std::snprintf(path, sizeof(path), "%s/host-tape-f%llu-%s-s%u-d%u-u%u-addr%x-%ux%u.bin",
-				probe::dump_directory(), static_cast<unsigned long long>(slot.frame),
-				slot.present ? "present" : "sample", slot.stream, slot.draw, slot.unit, slot.address, slot.width, slot.height);
+			std::snprintf(path, sizeof(path), "%s/host-tape-f%llu-%s-s%u-d%u-u%u-addr%x-%ux%u.bin", probe::dump_directory(),
+				static_cast<unsigned long long>(slot.frame), slot.present ? "present" : "sample", slot.stream, slot.draw, slot.unit,
+				slot.address, slot.width, slot.height);
 
 			if (std::FILE* out = std::fopen(path, "wb"))
 			{
@@ -870,11 +867,10 @@ namespace mtl::capture
 			}
 		}
 
-		MTL_NOTE_WITNESS(5, "Metal 4: pixel tape dumped %u slot(s), %llu bytes total, %llu bytes allocated",
-			diagnostic_tape_dumps, static_cast<unsigned long long>(diagnostic_tape_bytes),
-			static_cast<unsigned long long>(diagnostic_tape_allocated));
+		MTL_NOTE_WITNESS(5, "Metal 4: pixel tape dumped %u slot(s), %llu bytes total, %llu bytes allocated", diagnostic_tape_dumps,
+			static_cast<unsigned long long>(diagnostic_tape_bytes), static_cast<unsigned long long>(diagnostic_tape_allocated));
 	}
 #endif // MTL_DEBUG_LOGS
-}
+} // namespace mtl::capture
 
 #endif // RSX_ENABLE_METAL4

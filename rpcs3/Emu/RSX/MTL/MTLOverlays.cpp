@@ -51,8 +51,8 @@ namespace mtl
 		std::string overlay_vertex_source()
 		{
 			std::string src =
-			#include "../Program/GLSLSnippets/OverlayRenderVS.glsl"
-			;
+#include "../Program/GLSLSnippets/OverlayRenderVS.glsl"
+				;
 
 			src = replace_all(std::move(src), "%preprocessor", "// %preprocessor");
 			src = replace_all(std::move(src), "%push_block", "push_constant");
@@ -62,8 +62,8 @@ namespace mtl
 		std::string overlay_fragment_source()
 		{
 			std::string src =
-			#include "../Program/GLSLSnippets/OverlayRenderFS.glsl"
-			;
+#include "../Program/GLSLSnippets/OverlayRenderFS.glsl"
+				;
 
 			src = replace_all(std::move(src), "%preprocessor", "// %preprocessor");
 			// The fragment half of the block starts where the vertex half ends, so
@@ -76,8 +76,8 @@ namespace mtl
 		std::string calibration_fragment_source()
 		{
 			std::string src =
-			#include "../Program/GLSLSnippets/VideoOutCalibrationPass.glsl"
-			;
+#include "../Program/GLSLSnippets/VideoOutCalibrationPass.glsl"
+				;
 
 			src = replace_all(std::move(src), "%sampler_binding", "x");
 			src = replace_all(std::move(src), "%set_decorator", "set=0");
@@ -87,21 +87,18 @@ namespace mtl
 		std::string passthrough_vertex_source()
 		{
 			return
-			#include "../Program/GLSLSnippets/GenericVSPassthrough.glsl"
-			;
+#include "../Program/GLSLSnippets/GenericVSPassthrough.glsl"
+				;
 		}
 
 		MTL::PrimitiveTopologyClass topology_class(MTL::PrimitiveType type)
 		{
 			switch (type)
 			{
-			case MTL::PrimitiveTypePoint:
-				return MTL::PrimitiveTopologyClassPoint;
+			case MTL::PrimitiveTypePoint: return MTL::PrimitiveTopologyClassPoint;
 			case MTL::PrimitiveTypeLine:
-			case MTL::PrimitiveTypeLineStrip:
-				return MTL::PrimitiveTopologyClassLine;
-			default:
-				return MTL::PrimitiveTopologyClassTriangle;
+			case MTL::PrimitiveTypeLineStrip: return MTL::PrimitiveTopologyClassLine;
+			default: return MTL::PrimitiveTopologyClassTriangle;
 			}
 		}
 
@@ -113,7 +110,7 @@ namespace mtl
 		{
 			return (offset + (ring_alignment - 1)) & ~(ring_alignment - 1);
 		}
-	}
+	} // namespace
 
 	overlay_pass::~overlay_pass()
 	{
@@ -162,8 +159,8 @@ namespace mtl
 		std::vector<u32> spv;
 		std::string msl;
 
-		if (!spirv::compile_glsl_to_spv(spv, m_vs_src, ::glsl::glsl_vertex_program, ::glsl::glsl_rules_vulkan)
-			|| !spv_to_msl(spv, true, msl, nullptr, overlay_uniform_slot))
+		if (!spirv::compile_glsl_to_spv(spv, m_vs_src, ::glsl::glsl_vertex_program, ::glsl::glsl_rules_vulkan) ||
+			!spv_to_msl(spv, true, msl, nullptr, overlay_uniform_slot))
 		{
 			rsx_log.error("Metal: overlay vertex shader translation failed");
 			return false;
@@ -182,8 +179,8 @@ namespace mtl
 		spv.clear();
 		msl.clear();
 
-		if (!spirv::compile_glsl_to_spv(spv, m_fs_src, ::glsl::glsl_fragment_program, ::glsl::glsl_rules_vulkan)
-			|| !spv_to_msl(spv, false, msl, nullptr, overlay_uniform_slot))
+		if (!spirv::compile_glsl_to_spv(spv, m_fs_src, ::glsl::glsl_fragment_program, ::glsl::glsl_rules_vulkan) ||
+			!spv_to_msl(spv, false, msl, nullptr, overlay_uniform_slot))
 		{
 			rsx_log.error("Metal: overlay fragment shader translation failed");
 			return false;
@@ -247,10 +244,8 @@ namespace mtl
 		// with the device's archive lookup.
 		const auto warm = [this](bool vertex_input, bool blend)
 		{
-			const u64 key = (static_cast<u64>(MTL::PixelFormatBGRA8Unorm) << 24) |
-			                (static_cast<u64>(MTL::PrimitiveTypeTriangle) << 8) |
-			                (vertex_input ? 2u : 0u) |
-			                (blend ? 1u : 0u);
+			const u64 key = (static_cast<u64>(MTL::PixelFormatBGRA8Unorm) << 24) | (static_cast<u64>(MTL::PrimitiveTypeTriangle) << 8) |
+			                (vertex_input ? 2u : 0u) | (blend ? 1u : 0u);
 
 			pipeline_entry& entry = m_pipelines[key];
 
@@ -267,8 +262,8 @@ namespace mtl
 		return true;
 	}
 
-	MTL::RenderPipelineState* overlay_pass::build_pipeline(MTL::PixelFormat format, u8 samples,
-		MTL::PrimitiveType topology, bool vertex_input, bool blend)
+	MTL::RenderPipelineState* overlay_pass::build_pipeline(
+		MTL::PixelFormat format, u8 samples, MTL::PrimitiveType topology, bool vertex_input, bool blend)
 	{
 		MTL4::LibraryFunctionDescriptor* vertex_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
 		vertex_function->setLibrary(m_vs_library);
@@ -334,10 +329,9 @@ namespace mtl
 		return state;
 	}
 
-	void overlay_pass::encode(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport,
-		MTL::Texture* target, MTL::PrimitiveType topology, bool vertex_input, bool blend, bool quad_list,
-		const void* uniform, const void* vertices, u32 vertex_bytes, u32 vertex_count,
-		const std::vector<MTL::Texture*>& src)
+	void overlay_pass::encode(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport, MTL::Texture* target,
+		MTL::PrimitiveType topology, bool vertex_input, bool blend, bool quad_list, const void* uniform, const void* vertices,
+		u32 vertex_bytes, u32 vertex_count, const std::vector<MTL::Texture*>& src)
 	{
 		if (!encoder || !target)
 		{
@@ -357,10 +351,8 @@ namespace mtl
 			}
 		}
 
-		const u64 key = (static_cast<u64>(target->pixelFormat()) << 24)
-			| (static_cast<u64>(topology) << 8)
-			| (vertex_input ? 2u : 0u)
-			| (blend ? 1u : 0u);
+		const u64 key = (static_cast<u64>(target->pixelFormat()) << 24) | (static_cast<u64>(topology) << 8) | (vertex_input ? 2u : 0u) |
+		                (blend ? 1u : 0u);
 
 		pipeline_entry& entry = m_pipelines[key];
 
@@ -444,9 +436,9 @@ namespace mtl
 
 		if (diagnostic_overlay_viewports++ < 8)
 		{
-			MTL_NOTE(3, "Metal 4: overlay viewport %.1f %.1f %.1f %.1f z %.4f %.4f, flip %u",
-				metal_viewport.originX, metal_viewport.originY, metal_viewport.width, metal_viewport.height,
-				metal_viewport.znear, metal_viewport.zfar, m_vulkan_clip_space ? 1u : 0u);
+			MTL_NOTE(3, "Metal 4: overlay viewport %.1f %.1f %.1f %.1f z %.4f %.4f, flip %u", metal_viewport.originX,
+				metal_viewport.originY, metal_viewport.width, metal_viewport.height, metal_viewport.znear, metal_viewport.zfar,
+				m_vulkan_clip_space ? 1u : 0u);
 		}
 		// EXCISE-END overlay-viewport-trace
 
@@ -543,8 +535,8 @@ namespace mtl
 		m_view_cache.clear();
 	}
 
-	MTL::Texture* ui_overlay_renderer::make_texture(resource_manager& resources, const void* pixels,
-		u32 width, u32 height, u32 layers, bool font)
+	MTL::Texture* ui_overlay_renderer::make_texture(
+		resource_manager& resources, const void* pixels, u32 width, u32 height, u32 layers, bool font)
 	{
 		MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
 		descriptor->setTextureType(layers > 1 ? MTL::TextureType2DArray : MTL::TextureType2D);
@@ -565,8 +557,8 @@ namespace mtl
 		return texture;
 	}
 
-	void ui_overlay_renderer::upload(resource_manager& resources, MTL::Texture* texture, const void* pixels,
-		u32 width, u32 height, u32 layers, bool font)
+	void ui_overlay_renderer::upload(
+		resource_manager& resources, MTL::Texture* texture, const void* pixels, u32 width, u32 height, u32 layers, bool font)
 	{
 		if (!texture || !width || !height || !layers)
 		{
@@ -593,8 +585,7 @@ namespace mtl
 		}
 	}
 
-	MTL::Texture* ui_overlay_renderer::find_font(resource_manager& resources,
-		const rsx::overlays::font* font)
+	MTL::Texture* ui_overlay_renderer::find_font(resource_manager& resources, const rsx::overlays::font* font)
 	{
 		const auto size = font->get_glyph_data_dimensions();
 		const u64 key = reinterpret_cast<u64>(font);
@@ -628,8 +619,8 @@ namespace mtl
 		return texture;
 	}
 
-	MTL::Texture* ui_overlay_renderer::find_temp_image(resource_manager& resources,
-		const rsx::overlays::image_info_base* desc, u32 owner_uid)
+	MTL::Texture* ui_overlay_renderer::find_temp_image(
+		resource_manager& resources, const rsx::overlays::image_info_base* desc, u32 owner_uid)
 	{
 		const bool dirty = std::exchange(desc->dirty, false);
 		const u64 key = reinterpret_cast<u64>(desc);
@@ -694,11 +685,10 @@ namespace mtl
 		}
 	}
 
-	void ui_overlay_renderer::run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants,
-		const areau& viewport, MTL::Texture* target, rsx::overlays::overlay& ui)
+	void ui_overlay_renderer::run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport,
+		MTL::Texture* target, rsx::overlays::overlay& ui)
 	{
-		ui.set_render_viewport(
-			static_cast<u16>(std::min<u32>(viewport.width(), std::numeric_limits<u16>::max())),
+		ui.set_render_viewport(static_cast<u16>(std::min<u32>(viewport.width(), std::numeric_limits<u16>::max())),
 			static_cast<u16>(std::min<u32>(viewport.height(), std::numeric_limits<u16>::max())));
 
 		if (ui.status_flags & rsx::overlays::status_bits::invalidate_image_cache)
@@ -732,12 +722,12 @@ namespace mtl
 				font_array = texture && texture->arrayLength() > 1;
 				break;
 			case rsx::overlays::image_resource_id::raw_image:
-				texture = find_temp_image(*m_resources, static_cast<const rsx::overlays::image_info_base*>(config.external_data_ref), ui.uid);
+				texture =
+					find_temp_image(*m_resources, static_cast<const rsx::overlays::image_info_base*>(config.external_data_ref), ui.uid);
 				break;
 			case rsx::overlays::image_resource_id::game_icon:
 			case rsx::overlays::image_resource_id::backbuffer:
-			case rsx::overlays::image_resource_id::none:
-				break;
+			case rsx::overlays::image_resource_id::none: break;
 			default:
 			{
 				const auto found = m_view_cache.find(config.texture_ref);
@@ -769,10 +759,8 @@ namespace mtl
 			// applies and the flip must be requested here.  Metal clip space is
 			// y-up, so the UI, which is y-down, is mirrored without it.
 			rsx::overlays::vertex_options vertex_options;
-			head[16] = std::bit_cast<f32>(static_cast<u32>(vertex_options
-				.disable_vertex_snap(config.disable_vertex_snap)
-				.enable_vertical_flip(true)
-				.get()));
+			head[16] = std::bit_cast<f32>(
+				static_cast<u32>(vertex_options.disable_vertex_snap(config.disable_vertex_snap).enable_vertical_flip(true).get()));
 
 			// 68: fragment_config  72: timestamp  76: blur_intensity
 			// 80: sdf_params       96: sdf_origin  112: sdf_border_color
@@ -780,20 +768,18 @@ namespace mtl
 
 			if (sampled)
 			{
-				sampling_mode = font_array
-					? rsx::overlays::texture_sampling_mode::font3D
-					: (config.texture_ref == rsx::overlays::image_resource_id::font_file
-						? rsx::overlays::texture_sampling_mode::font2D
-						: rsx::overlays::texture_sampling_mode::texture2D);
+				sampling_mode = font_array ? rsx::overlays::texture_sampling_mode::font3D :
+				                             (config.texture_ref == rsx::overlays::image_resource_id::font_file ?
+													 rsx::overlays::texture_sampling_mode::font2D :
+													 rsx::overlays::texture_sampling_mode::texture2D);
 			}
 
 			rsx::overlays::fragment_options fragment_options;
-			const u32 fragment_config = fragment_options
-				.texture_mode(sampling_mode)
-				.clip_fragments(config.clip_region)
-				.pulse_glow(config.pulse_glow)
-				.set_sdf(config.sdf_config.func)
-				.get();
+			const u32 fragment_config = fragment_options.texture_mode(sampling_mode)
+			                                .clip_fragments(config.clip_region)
+			                                .pulse_glow(config.pulse_glow)
+			                                .set_sdf(config.sdf_config.func)
+			                                .get();
 
 			f32* fragment = reinterpret_cast<f32*>(m_uniform + 68);
 			fragment[0] = std::bit_cast<f32>(fragment_config);
@@ -801,7 +787,7 @@ namespace mtl
 			fragment[2] = static_cast<f32>(config.blur_strength) * 0.01f;
 
 			rsx::overlays::compiled_resource::sdf_config_t sdf = config.sdf_config;
-			sdf.transform(static_cast<areaf>(viewport), { virtual_width, virtual_height });
+			sdf.transform(static_cast<areaf>(viewport), {virtual_width, virtual_height});
 			fragment[3] = sdf.hx;
 			fragment[4] = sdf.hy;
 			fragment[5] = sdf.br;
@@ -814,17 +800,18 @@ namespace mtl
 
 			// FS0 is a 2D texture and FS1 is a 2D array, so the font is on FS1 and
 			// every other source is on FS0 (OverlayRenderFS.glsl).
-			const std::vector<MTL::Texture*> sources = font_array
-				? std::vector<MTL::Texture*>{ m_null_2d, texture }
-				: std::vector<MTL::Texture*>{ texture ? texture : m_null_2d, m_null_array };
+			const std::vector<MTL::Texture*> sources = font_array ? std::vector<MTL::Texture*>{m_null_2d, texture} :
+			                                                        std::vector<MTL::Texture*>{texture ? texture : m_null_2d, m_null_array};
 
-			const MTL::PrimitiveType topology = config.primitives == rsx::overlays::primitive_type::line_list
-				? MTL::PrimitiveTypeLine
-				: (config.primitives == rsx::overlays::primitive_type::line_strip ? MTL::PrimitiveTypeLineStrip : MTL::PrimitiveTypeTriangleStrip);
+			const MTL::PrimitiveType topology =
+				config.primitives == rsx::overlays::primitive_type::line_list ?
+					MTL::PrimitiveTypeLine :
+					(config.primitives == rsx::overlays::primitive_type::line_strip ? MTL::PrimitiveTypeLineStrip :
+																					  MTL::PrimitiveTypeTriangleStrip);
 
 			encode(encoder, constants, viewport, target, topology, true, true,
-				config.primitives == rsx::overlays::primitive_type::quad_list, m_uniform,
-				command.verts.data(), vertex_count * overlay_vertex_stride, vertex_count, sources);
+				config.primitives == rsx::overlays::primitive_type::quad_list, m_uniform, command.verts.data(),
+				vertex_count * overlay_vertex_stride, vertex_count, sources);
 		}
 
 		ui.update(get_system_time());
@@ -838,9 +825,8 @@ namespace mtl
 		return overlay_pass::init(dev, resources, passthrough_vertex_source(), calibration_fragment_source());
 	}
 
-	void video_out_calibration_pass::run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants,
-		const areau& viewport, MTL::Texture* target, const rsx::simple_array<MTL::Texture*>& src, f32 gamma,
-		bool limited_rgb, bool stereo_enabled)
+	void video_out_calibration_pass::run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport,
+		MTL::Texture* target, const rsx::simple_array<MTL::Texture*>& src, f32 gamma, bool limited_rgb, bool stereo_enabled)
 	{
 		static stereo_config stereo(true);
 		stereo.update_from_config(stereo_enabled);
@@ -860,8 +846,7 @@ namespace mtl
 
 		// The fragment source declares two plain 2D samplers, and the shader may
 		// reach FS1 in a stereo mode even with one image, so both slots stay bound.
-		const std::vector<MTL::Texture*> sources
-		{
+		const std::vector<MTL::Texture*> sources{
 			src.size() > 0 && src[0] ? src[0] : m_null_2d,
 			src.size() > 1 && src[1] ? src[1] : m_null_2d,
 		};
@@ -872,8 +857,7 @@ namespace mtl
 		alignas(16) u8 uniform[overlay_uniform_size]{};
 		std::memcpy(uniform, &config, sizeof(config));
 
-		encode(encoder, constants, viewport, target, MTL::PrimitiveTypeTriangleStrip, false, false, false,
-			uniform, nullptr, 0, 4, sources);
+		encode(encoder, constants, viewport, target, MTL::PrimitiveTypeTriangleStrip, false, false, false, uniform, nullptr, 0, 4, sources);
 	}
 
 	// -- present_scale_pass -----------------------------------------------------
@@ -885,24 +869,23 @@ namespace mtl
 		return overlay_pass::init(dev, resources, passthrough_vertex_source(), calibration_fragment_source(), linear);
 	}
 
-	void present_scale_pass::run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants,
-		const areau& viewport, MTL::Texture* target, MTL::Texture* src)
+	void present_scale_pass::run(
+		MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport, MTL::Texture* target, MTL::Texture* src)
 	{
 		// Gamma 1 with full range is the calibration pass with nothing to do, so the
 		// one pass serves both the scaled and the calibrated present.
 		output_config config{};
 		config.gamma = 1.0f;
 
-		const std::vector<MTL::Texture*> sources{ src ? src : m_null_2d, m_null_2d };
+		const std::vector<MTL::Texture*> sources{src ? src : m_null_2d, m_null_2d};
 
 		// See the calibration pass; the ring block is `overlay_uniform_size`
 		// bytes even though this structure is shorter.
 		alignas(16) u8 uniform[overlay_uniform_size]{};
 		std::memcpy(uniform, &config, sizeof(config));
 
-		encode(encoder, constants, viewport, target, MTL::PrimitiveTypeTriangleStrip, false, false, false,
-			uniform, nullptr, 0, 4, sources);
+		encode(encoder, constants, viewport, target, MTL::PrimitiveTypeTriangleStrip, false, false, false, uniform, nullptr, 0, 4, sources);
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

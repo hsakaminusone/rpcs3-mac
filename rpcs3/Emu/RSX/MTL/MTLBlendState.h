@@ -71,13 +71,11 @@ namespace mtl
 		{
 			// The factors and equations are dead; the one/zero/add defaults are
 			// what the descriptor holds anyway.
-			return blend_key{state.enable_mask, rsx::blend_factor::one, rsx::blend_factor::one,
-				rsx::blend_factor::zero, rsx::blend_factor::zero,
-				rsx::blend_equation::add, rsx::blend_equation::add, state.logic_op_enabled};
+			return blend_key{state.enable_mask, rsx::blend_factor::one, rsx::blend_factor::one, rsx::blend_factor::zero,
+				rsx::blend_factor::zero, rsx::blend_equation::add, rsx::blend_equation::add, state.logic_op_enabled};
 		}
 
-		return blend_key{state.enable_mask, state.source_rgb, state.source_a,
-			state.destination_rgb, state.destination_a,
+		return blend_key{state.enable_mask, state.source_rgb, state.source_a, state.destination_rgb, state.destination_a,
 			state.equation_rgb, state.equation_a, state.logic_op_enabled};
 	}
 
@@ -97,6 +95,6 @@ namespace mtl
 	// precedence disables every attachment (invariant 2).  The pixel format and the
 	// write mask belong to `surface` and `depth-rop`, not here.
 	void apply_blend_state(MTL4::RenderPipelineDescriptor* descriptor, const blend_state& state, u32 attachment_count);
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

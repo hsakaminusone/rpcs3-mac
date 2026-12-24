@@ -76,16 +76,17 @@ namespace mtl
 	// composes the latches in MTLRasterState, MTLDepthStencil and MTLBlendState; it
 	// does not re-read the register file.  `emulate_depth_range` is the draw's
 	// RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE, which only the caller holds.
-	encoder_state capture_encoder_state(const rsx::context& ctx, bool emulate_depth_range,
-		const rsx::surface_scaling_config_t* scaling = nullptr);
+	encoder_state capture_encoder_state(
+		const rsx::context& ctx, bool emulate_depth_range, const rsx::surface_scaling_config_t* scaling = nullptr);
 
 	// Apply the state to the open encoder.  The scissor is the caller's: it comes
 	// from graph_engine::resolve_scissor, which owns the viewport-rect intersection,
 	// the window clamp and the invalid case.  `previous` is the
 	// state the same encoder already carries; when it is non-null only the changed
 	// fields are re-applied.
-	void apply_encoder_state(MTL4::RenderCommandEncoder* encoder, const encoder_state& state, const MTL::ScissorRect& scissor, depth_stencil_cache& depth_cache,
-		bool native_depth_bounds, const encoder_state* previous = nullptr, const MTL::ScissorRect* previous_scissor = nullptr);
-}
+	void apply_encoder_state(MTL4::RenderCommandEncoder* encoder, const encoder_state& state, const MTL::ScissorRect& scissor,
+		depth_stencil_cache& depth_cache, bool native_depth_bounds, const encoder_state* previous = nullptr,
+		const MTL::ScissorRect* previous_scissor = nullptr);
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

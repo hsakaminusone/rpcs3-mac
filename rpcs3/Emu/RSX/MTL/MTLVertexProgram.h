@@ -39,7 +39,8 @@ namespace mtl
 	// the text to spirv::compile_glsl_to_spv.  The relocation table and the
 	// indexed-constants flag are the shared constant upload's inputs
 	//
-	std::string decompile_vertex_glsl(const RSXVertexProgram& prog, std::vector<u16>* constant_ids = nullptr, bool* has_indexed_constants = nullptr);
+	std::string decompile_vertex_glsl(
+		const RSXVertexProgram& prog, std::vector<u16>* constant_ids = nullptr, bool* has_indexed_constants = nullptr);
 
 	// The subclass the base-class contract names.
 	// It emits GLSL text only; the SPIR-V, MSL and library steps stay in
@@ -75,6 +76,6 @@ namespace mtl
 
 		std::string& m_shader;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

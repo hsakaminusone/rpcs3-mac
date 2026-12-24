@@ -99,7 +99,6 @@
 extern atomic_t<bool> g_user_asked_for_screenshot;
 extern atomic_t<recording_mode> g_recording_mode;
 
-
 namespace mtl
 {
 	// The capture unit owns the tape and the window; the draw path addresses
@@ -116,10 +115,16 @@ namespace mtl
 		// records and the pixel probe carry, so a bisect is one binary search by
 		// hand.  Reads the environment once; the run that sets it is not a shipping
 		// frame.
-		struct diagnostic_only_draw_range { bool set = false; u32 lo = 0; u32 hi = ~0u; };
+		struct diagnostic_only_draw_range
+		{
+			bool set = false;
+			u32 lo = 0;
+			u32 hi = ~0u;
+		};
 		diagnostic_only_draw_range diagnostic_only_draw()
 		{
-			static const diagnostic_only_draw_range range = [] {
+			static const diagnostic_only_draw_range range = []
+			{
 				diagnostic_only_draw_range result{};
 #if MTL_DIAGNOSTICS
 				const char* value = std::getenv("MTL_PROBE_ONLY_DRAW");
@@ -157,7 +162,8 @@ namespace mtl
 		// list it.  Default off; the run that sets it is not a shipping frame.
 		bool diagnostic_skip_fragment_program(u32 fp_id)
 		{
-			static const std::vector<u32> ids = [] {
+			static const std::vector<u32> ids = []
+			{
 				std::vector<u32> result;
 #if MTL_DIAGNOSTICS
 				const char* value = std::getenv("MTL_PROBE_SKIP_FP");
@@ -204,7 +210,10 @@ namespace mtl
 		u32 hash_blend_state(const blend_state& state)
 		{
 			u32 hash = 2166136261u;
-			const auto mix = [&hash](u32 value) { hash = (hash ^ value) * 16777619u; };
+			const auto mix = [&hash](u32 value)
+			{
+				hash = (hash ^ value) * 16777619u;
+			};
 
 			mix(state.enable_mask);
 			mix(static_cast<u32>(state.source_rgb));
@@ -225,7 +234,10 @@ namespace mtl
 		u32 hash_raster_state(const raster_state& state)
 		{
 			u32 hash = 2166136261u;
-			const auto mix = [&hash](u32 value) { hash = (hash ^ value) * 16777619u; };
+			const auto mix = [&hash](u32 value)
+			{
+				hash = (hash ^ value) * 16777619u;
+			};
 
 			mix(static_cast<u32>(state.cull_face));
 			mix(state.cull_enabled ? 1u : 0u);
@@ -246,7 +258,7 @@ namespace mtl
 			return hash;
 		}
 
-		#if MTL_DEBUG_LOGS
+#if MTL_DEBUG_LOGS
 		// The frame counter the capture window uses.  It advances in open_frame(),
 		// the one place every draw frame is opened, so a window covers complete
 		// frames rather than an arbitrary run of draws.
@@ -265,73 +277,78 @@ namespace mtl
 			const depth_stencil_state depth = capture_depth_stencil_state(ctx.draw_state.depth_stencil);
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: draw %u, primitive %u, color target %u, color format %u, depth format %u, aa %u, raster type %u, clip %ux%u, depth enabled %u",
+			MTL_NOTE(3,
+				"Metal 4: draw %u, primitive %u, color target %u, color format %u, depth format %u, aa %u, raster type %u, clip %ux%u, "
+			    "depth enabled %u",
 				index, static_cast<u32>(ctx.register_state->current_draw_clause.primitive), static_cast<u32>(surface.color_target),
 				static_cast<u32>(surface.color_format), static_cast<u32>(surface.depth_format), static_cast<u32>(surface.antialias),
 				static_cast<u32>(surface.raster_type), static_cast<u32>(surface.clip_width), static_cast<u32>(surface.clip_height),
 				ctx.draw_state.depth_stencil.depth_test_enabled ? 1u : 0u);
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: draw %u, rsx color mask %u%u%u%u, blend enable mask 0x%x, factors src %u/%u dst %u/%u, equations %u/%u, alpha test %u, logic op %u/%u, shade %u",
+			MTL_NOTE(3,
+				"Metal 4: draw %u, rsx color mask %u%u%u%u, blend enable mask 0x%x, factors src %u/%u dst %u/%u, equations %u/%u, alpha "
+			    "test %u, logic op %u/%u, shade %u",
 				index, ctx.draw_state.blend.color_mask[0].r ? 1u : 0u, ctx.draw_state.blend.color_mask[0].g ? 1u : 0u,
 				ctx.draw_state.blend.color_mask[0].b ? 1u : 0u, ctx.draw_state.blend.color_mask[0].a ? 1u : 0u,
-				ctx.draw_state.blend.enable_mask,
-				static_cast<u32>(encoded_blend.source_rgb), static_cast<u32>(encoded_blend.source_a),
+				ctx.draw_state.blend.enable_mask, static_cast<u32>(encoded_blend.source_rgb), static_cast<u32>(encoded_blend.source_a),
 				static_cast<u32>(encoded_blend.destination_rgb), static_cast<u32>(encoded_blend.destination_a),
 				static_cast<u32>(encoded_blend.equation_rgb), static_cast<u32>(encoded_blend.equation_a),
 				encoded_blend.alpha_test_enabled ? 1u : 0u, encoded_blend.logic_op_enabled ? 1u : 0u,
 				static_cast<u32>(encoded_blend.logic_operation), static_cast<u32>(encoded_blend.shade_mode));
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: draw %u, mapped write mask 0x%x 0x%x 0x%x 0x%x, attachment count %u, samples %u, alpha to coverage %u, alpha to one %u, raster %u, topology %u",
+			MTL_NOTE(3,
+				"Metal 4: draw %u, mapped write mask 0x%x 0x%x 0x%x 0x%x, attachment count %u, samples %u, alpha to coverage %u, alpha to "
+			    "one %u, raster %u, topology %u",
 				index, static_cast<u32>(properties.write_mask[0]), static_cast<u32>(properties.write_mask[1]),
-				static_cast<u32>(properties.write_mask[2]), static_cast<u32>(properties.write_mask[3]),
-				properties.attachment_count, properties.sample_count, properties.alpha_to_coverage ? 1u : 0u,
-				properties.alpha_to_one ? 1u : 0u, properties.raster_enabled ? 1u : 0u,
-				static_cast<u32>(properties.input_primitive_topology));
+				static_cast<u32>(properties.write_mask[2]), static_cast<u32>(properties.write_mask[3]), properties.attachment_count,
+				properties.sample_count, properties.alpha_to_coverage ? 1u : 0u, properties.alpha_to_one ? 1u : 0u,
+				properties.raster_enabled ? 1u : 0u, static_cast<u32>(properties.input_primitive_topology));
 
 			// TODO(excise): level 3; per-event trace line.
 			MTL_NOTE(3, "Metal 4: draw %u, mapped blend mask 0x%x src %u/%u dst %u/%u equations %u/%u alpha test %u logic %u/%u shade %u",
-				index, properties.blend.enable_mask,
-				static_cast<u32>(properties.blend.source_rgb), static_cast<u32>(properties.blend.source_a),
-				static_cast<u32>(properties.blend.destination_rgb), static_cast<u32>(properties.blend.destination_a),
-				static_cast<u32>(properties.blend.equation_rgb), static_cast<u32>(properties.blend.equation_a),
-				properties.blend.alpha_test_enabled ? 1u : 0u, properties.blend.logic_op_enabled ? 1u : 0u,
-				static_cast<u32>(properties.blend.logic_operation), static_cast<u32>(properties.blend.shade_mode));
+				index, properties.blend.enable_mask, static_cast<u32>(properties.blend.source_rgb),
+				static_cast<u32>(properties.blend.source_a), static_cast<u32>(properties.blend.destination_rgb),
+				static_cast<u32>(properties.blend.destination_a), static_cast<u32>(properties.blend.equation_rgb),
+				static_cast<u32>(properties.blend.equation_a), properties.blend.alpha_test_enabled ? 1u : 0u,
+				properties.blend.logic_op_enabled ? 1u : 0u, static_cast<u32>(properties.blend.logic_operation),
+				static_cast<u32>(properties.blend.shade_mode));
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: draw %u, rsx depth test %u func %u write %u, stencil test %u, cull %u/%u, front face %u, polygon %u/%u, clip %.4f..%.4f, point %.3f",
-				index, ctx.draw_state.depth_stencil.depth_test_enabled ? 1u : 0u,
-				static_cast<u32>(ctx.draw_state.depth_stencil.depth_func), ctx.draw_state.depth_stencil.depth_write_enabled ? 1u : 0u,
-				ctx.draw_state.depth_stencil.stencil_test_enabled ? 1u : 0u, raster.cull_enabled ? 1u : 0u,
-				static_cast<u32>(raster.cull_face), static_cast<u32>(raster.front_face),
-				static_cast<u32>(raster.front_polygon_mode), static_cast<u32>(raster.back_polygon_mode),
-				static_cast<f64>(raster.clip_min), static_cast<f64>(raster.clip_max), static_cast<f64>(raster.point_size));
+			MTL_NOTE(3,
+				"Metal 4: draw %u, rsx depth test %u func %u write %u, stencil test %u, cull %u/%u, front face %u, polygon %u/%u, clip "
+			    "%.4f..%.4f, point %.3f",
+				index, ctx.draw_state.depth_stencil.depth_test_enabled ? 1u : 0u, static_cast<u32>(ctx.draw_state.depth_stencil.depth_func),
+				ctx.draw_state.depth_stencil.depth_write_enabled ? 1u : 0u, ctx.draw_state.depth_stencil.stencil_test_enabled ? 1u : 0u,
+				raster.cull_enabled ? 1u : 0u, static_cast<u32>(raster.cull_face), static_cast<u32>(raster.front_face),
+				static_cast<u32>(raster.front_polygon_mode), static_cast<u32>(raster.back_polygon_mode), static_cast<f64>(raster.clip_min),
+				static_cast<f64>(raster.clip_max), static_cast<f64>(raster.point_size));
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: draw %u, mapped cull %u winding %u fill %u, depth compare %u depth write %u",
-				index, static_cast<u32>(capture_cull_mode(raster)), static_cast<u32>(capture_front_face(raster)),
+			MTL_NOTE(3, "Metal 4: draw %u, mapped cull %u winding %u fill %u, depth compare %u depth write %u", index,
+				static_cast<u32>(capture_cull_mode(raster)), static_cast<u32>(capture_front_face(raster)),
 				static_cast<u32>(capture_fill_mode(raster)), static_cast<u32>(depth.depth_compare), depth.depth_write ? 1u : 0u);
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: draw %u, scissor %d %d %ux%u, layout color 0x%x 0x%x 0x%x 0x%x pitch %u %u %u %u, zeta 0x%x pitch %u, target %u, aa %u",
-				index, scissor.x1, scissor.y1, scissor.width(), scissor.height(),
-				layout.color_addresses[0], layout.color_addresses[1], layout.color_addresses[2], layout.color_addresses[3],
-				layout.color_pitch[0], layout.color_pitch[1], layout.color_pitch[2], layout.color_pitch[3],
-				layout.zeta_address, layout.zeta_pitch, static_cast<u32>(layout.target), static_cast<u32>(layout.aa_mode));
+			MTL_NOTE(3,
+				"Metal 4: draw %u, scissor %d %d %ux%u, layout color 0x%x 0x%x 0x%x 0x%x pitch %u %u %u %u, zeta 0x%x pitch %u, target %u, "
+			    "aa %u",
+				index, scissor.x1, scissor.y1, scissor.width(), scissor.height(), layout.color_addresses[0], layout.color_addresses[1],
+				layout.color_addresses[2], layout.color_addresses[3], layout.color_pitch[0], layout.color_pitch[1], layout.color_pitch[2],
+				layout.color_pitch[3], layout.zeta_address, layout.zeta_pitch, static_cast<u32>(layout.target),
+				static_cast<u32>(layout.aa_mode));
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: draw %u, pass colors %u samples %u size %ux%u depth %u, color0 pixel format %u %ux%u samples %u",
-				index, attachments.color_count(), attachments.sample_count(), attachments.width(), attachments.height(),
-				attachments.has_depth() ? 1u : 0u,
-				attachments.color(0) ? static_cast<u32>(attachments.color(0)->pixel_format()) : 0u,
-				attachments.color(0) ? attachments.color(0)->width() : 0u,
-				attachments.color(0) ? attachments.color(0)->height() : 0u,
+			MTL_NOTE(3, "Metal 4: draw %u, pass colors %u samples %u size %ux%u depth %u, color0 pixel format %u %ux%u samples %u", index,
+				attachments.color_count(), attachments.sample_count(), attachments.width(), attachments.height(),
+				attachments.has_depth() ? 1u : 0u, attachments.color(0) ? static_cast<u32>(attachments.color(0)->pixel_format()) : 0u,
+				attachments.color(0) ? attachments.color(0)->width() : 0u, attachments.color(0) ? attachments.color(0)->height() : 0u,
 				attachments.color(0) ? attachments.color(0)->samples() : 0u);
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: draw %u, clear color %.4f %.4f %.4f %.4f, clear depth %.4f stencil %u, clear covers %u",
-				index, static_cast<f64>(surface.clear_color.red), static_cast<f64>(surface.clear_color.green),
+			MTL_NOTE(3, "Metal 4: draw %u, clear color %.4f %.4f %.4f %.4f, clear depth %.4f stencil %u, clear covers %u", index,
+				static_cast<f64>(surface.clear_color.red), static_cast<f64>(surface.clear_color.green),
 				static_cast<f64>(surface.clear_color.blue), static_cast<f64>(surface.clear_color.alpha),
 				static_cast<f64>(surface.clear_depth), static_cast<u32>(surface.clear_stencil),
 				ctx.draw_state.clear.scissor_covers_surface ? 1u : 0u);
@@ -349,9 +366,10 @@ namespace mtl
 				const auto swizzle = get_texture_component_layout(gcm_format);
 
 				// TODO(excise): level 3; per-event trace line.
-				MTL_NOTE(3, "Metal 4: draw %u, unit %u, format 0x%x, masked 0x%x, host pixel format %u, swizzle A%u R%u G%u B%u, %ux%u, mipmaps %u, dimension %u",
-					index, unit, static_cast<u32>(tex.format()), gcm_format,
-					static_cast<u32>(get_texture_format(gcm_format, supports_bc)),
+				MTL_NOTE(3,
+					"Metal 4: draw %u, unit %u, format 0x%x, masked 0x%x, host pixel format %u, swizzle A%u R%u G%u B%u, %ux%u, mipmaps "
+				    "%u, dimension %u",
+					index, unit, static_cast<u32>(tex.format()), gcm_format, static_cast<u32>(get_texture_format(gcm_format, supports_bc)),
 					static_cast<u32>(swizzle[0]), static_cast<u32>(swizzle[1]), static_cast<u32>(swizzle[2]), static_cast<u32>(swizzle[3]),
 					static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), static_cast<u32>(tex.mipmap()),
 					static_cast<u32>(tex.get_extended_texture_dimension()));
@@ -380,8 +398,8 @@ namespace mtl
 		{
 			return (hash ^ value) * 1099511628211ull;
 		}
-		void diagnostic_census_draw(const rsx::context& ctx, u32 draw, u32 vp_id, u64 vp_hash, u32 fp_id, u64 fp_hash,
-			bool interpreter, const rsx::framebuffer_layout& layout, const surface_state& surface)
+		void diagnostic_census_draw(const rsx::context& ctx, u32 draw, u32 vp_id, u64 vp_hash, u32 fp_id, u64 fp_hash, bool interpreter,
+			const rsx::framebuffer_layout& layout, const surface_state& surface)
 		{
 			if (!probe::at_least(3))
 			{
@@ -426,7 +444,7 @@ namespace mtl
 			}
 
 			const u32 index = diagnostic_census_count++;
-			diagnostic_census[index] = { key, 1, draw };
+			diagnostic_census[index] = {key, 1, draw};
 
 			// The unit list is only built for a new row: the key above is the
 			// whole signature, and formatting it on every draw would put a
@@ -444,10 +462,9 @@ namespace mtl
 				}
 
 				const u32 address = rsx::get_address(&ctx, tex.offset(), tex.location());
-				const bool is_target =
-					address == layout.color_addresses[0] || address == layout.color_addresses[1] ||
-					address == layout.color_addresses[2] || address == layout.color_addresses[3] ||
-					address == layout.zeta_address;
+				const bool is_target = address == layout.color_addresses[0] || address == layout.color_addresses[1] ||
+				                       address == layout.color_addresses[2] || address == layout.color_addresses[3] ||
+				                       address == layout.zeta_address;
 
 				const u32 remaining = (units_len < sizeof(units)) ? static_cast<u32>(sizeof(units) - units_len) : 0u;
 				if (!remaining)
@@ -455,9 +472,9 @@ namespace mtl
 					break;
 				}
 
-				const int written = std::snprintf(units + units_len, remaining, " u%u=0x%x/%x/%ux%u%s",
-					unit, address, static_cast<u32>(tex.format()), static_cast<u32>(tex.width()),
-					static_cast<u32>(tex.height()), is_target ? "/target" : "");
+				const int written =
+					std::snprintf(units + units_len, remaining, " u%u=0x%x/%x/%ux%u%s", unit, address, static_cast<u32>(tex.format()),
+						static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), is_target ? "/target" : "");
 
 				if (written <= 0)
 				{
@@ -473,18 +490,20 @@ namespace mtl
 			}
 
 			// TODO(excise): level 3; one line per distinct draw signature.
-			MTL_NOTE(3, "Metal 4: census %u, first draw %u, vp %u 0x%llx, fp %u 0x%llx, interpreter %u, target %u, color 0x%x fmt 0x%x %ux%u, depth 0x%x fmt 0x%x, units:%s",
-				index, draw, vp_id, static_cast<unsigned long long>(vp_hash),
-				fp_id, static_cast<unsigned long long>(fp_hash), interpreter ? 1u : 0u,
-				static_cast<u32>(layout.target), layout.color_addresses[0],
-				static_cast<u32>(surface.color_format), static_cast<u32>(layout.width), static_cast<u32>(layout.height),
-				layout.zeta_address, static_cast<u32>(surface.depth_format), units_len ? units : " none");
+			MTL_NOTE(3,
+				"Metal 4: census %u, first draw %u, vp %u 0x%llx, fp %u 0x%llx, interpreter %u, target %u, color 0x%x fmt 0x%x %ux%u, "
+			    "depth 0x%x fmt 0x%x, units:%s",
+				index, draw, vp_id, static_cast<unsigned long long>(vp_hash), fp_id, static_cast<unsigned long long>(fp_hash),
+				interpreter ? 1u : 0u, static_cast<u32>(layout.target), layout.color_addresses[0], static_cast<u32>(surface.color_format),
+				static_cast<u32>(layout.width), static_cast<u32>(layout.height), layout.zeta_address,
+				static_cast<u32>(surface.depth_format), units_len ? units : " none");
 		}
-		#endif
+#endif
 
 		// The PSO key of one draw.  Every field is a latch the encoder
 		// state does not carry, so the key holds exactly the pipeline's inputs.
-		pipeline_properties capture_pipeline_properties(const rsx::context& ctx, const surface_state& surface, const RSXVertexProgram& vertex)
+		pipeline_properties capture_pipeline_properties(
+			const rsx::context& ctx, const surface_state& surface, const RSXVertexProgram& vertex)
 		{
 			blend_state blend = capture_blend_state(ctx);
 			const raster_state raster = capture_raster_state(ctx);
@@ -522,8 +541,7 @@ namespace mtl
 			const MTL::PrimitiveTopologyClass draw_class = get_primitive_topology_class(ctx.register_state->current_draw_clause.primitive);
 			properties.input_primitive_topology = draw_class;
 
-			if (draw_class != MTL::PrimitiveTopologyClassPoint &&
-				(vertex.output_mask & CELL_GCM_ATTRIB_OUTPUT_MASK_POINTSIZE))
+			if (draw_class != MTL::PrimitiveTopologyClassPoint && (vertex.output_mask & CELL_GCM_ATTRIB_OUTPUT_MASK_POINTSIZE))
 			{
 				properties.input_primitive_topology = MTL::PrimitiveTopologyClassUnspecified;
 			}
@@ -556,9 +574,9 @@ namespace mtl
 
 			return properties;
 		}
-	}
+	} // namespace
 
-	#if MTL_DEBUG_LOGS
+#if MTL_DEBUG_LOGS
 	void diagnostic_frame_opened()
 	{
 		++diagnostic_frame_index;
@@ -572,8 +590,7 @@ namespace mtl
 		if (diagnostic_frame_index % MTL_PROBE_INTERVAL == 0)
 		{
 			char reason[96];
-			std::snprintf(reason, sizeof(reason), "periodic window at frame %llu",
-				static_cast<unsigned long long>(diagnostic_frame_index));
+			std::snprintf(reason, sizeof(reason), "periodic window at frame %llu", static_cast<unsigned long long>(diagnostic_frame_index));
 			probe::census_print(reason);
 		}
 
@@ -590,8 +607,8 @@ namespace mtl
 			// accounting and the unit-as-target hazard flags, printed once per
 			// finished window (the arming frame and the F12 frame land in it).
 			char reason[96];
-			std::snprintf(reason, sizeof(reason), "capture window closed at frame %llu",
-				static_cast<unsigned long long>(diagnostic_frame_index));
+			std::snprintf(
+				reason, sizeof(reason), "capture window closed at frame %llu", static_cast<unsigned long long>(diagnostic_frame_index));
 			probe::census_print(reason);
 		}
 
@@ -717,9 +734,8 @@ namespace mtl
 			return;
 		}
 
-		MTL_NOTE(3, "Metal 4: census total, %u rows, %llu draws, %llu rows over the limit",
-			diagnostic_census_count, static_cast<unsigned long long>(diagnostic_census_draws),
-			static_cast<unsigned long long>(diagnostic_census_overflow));
+		MTL_NOTE(3, "Metal 4: census total, %u rows, %llu draws, %llu rows over the limit", diagnostic_census_count,
+			static_cast<unsigned long long>(diagnostic_census_draws), static_cast<unsigned long long>(diagnostic_census_overflow));
 
 		bool reported[diagnostic_census_limit] = {};
 
@@ -729,8 +745,7 @@ namespace mtl
 
 			for (u32 index = 0; index < diagnostic_census_count; ++index)
 			{
-				if (!reported[index] && (best == diagnostic_census_limit ||
-					diagnostic_census[index].count > diagnostic_census[best].count))
+				if (!reported[index] && (best == diagnostic_census_limit || diagnostic_census[index].count > diagnostic_census[best].count))
 				{
 					best = index;
 				}
@@ -743,9 +758,8 @@ namespace mtl
 
 			reported[best] = true;
 
-			MTL_NOTE(3, "Metal 4: census top %u, row %u, draws %llu, first draw %u",
-				rank, best, static_cast<unsigned long long>(diagnostic_census[best].count),
-				diagnostic_census[best].first_draw);
+			MTL_NOTE(3, "Metal 4: census top %u, row %u, draws %llu, first draw %u", rank, best,
+				static_cast<unsigned long long>(diagnostic_census[best].count), diagnostic_census[best].first_draw);
 		}
 #endif // MTL_DEBUG_LOGS
 	}
@@ -770,7 +784,7 @@ namespace mtl
 				break;
 			}
 
-			diagnostic_pixel_rects[diagnostic_pixel_rect_count++] = { x, y, w, h };
+			diagnostic_pixel_rects[diagnostic_pixel_rect_count++] = {x, y, w, h};
 
 			cursor = std::strchr(cursor, ';');
 
@@ -785,8 +799,8 @@ namespace mtl
 		MTL_NOTE(2, "Metal 4: pixel probe, %u patch(es) configured", diagnostic_pixel_rect_count);
 #endif
 	}
-	void probe_frame_pixels(command_recorder& recorder, resource_manager& resources, MTL::Texture* image, u32 serial, u64 fp_hash, u64 vp_hash,
-		diagnostic_patch_observation* observations, u32* observation_count)
+	void probe_frame_pixels(command_recorder& recorder, resource_manager& resources, MTL::Texture* image, u32 serial, u64 fp_hash,
+		u64 vp_hash, diagnostic_patch_observation* observations, u32* observation_count)
 	{
 		if (!image || !diagnostic_pixel_rect_count)
 		{
@@ -845,7 +859,7 @@ namespace mtl
 			}
 
 			resources.make_persistent(buffer);
-			pending[pending_count++] = { index, rect.x, rect.y, width, height, row_pitch, buffer };
+			pending[pending_count++] = {index, rect.x, rect.y, width, height, row_pitch, buffer};
 		}
 
 		if (!pending_count)
@@ -867,13 +881,12 @@ namespace mtl
 
 		// The draw just closed its encoder, so the patch is the state that draw
 		// left behind; one barrier orders that write before every copy below.
-		emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
+		emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
 
 		for (u32 slot = 0; slot < pending_count; ++slot)
 		{
 			const pending_patch& patch = pending[slot];
-			encoder->copyFromTexture(image, 0, 0, MTL::Origin::Make(patch.x, patch.y, 0),
-				MTL::Size::Make(patch.width, patch.height, 1),
+			encoder->copyFromTexture(image, 0, 0, MTL::Origin::Make(patch.x, patch.y, 0), MTL::Size::Make(patch.width, patch.height, 1),
 				patch.buffer, 0, patch.row_pitch, patch.row_pitch * patch.height);
 		}
 
@@ -946,26 +959,28 @@ namespace mtl
 
 				if (observations && observation_count && *observation_count < 8)
 				{
-					observations[*observation_count] = { index, patch.x, patch.y, width, height, black, opaque, pixels };
+					observations[*observation_count] = {index, patch.x, patch.y, width, height, black, opaque, pixels};
 					++*observation_count;
 				}
 
-				MTL_NOTE(2, "Metal 4: pixel probe draw %u patch %u %u,%u %ux%u, fp 0x%llx vp 0x%llx, mean b %.1f g %.1f r %.1f a %.1f, nonzero b %u g %u r %u a %u of %u, black %u opaque %u, distinct %u, first 0x%08x",
-					serial, index, patch.x, patch.y, width, height, static_cast<unsigned long long>(fp_hash), static_cast<unsigned long long>(vp_hash),
-					static_cast<f64>(sums[0]) / pixels, static_cast<f64>(sums[1]) / pixels,
-					static_cast<f64>(sums[2]) / pixels, static_cast<f64>(sums[3]) / pixels,
-					nonzero[0], nonzero[1], nonzero[2], nonzero[3], pixels, black, opaque, distinct, first);
+				MTL_NOTE(2,
+					"Metal 4: pixel probe draw %u patch %u %u,%u %ux%u, fp 0x%llx vp 0x%llx, mean b %.1f g %.1f r %.1f a %.1f, nonzero b "
+				    "%u g %u r %u a %u of %u, black %u opaque %u, distinct %u, first 0x%08x",
+					serial, index, patch.x, patch.y, width, height, static_cast<unsigned long long>(fp_hash),
+					static_cast<unsigned long long>(vp_hash), static_cast<f64>(sums[0]) / pixels, static_cast<f64>(sums[1]) / pixels,
+					static_cast<f64>(sums[2]) / pixels, static_cast<f64>(sums[3]) / pixels, nonzero[0], nonzero[1], nonzero[2], nonzero[3],
+					pixels, black, opaque, distinct, first);
 			}
 
 			resources.defer_release(patch.buffer);
 		}
 	}
-// TODO(excise): level 5; the sampled images of the present readback.
-MTL::Texture* diagnostic_sampled_image[8] = {};
-u32 diagnostic_sampled_address[8] = {};
-u32 diagnostic_sampled_context[8] = {};
-u32 diagnostic_sampled_count = 0;
-	#endif
+	// TODO(excise): level 5; the sampled images of the present readback.
+	MTL::Texture* diagnostic_sampled_image[8] = {};
+	u32 diagnostic_sampled_address[8] = {};
+	u32 diagnostic_sampled_context[8] = {};
+	u32 diagnostic_sampled_count = 0;
+#endif
 
 	// The pre-pass.  Every guest range the clause's encode will read is
 	// resolved here, before this draw opens its own pass.  A previous draw's
@@ -1074,8 +1089,7 @@ u32 diagnostic_sampled_count = 0;
 			}
 
 			m_frame_resources->textures.invalidate_range(m_frame_resources->recorder,
-				utils::address_range32::start_length(address, static_cast<u32>(length)),
-				rsx::invalidation_cause::read);
+				utils::address_range32::start_length(address, static_cast<u32>(length)), rsx::invalidation_cause::read);
 		};
 
 		// The fragment ucode is a host pointer into the guest image, and the
@@ -1090,26 +1104,26 @@ u32 diagnostic_sampled_count = 0;
 		// both with an encoder open, so the source span is resolved here first.
 		if (draw_call.has_transform_constant_update())
 		{
-			draw_call.for_each_transform_constant_source([&](u32 source, u64 size)
-			{
-				const u32 address = RSX(m_ctx)->fifo_ctrl->translate_address(source);
-
-				if (address == umax)
+			draw_call.for_each_transform_constant_source(
+				[&](u32 source, u64 size)
 				{
-					return;
-				}
+					const u32 address = RSX(m_ctx)->fifo_ctrl->translate_address(source);
 
-				const u64 length = std::min<u64>(size, 0x1'0000'0000ull - address);
+					if (address == umax)
+					{
+						return;
+					}
 
-				if (!length)
-				{
-					return;
-				}
+					const u64 length = std::min<u64>(size, 0x1'0000'0000ull - address);
 
-				m_frame_resources->textures.invalidate_range(m_frame_resources->recorder,
-					utils::address_range32::start_length(address, static_cast<u32>(length)),
-					rsx::invalidation_cause::read);
-			});
+					if (!length)
+					{
+						return;
+					}
+
+					m_frame_resources->textures.invalidate_range(m_frame_resources->recorder,
+						utils::address_range32::start_length(address, static_cast<u32>(length)), rsx::invalidation_cause::read);
+				});
 		}
 
 		// The fragment literal block is the same block for every subdraw of
@@ -1137,7 +1151,8 @@ u32 diagnostic_sampled_count = 0;
 				{
 					info->vertex_range.second = 0;
 					const u32 vertex_base_offset = state.vertex_data_base_offset();
-					info->real_offset_address = rsx::get_address(m_ctx, rsx::get_vertex_offset_from_base(vertex_base_offset, info->base_offset), info->memory_location);
+					info->real_offset_address = rsx::get_address(
+						m_ctx, rsx::get_vertex_offset_from_base(vertex_base_offset, info->base_offset), info->memory_location);
 				}
 			}
 			else
@@ -1171,15 +1186,17 @@ u32 diagnostic_sampled_count = 0;
 
 			const auto command = RSX(m_ctx)->GRAPH_frontend().get_draw_command(state);
 
-			std::visit([&](const auto& draw_command)
-			{
-				using command_type = std::decay_t<decltype(draw_command)>;
-
-				if constexpr (std::is_same_v<command_type, rsx::draw_indexed_array_command>)
+			std::visit(
+				[&](const auto& draw_command)
 				{
-					pre_invalidate(draw_command.raw_index_buffer.data(), draw_command.raw_index_buffer.size());
-				}
-			}, command);
+					using command_type = std::decay_t<decltype(draw_command)>;
+
+					if constexpr (std::is_same_v<command_type, rsx::draw_indexed_array_command>)
+					{
+						pre_invalidate(draw_command.raw_index_buffer.data(), draw_command.raw_index_buffer.size());
+					}
+				},
+				command);
 
 			bool index_ring_dropped = false;
 			vertex_input_state input = build_draw_command(index_ring_dropped, &index_conversions);
@@ -1245,16 +1262,14 @@ u32 diagnostic_sampled_count = 0;
 					continue;
 				}
 
-				const utils::address_range32 span =
-					utils::address_range32::start_length(address, static_cast<u32>(length));
+				const utils::address_range32 span = utils::address_range32::start_length(address, static_cast<u32>(length));
 
 				if (!span.valid())
 				{
 					continue;
 				}
 
-				m_frame_resources->textures.invalidate_range(m_frame_resources->recorder, span,
-					rsx::invalidation_cause::read);
+				m_frame_resources->textures.invalidate_range(m_frame_resources->recorder, span, rsx::invalidation_cause::read);
 
 				++resolved;
 			}
@@ -1299,12 +1314,8 @@ u32 diagnostic_sampled_count = 0;
 
 			for (;;)
 			{
-				const rsx::flags32_t dependencies = (sub_index == 0)
-					? 0u
-					: draw_call.execute_pipeline_dependencies(m_ctx);
-				const rsx::flags32_t vertex_state = (sub_index == 0)
-					? rsx::vertex_arrays_changed
-					: (dependencies & vertex_state_mask);
+				const rsx::flags32_t dependencies = (sub_index == 0) ? 0u : draw_call.execute_pipeline_dependencies(m_ctx);
+				const rsx::flags32_t vertex_state = (sub_index == 0) ? rsx::vertex_arrays_changed : (dependencies & vertex_state_mask);
 
 				update_layout(vertex_state);
 				resolve_subdraw(dependencies);
@@ -1442,8 +1453,7 @@ u32 diagnostic_sampled_count = 0;
 
 		// The core's resolve_scissor already intersected the viewport, clamped to the
 		// window and marked the invalid case.
-		const areau scissor_region = scaled_scissor(m_ctx->draw_state.scissor, m_ctx->fb.layout,
-			RSX(m_ctx)->resolution_scaling_config);
+		const areau scissor_region = scaled_scissor(m_ctx->draw_state.scissor, m_ctx->fb.layout, RSX(m_ctx)->resolution_scaling_config);
 
 		// EXCISE-BEGIN draw-report-bools
 		static bool diagnostic_program_reported = false;
@@ -1474,8 +1484,8 @@ u32 diagnostic_sampled_count = 0;
 			const std::string arg = probe::variant_arg("draws-sampled");
 			return arg.empty() ? 0u : static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10));
 		}();
-		const bool diagnostic_draw_traced = diagnostic_draws < diagnostic_draw_trace_limit ||
-			(diagnostic_draw_sample && diagnostic_draws % diagnostic_draw_sample == 0);
+		const bool diagnostic_draw_traced =
+			diagnostic_draws < diagnostic_draw_trace_limit || (diagnostic_draw_sample && diagnostic_draws % diagnostic_draw_sample == 0);
 
 		if (diagnostic_draw_traced)
 		{
@@ -1493,10 +1503,8 @@ u32 diagnostic_sampled_count = 0;
 
 				const u32 guest_address = rsx::get_address(m_ctx, tex.offset(), tex.location());
 				const bool is_target =
-					guest_address == m_ctx->fb.layout.color_addresses[0] ||
-					guest_address == m_ctx->fb.layout.color_addresses[1] ||
-					guest_address == m_ctx->fb.layout.color_addresses[2] ||
-					guest_address == m_ctx->fb.layout.color_addresses[3] ||
+					guest_address == m_ctx->fb.layout.color_addresses[0] || guest_address == m_ctx->fb.layout.color_addresses[1] ||
+					guest_address == m_ctx->fb.layout.color_addresses[2] || guest_address == m_ctx->fb.layout.color_addresses[3] ||
 					guest_address == m_ctx->fb.layout.zeta_address;
 
 				const u32 remaining = (units_len < sizeof(units)) ? static_cast<u32>(sizeof(units) - units_len) : 0u;
@@ -1506,9 +1514,9 @@ u32 diagnostic_sampled_count = 0;
 					break;
 				}
 
-				const int written = std::snprintf(units + units_len, remaining,
-					" u%u=0x%x/%x/%ux%u%s", unit, guest_address, static_cast<u32>(tex.format()),
-					static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), is_target ? "/target" : "");
+				const int written =
+					std::snprintf(units + units_len, remaining, " u%u=0x%x/%x/%ux%u%s", unit, guest_address, static_cast<u32>(tex.format()),
+						static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), is_target ? "/target" : "");
 
 				if (written <= 0)
 				{
@@ -1524,25 +1532,22 @@ u32 diagnostic_sampled_count = 0;
 			}
 
 			// TODO(excise): level 3; the first draws of the run.
-			MTL_NOTE(3, "Metal 4: draw %u, command %u, primitive %u, inline %u, color 0x%x/0x%x/0x%x/0x%x fmt 0x%x, depth 0x%x fmt 0x%x, %ux%u, aa_mode %u, scissor (%u,%u,%u,%u), samples:%s",
+			MTL_NOTE(3,
+				"Metal 4: draw %u, command %u, primitive %u, inline %u, color 0x%x/0x%x/0x%x/0x%x fmt 0x%x, depth 0x%x fmt 0x%x, %ux%u, "
+			    "aa_mode %u, scissor (%u,%u,%u,%u), samples:%s",
 				diagnostic_draws, static_cast<u32>(draw_call.command), static_cast<u32>(draw_call.primitive),
-				::size32(draw_call.inline_vertex_array),
-				m_ctx->fb.layout.color_addresses[0], m_ctx->fb.layout.color_addresses[1],
-				m_ctx->fb.layout.color_addresses[2], m_ctx->fb.layout.color_addresses[3],
-				static_cast<u32>(m_ctx->fb.layout.color_format),
-				m_ctx->fb.layout.zeta_address, static_cast<u32>(m_ctx->fb.layout.depth_format),
-				static_cast<u32>(m_ctx->fb.layout.width), static_cast<u32>(m_ctx->fb.layout.height),
-				static_cast<u32>(m_ctx->fb.layout.aa_mode),
-				scissor_region.x1, scissor_region.y1, scissor_region.width(), scissor_region.height(),
-				units_len ? units : " none");
+				::size32(draw_call.inline_vertex_array), m_ctx->fb.layout.color_addresses[0], m_ctx->fb.layout.color_addresses[1],
+				m_ctx->fb.layout.color_addresses[2], m_ctx->fb.layout.color_addresses[3], static_cast<u32>(m_ctx->fb.layout.color_format),
+				m_ctx->fb.layout.zeta_address, static_cast<u32>(m_ctx->fb.layout.depth_format), static_cast<u32>(m_ctx->fb.layout.width),
+				static_cast<u32>(m_ctx->fb.layout.height), static_cast<u32>(m_ctx->fb.layout.aa_mode), scissor_region.x1, scissor_region.y1,
+				scissor_region.width(), scissor_region.height(), units_len ? units : " none");
 		}
 #endif // MTL_DEBUG_LOGS
 
 		// TODO(excise): level 3; the texture barrier count of the first draw.
 		if (diagnostic_draws == 0)
 		{
-			MTL_NOTE(3, "Metal 4: stats at draw %u, texture barriers %u",
-				diagnostic_draws, frame.textures.diagnostic_texture_barriers);
+			MTL_NOTE(3, "Metal 4: stats at draw %u, texture barriers %u", diagnostic_draws, frame.textures.diagnostic_texture_barriers);
 		}
 
 		// EXCISE-BEGIN draw-counter-advance
@@ -1577,8 +1582,7 @@ u32 diagnostic_sampled_count = 0;
 				}
 
 				if (guest_address == fbl.color_addresses[0] || guest_address == fbl.color_addresses[1] ||
-					guest_address == fbl.color_addresses[2] || guest_address == fbl.color_addresses[3] ||
-					guest_address == fbl.zeta_address)
+					guest_address == fbl.color_addresses[2] || guest_address == fbl.color_addresses[3] || guest_address == fbl.zeta_address)
 				{
 					// A unit sampling its own draw's target is the paint/reflection
 					// identity-split class.
@@ -1605,9 +1609,9 @@ u32 diagnostic_sampled_count = 0;
 					if (length && probe::dump_tex_take(length))
 					{
 						char path[512];
-						std::snprintf(path, sizeof(path), "%s/dump-tex-draw%u-unit%u-addr%x-fmt%x-%ux%u.bin",
-							probe::dump_directory(), diagnostic_current_draw, unit, guest_address, gcm_format,
-							static_cast<u32>(tex.width()), static_cast<u32>(tex.height()));
+						std::snprintf(path, sizeof(path), "%s/dump-tex-draw%u-unit%u-addr%x-fmt%x-%ux%u.bin", probe::dump_directory(),
+							diagnostic_current_draw, unit, guest_address, gcm_format, static_cast<u32>(tex.width()),
+							static_cast<u32>(tex.height()));
 
 						if (const auto* words = vm::get_super_ptr<u8>(guest_address))
 						{
@@ -1615,8 +1619,8 @@ u32 diagnostic_sampled_count = 0;
 							{
 								std::fwrite(words, 1, length, out);
 								std::fclose(out);
-								MTL_NOTE(5, "Metal 4: dump-tex draw %u unit %u path %s, %llu bytes",
-									diagnostic_current_draw, unit, path, static_cast<unsigned long long>(length));
+								MTL_NOTE(5, "Metal 4: dump-tex draw %u unit %u path %s, %llu bytes", diagnostic_current_draw, unit, path,
+									static_cast<unsigned long long>(length));
 							}
 						}
 					}
@@ -1629,8 +1633,8 @@ u32 diagnostic_sampled_count = 0;
 		// every other draw is counted and dropped, so the target after the run
 		// holds exactly the named draws' contribution.  The draw id is the one the
 		// 'draw <n>' lines and the per-draw records carry.
-		if (const auto only_draw = diagnostic_only_draw(); only_draw.set &&
-			(diagnostic_current_draw < only_draw.lo || diagnostic_current_draw > only_draw.hi))
+		if (const auto only_draw = diagnostic_only_draw();
+			only_draw.set && (diagnostic_current_draw < only_draw.lo || diagnostic_current_draw > only_draw.hi))
 		{
 			return true;
 		}
@@ -1659,9 +1663,9 @@ u32 diagnostic_sampled_count = 0;
 				}
 
 				// TODO(excise): level 3; per-event trace line.
-				MTL_NOTE(3, "Metal 4: unit %u, address 0x%x, location %u, format 0x%x, %ux%u, nonzero %u/1024",
-					unit, guest_address, static_cast<u32>(tex.location()), static_cast<u32>(tex.format()),
-					static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), nonzero);
+				MTL_NOTE(3, "Metal 4: unit %u, address 0x%x, location %u, format 0x%x, %ux%u, nonzero %u/1024", unit, guest_address,
+					static_cast<u32>(tex.location()), static_cast<u32>(tex.format()), static_cast<u32>(tex.width()),
+					static_cast<u32>(tex.height()), nonzero);
 			}
 		}
 
@@ -1759,9 +1763,9 @@ u32 diagnostic_sampled_count = 0;
 					}
 
 					char path[512];
-					std::snprintf(path, sizeof(path), "%s/sample-%u-draw%u-addr%x-fmt%x-%ux%u.bin",
-						probe::dump_directory(), diagnostic_sample_count, diagnostic_draws, guest_address, gcm_format,
-						static_cast<u32>(tex.width()), static_cast<u32>(tex.height()));
+					std::snprintf(path, sizeof(path), "%s/sample-%u-draw%u-addr%x-fmt%x-%ux%u.bin", probe::dump_directory(),
+						diagnostic_sample_count, diagnostic_draws, guest_address, gcm_format, static_cast<u32>(tex.width()),
+						static_cast<u32>(tex.height()));
 
 					if (std::FILE* out = std::fopen(path, "wb"))
 					{
@@ -1770,9 +1774,10 @@ u32 diagnostic_sampled_count = 0;
 					}
 
 					// TODO(excise): level 5; sampled byte dump.
-					MTL_NOTE(5, "Metal 4: sample %u at draw %u, address 0x%x, format 0x%x, %ux%u, bytes %u, nonzero %u of %u scanned (stride %u)",
-						diagnostic_sample_count, diagnostic_draws, guest_address, gcm_format,
-						static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), length, nonzero, scanned, stride);
+					MTL_NOTE(5,
+						"Metal 4: sample %u at draw %u, address 0x%x, format 0x%x, %ux%u, bytes %u, nonzero %u of %u scanned (stride %u)",
+						diagnostic_sample_count, diagnostic_draws, guest_address, gcm_format, static_cast<u32>(tex.width()),
+						static_cast<u32>(tex.height()), length, nonzero, scanned, stride);
 				}
 
 				// The region descriptor uses the effective pitch: a swizzled texture
@@ -1780,22 +1785,18 @@ u32 diagnostic_sampled_count = 0;
 				// The width is expressed in block units
 				// so the byte span is exact for a compressed format too.
 				const bool swizzled = !(tex.format() & CELL_GCM_TEXTURE_LN);
-				const u32 packed_pitch = rsx::get_format_packed_pitch(gcm_format,
-					static_cast<u16>(tex.width()), !tex.border_type(), swizzled);
-				const u32 effective_pitch = swizzled
-					? packed_pitch
-					: (tex.pitch() ? tex.pitch() : packed_pitch);
+				const u32 packed_pitch =
+					rsx::get_format_packed_pitch(gcm_format, static_cast<u16>(tex.width()), !tex.border_type(), swizzled);
+				const u32 effective_pitch = swizzled ? packed_pitch : (tex.pitch() ? tex.pitch() : packed_pitch);
 
 				// A diagnostics scan must not flush or invalidate the surface it
 				// describes, so it takes the read-only form of the lookup.
-				const auto overlaps = frame.cache.get_merged_texture_memory_region(frame.recorder,
-					guest_address, width_in_blocks, height_in_blocks,
-					effective_pitch, static_cast<u8>(block), rsx::surface_access::shader_read, false);
+				const auto overlaps = frame.cache.get_merged_texture_memory_region(frame.recorder, guest_address, width_in_blocks,
+					height_in_blocks, effective_pitch, static_cast<u8>(block), rsx::surface_access::shader_read, false);
 
 				// TODO(excise): level 3; per-event trace line.
-				MTL_NOTE(3, "Metal 4: store lookup for 0x%x, bound %u, overlaps %u",
-					guest_address, frame.cache.address_is_bound(guest_address) ? 1u : 0u,
-					static_cast<u32>(overlaps.size()));
+				MTL_NOTE(3, "Metal 4: store lookup for 0x%x, bound %u, overlaps %u", guest_address,
+					frame.cache.address_is_bound(guest_address) ? 1u : 0u, static_cast<u32>(overlaps.size()));
 
 				for (u32 slot = 0; slot < overlaps.size(); ++slot)
 				{
@@ -1810,13 +1811,13 @@ u32 diagnostic_sampled_count = 0;
 					// The entry the search returned, with the state test that decides
 					// whether the sampler is allowed to use it.
 					// TODO(excise): level 5; sampled byte dump.
-					MTL_NOTE(5, "Metal 4: overlap %u for 0x%x, base 0x%x, %ux%u pitch %u bpp %u, depth %u, clipped %u, reloaded %u, test %u, needs upload %u, write through %u, src %u,%u %ux%u, dst %u,%u %ux%u",
-						slot, guest_address, overlap.base_address,
-						static_cast<u32>(surface->width()), static_cast<u32>(surface->height()),
-						surface->get_rsx_pitch(), surface->get_bpp(),
-						overlap.is_depth ? 1u : 0u, overlap.is_clipped ? 1u : 0u, overlap.is_reloaded ? 1u : 0u,
-						surface->test() ? 1u : 0u, surface->needs_cpu_upload() ? 1u : 0u, surface->write_through() ? 1u : 0u,
-						static_cast<u32>(overlap.src_area.x), static_cast<u32>(overlap.src_area.y),
+					MTL_NOTE(5,
+						"Metal 4: overlap %u for 0x%x, base 0x%x, %ux%u pitch %u bpp %u, depth %u, clipped %u, reloaded %u, test %u, needs "
+					    "upload %u, write through %u, src %u,%u %ux%u, dst %u,%u %ux%u",
+						slot, guest_address, overlap.base_address, static_cast<u32>(surface->width()), static_cast<u32>(surface->height()),
+						surface->get_rsx_pitch(), surface->get_bpp(), overlap.is_depth ? 1u : 0u, overlap.is_clipped ? 1u : 0u,
+						overlap.is_reloaded ? 1u : 0u, surface->test() ? 1u : 0u, surface->needs_cpu_upload() ? 1u : 0u,
+						surface->write_through() ? 1u : 0u, static_cast<u32>(overlap.src_area.x), static_cast<u32>(overlap.src_area.y),
 						static_cast<u32>(overlap.src_area.width), static_cast<u32>(overlap.src_area.height),
 						static_cast<u32>(overlap.dst_area.x), static_cast<u32>(overlap.dst_area.y),
 						static_cast<u32>(overlap.dst_area.width), static_cast<u32>(overlap.dst_area.height));
@@ -1875,11 +1876,8 @@ u32 diagnostic_sampled_count = 0;
 		// always covers its first-use miss with the interpreter; the Metal-only
 		// "Interpreter Mode" setting that used to gate this duplicated it and is
 		// gone.
-		const bool interpreter_enabled =
-			shadermode == shader_mode::interpreter_only ||
-			shadermode == shader_mode::async_with_interpreter;
+		const bool interpreter_enabled = shadermode == shader_mode::interpreter_only || shadermode == shader_mode::async_with_interpreter;
 		const bool interpreter_only = shadermode == shader_mode::interpreter_only;
-
 
 		interpreter_request interpreted_request;
 		std::shared_ptr<const interpreter_pipeline> interpreted;
@@ -1916,8 +1914,8 @@ u32 diagnostic_sampled_count = 0;
 		// carries a bit for each only when this draw needs it.  The copy is
 		// the cache key; the shared guest program is left untouched.
 		RSXFragmentProgram fragment_key = m_ctx->program.fragment_program;
-		if (!m_device->f().native_depth_bounds &&
-			m_ctx->draw_state.depth_stencil.depth_bounds_test_enabled && frame.attachments.has_depth())
+		if (!m_device->f().native_depth_bounds && m_ctx->draw_state.depth_stencil.depth_bounds_test_enabled &&
+			frame.attachments.has_depth())
 		{
 			// The emulated test reads the *stored* depth from the depth mirror,
 			// so the draw needs a depth attachment to mirror.  With none the hardware
@@ -1938,8 +1936,7 @@ u32 diagnostic_sampled_count = 0;
 		// The guest bit can be set while the bound surface is still single-sample;
 		// a mask write on a one-sample target has no effect but still forces the
 		// shader variant and costs hidden-surface removal.
-		if (m_ctx->draw_state.multisample.msaa_enabled &&
-			m_ctx->fb.layout.aa_mode != rsx::surface_antialiasing::center_1_sample &&
+		if (m_ctx->draw_state.multisample.msaa_enabled && m_ctx->fb.layout.aa_mode != rsx::surface_antialiasing::center_1_sample &&
 			m_ctx->draw_state.multisample.sample_mask != 0xFFFF)
 		{
 			fragment_key.ctrl |= RSX_SHADER_CONTROL_SAMPLE_MASK_EMULATION;
@@ -1951,9 +1948,8 @@ u32 diagnostic_sampled_count = 0;
 		// draws has to invalidate it here or the old variant is reused.
 		// The multisampled promotion is added here rather than by the core, so
 		// it is part of what the hint must notice changing between draws.
-		const u32 emulation_bits = fragment_key.ctrl &
-			(RSX_SHADER_CONTROL_DEPTH_BOUNDS_EMULATION | RSX_SHADER_CONTROL_SAMPLE_MASK_EMULATION |
-				RSX_SHADER_CONTROL_ROP_MULTISAMPLED);
+		const u32 emulation_bits = fragment_key.ctrl & (RSX_SHADER_CONTROL_DEPTH_BOUNDS_EMULATION |
+														   RSX_SHADER_CONTROL_SAMPLE_MASK_EMULATION | RSX_SHADER_CONTROL_ROP_MULTISAMPLED);
 
 		if (emulation_bits != m_last_emulation_bits)
 		{
@@ -1963,15 +1959,10 @@ u32 diagnostic_sampled_count = 0;
 
 		const auto build_real = [&](bool allow_async)
 		{
-			const auto data = frame.programs.get_graphics_pipeline(
-				&m_ctx->program.cache_hint,
-				m_ctx->program.vertex_program,
-				fragment_key,
-				properties,
-				allow_async,
-				true,
-				shader_context{m_device->compiler(), m_device->pipeline_task_options(), &frame.jobs,
-					msl_entry_point, msl_entry_point, true, &m_device->lost_flag(), &frame.flexible_pipelines});
+			const auto data = frame.programs.get_graphics_pipeline(&m_ctx->program.cache_hint, m_ctx->program.vertex_program, fragment_key,
+				properties, allow_async, true,
+				shader_context{m_device->compiler(), m_device->pipeline_task_options(), &frame.jobs, msl_entry_point, msl_entry_point, true,
+					&m_device->lost_flag(), &frame.flexible_pipelines});
 
 			program = std::get<0>(data);
 			compiled_vertex = std::get<1>(data);
@@ -1989,8 +1980,7 @@ u32 diagnostic_sampled_count = 0;
 
 			// A miss is the compile the user is about to wait on, so the HUD hint is
 			// raised here, exactly as the Vulkan path does it.
-			if (frame.programs.check_cache_missed() && g_cfg.misc.show_shader_compilation_hint &&
-				RSX(m_ctx)->overlay_manager())
+			if (frame.programs.check_cache_missed() && g_cfg.misc.show_shader_compilation_hint && RSX(m_ctx)->overlay_manager())
 			{
 				rsx::overlays::show_shader_compile_notification();
 			}
@@ -2012,9 +2002,8 @@ u32 diagnostic_sampled_count = 0;
 			// Only a miss reaches the interpreter.  `try_get` queues a first-use
 			// library or link on the compiler and reports `pending` without
 			// waiting, so the RSX thread never stalls here.
-			if (interpreter_enabled &&
-				frame.interpreter.build_request(*m_ctx, m_ctx->program.vertex_program, fragment_key,
-					m_ctx->program.vp_metadata, m_ctx->program.fp_metadata, interpreted_request))
+			if (interpreter_enabled && frame.interpreter.build_request(*m_ctx, m_ctx->program.vertex_program, fragment_key,
+										   m_ctx->program.vp_metadata, m_ctx->program.fp_metadata, interpreted_request))
 			{
 				// The interpreter declares only the outputs it writes.  The real
 				// pipeline still sees the unmodified mask, so the trim is a copy.
@@ -2074,7 +2063,7 @@ u32 diagnostic_sampled_count = 0;
 		{
 			// TODO(excise): level 2; only the shader-failure probe reads it.
 			const bool diagnostic_failed = compiled_vertex && compiled_fragment &&
-			                    frame.jobs.permanently_failed(compiled_vertex->id, compiled_fragment->id, properties);
+			                               frame.jobs.permanently_failed(compiled_vertex->id, compiled_fragment->id, properties);
 
 			// TODO(excise): level 2; distinguish an in-flight link from a failed one.
 			if (diagnostic_failed)
@@ -2103,8 +2092,7 @@ u32 diagnostic_sampled_count = 0;
 		// A transform-constant file is relocated against the compiled vertex
 		// program.  Switching to the interpreter (or to a different compiled
 		// program) invalidates that relocation, so the next upload is full.
-		if (frame.interpreter_active != use_interpreter ||
-			(!use_interpreter && frame.compiled_vertex != compiled_vertex))
+		if (frame.interpreter_active != use_interpreter || (!use_interpreter && frame.compiled_vertex != compiled_vertex))
 		{
 			frame.transform_constants_valid = false;
 		}
@@ -2122,8 +2110,7 @@ u32 diagnostic_sampled_count = 0;
 
 		// The fragment constants are relocated against the compiled fragment
 		// program for the same reason.
-		if (frame.interpreter_active != use_interpreter ||
-			(!use_interpreter && frame.compiled_fragment != compiled_fragment))
+		if (frame.interpreter_active != use_interpreter || (!use_interpreter && frame.compiled_fragment != compiled_fragment))
 		{
 			frame.fragment_constants_valid = false;
 		}
@@ -2203,7 +2190,8 @@ u32 diagnostic_sampled_count = 0;
 				header[1] = m_ctx->program.vertex_program.entry;
 				header[2] = m_ctx->program.vertex_program.output_mask;
 				header[3] = m_ctx->register_state->two_side_light_en() ? 1u : 0u;
-				std::memcpy(static_cast<std::byte*>(block) + 16, m_ctx->program.vertex_program.data.data(), m_ctx->program.vp_metadata.ucode_length);
+				std::memcpy(static_cast<std::byte*>(block) + 16, m_ctx->program.vertex_program.data.data(),
+					m_ctx->program.vp_metadata.ucode_length);
 
 				frame.interpreter_vertex_instructions = ring.address_of(offset);
 				frame.interpreter_vertex_blocks.emplace(vertex_key, frame.interpreter_vertex_instructions);
@@ -2217,8 +2205,7 @@ u32 diagnostic_sampled_count = 0;
 
 			for (u32 unit = 0; unit < 16; ++unit)
 			{
-				if ((m_ctx->program.fp_metadata.referenced_textures_mask & (1u << unit)) &&
-					frame.fragment_textures[unit].texture._impl)
+				if ((m_ctx->program.fp_metadata.referenced_textures_mask & (1u << unit)) && frame.fragment_textures[unit].texture._impl)
 				{
 					resident |= 1u << unit;
 				}
@@ -2320,9 +2307,8 @@ u32 diagnostic_sampled_count = 0;
 		// TODO(excise): level 3; the census row of this draw.  It needs the
 		// compiled ids, which are only known after the pipeline resolves, and it
 		// runs before the draw is encoded so its first draw is this one.
-		diagnostic_census_draw(*m_ctx, diagnostic_current_draw,
-			compiled_vertex ? compiled_vertex->id : ~0u, m_ctx->program.vp_metadata.ucode_hash,
-			compiled_fragment ? compiled_fragment->id : ~0u, m_ctx->program.fp_metadata.ucode_hash,
+		diagnostic_census_draw(*m_ctx, diagnostic_current_draw, compiled_vertex ? compiled_vertex->id : ~0u,
+			m_ctx->program.vp_metadata.ucode_hash, compiled_fragment ? compiled_fragment->id : ~0u, m_ctx->program.fp_metadata.ucode_hash,
 			use_interpreter, m_ctx->fb.layout, surface);
 #endif // MTL_DEBUG_LOGS
 
@@ -2353,8 +2339,8 @@ u32 diagnostic_sampled_count = 0;
 						continue;
 					}
 
-					const auto target = utils::address_range32::start_length(m_ctx->fb.layout.color_addresses[index],
-						m_ctx->fb.layout.actual_color_pitch[index] * m_ctx->fb.layout.height);
+					const auto target = utils::address_range32::start_length(
+						m_ctx->fb.layout.color_addresses[index], m_ctx->fb.layout.actual_color_pitch[index] * m_ctx->fb.layout.height);
 
 					if (range.overlaps(target))
 					{
@@ -2364,8 +2350,8 @@ u32 diagnostic_sampled_count = 0;
 
 				if (m_ctx->fb.layout.zeta_address && m_ctx->fb.layout.actual_zeta_pitch)
 				{
-					const auto target = utils::address_range32::start_length(m_ctx->fb.layout.zeta_address,
-						m_ctx->fb.layout.actual_zeta_pitch * m_ctx->fb.layout.height);
+					const auto target = utils::address_range32::start_length(
+						m_ctx->fb.layout.zeta_address, m_ctx->fb.layout.actual_zeta_pitch * m_ctx->fb.layout.height);
 
 					if (range.overlaps(target))
 					{
@@ -2391,8 +2377,7 @@ u32 diagnostic_sampled_count = 0;
 						continue;
 					}
 
-					if (color->resource_id()._impl == resource._impl ||
-						(range.valid() && range.overlaps(color->get_memory_range())))
+					if (color->resource_id()._impl == resource._impl || (range.valid() && range.overlaps(color->get_memory_range())))
 					{
 						return true;
 					}
@@ -2400,8 +2385,7 @@ u32 diagnostic_sampled_count = 0;
 
 				if (mtl::surface* depth = frame.attachments.depth())
 				{
-					if (depth->resource_id()._impl == resource._impl ||
-						(range.valid() && range.overlaps(depth->get_memory_range())))
+					if (depth->resource_id()._impl == resource._impl || (range.valid() && range.overlaps(depth->get_memory_range())))
 					{
 						return true;
 					}
@@ -2413,8 +2397,7 @@ u32 diagnostic_sampled_count = 0;
 			for (u32 referenced = m_ctx->program.fp_metadata.referenced_textures_mask, i = 0; referenced; referenced >>= 1, ++i)
 			{
 				if ((referenced & 1) && frame.fragment_textures[i].texture._impl &&
-					conflicts(frame.fragment_textures[i].texture,
-						sampled_guest_range(m_ctx, m_ctx->register_state->fragment_textures[i])))
+					conflicts(frame.fragment_textures[i].texture, sampled_guest_range(m_ctx, m_ctx->register_state->fragment_textures[i])))
 				{
 					return true;
 				}
@@ -2423,8 +2406,7 @@ u32 diagnostic_sampled_count = 0;
 			for (u32 referenced = m_ctx->program.vp_metadata.referenced_textures_mask, i = 0; referenced; referenced >>= 1, ++i)
 			{
 				if ((referenced & 1) && frame.vertex_textures[i].texture._impl &&
-					conflicts(frame.vertex_textures[i].texture,
-						sampled_guest_range(m_ctx, m_ctx->register_state->vertex_textures[i])))
+					conflicts(frame.vertex_textures[i].texture, sampled_guest_range(m_ctx, m_ctx->register_state->vertex_textures[i])))
 				{
 					return true;
 				}
@@ -2446,8 +2428,7 @@ u32 diagnostic_sampled_count = 0;
 		// the authority.  The depth mirror above is one such close: it runs in
 		// its own encoder.  The pre-pass can fault too, so the check runs after
 		// it.
-		if (frame.encoder &&
-			static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
+		if (frame.encoder && static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
 		{
 			frame.encoder = nullptr;
 		}
@@ -2468,7 +2449,7 @@ u32 diagnostic_sampled_count = 0;
 		frame.depth_input = {};
 		frame.depth_input_direct = false;
 		if (((m_ctx->program.fragment_program.ctrl & RSX_SHADER_CONTROL_EMULATE_DEPTH_COMPARE) ||
-			(m_ctx->draw_state.depth_stencil.depth_bounds_test_enabled && !m_device->f().native_depth_bounds)) &&
+				(m_ctx->draw_state.depth_stencil.depth_bounds_test_enabled && !m_device->f().native_depth_bounds)) &&
 			frame.attachments.has_depth())
 		{
 			mtl::surface* depth_surface = frame.attachments.depth();
@@ -2486,7 +2467,7 @@ u32 diagnostic_sampled_count = 0;
 			// write, so the read needs no copy and costs no pass split.
 			const auto force_depth_mirror = []()
 			{
-				// EXCISE-BEGIN force-depth-mirror allow-control-flow: the preset reads the switch; release keeps the direct read
+			// EXCISE-BEGIN force-depth-mirror allow-control-flow: the preset reads the switch; release keeps the direct read
 #if MTL_DIAGNOSTICS
 				if (std::getenv("MTL_FORCE_DEPTH_MIRROR"))
 				{
@@ -2497,8 +2478,7 @@ u32 diagnostic_sampled_count = 0;
 				return false;
 			};
 
-			if (!force_depth_mirror() &&
-				!m_ctx->draw_state.depth_stencil.depth_write_enabled &&
+			if (!force_depth_mirror() && !m_ctx->draw_state.depth_stencil.depth_write_enabled &&
 				!depth_surface->depth_written_in_pass(target_pass))
 			{
 				// Memory equals the tile only while the pass loaded depth and
@@ -2511,13 +2491,13 @@ u32 diagnostic_sampled_count = 0;
 				// one could leave slot 50 unbound while the shader still emitted the
 				// fetch, which reads unit 0 or zero.
 				MTL::SamplerState* sampler = frame.samplers.get(stencil_mirror_sampler());
-				frame.depth_input = { depth_surface->resource_id(), sampler ? sampler->gpuResourceID() : MTL::ResourceID{} };
+				frame.depth_input = {depth_surface->resource_id(), sampler ? sampler->gpuResourceID() : MTL::ResourceID{}};
 				frame.depth_input_direct = true;
 			}
 			else
 			{
 				const bool will_copy = !depth_surface->depth_mirror_is_current() &&
-					!(depth_surface->depth_mirror_pass() == current_pass && depth_surface->depth_mirror_ready());
+				                       !(depth_surface->depth_mirror_pass() == current_pass && depth_surface->depth_mirror_ready());
 				// A copy closes the current encoder, so the pass that follows is
 				// the next serial; a draw that joins the open pass keeps the
 				// current one.
@@ -2526,8 +2506,7 @@ u32 diagnostic_sampled_count = 0;
 				const MTL::ResourceID mirror = depth_surface->mirror_depth(frame.recorder, mirror_pass);
 
 				// The copy ran in its own encoder, so the open pass (if any) is gone.
-				if (frame.encoder &&
-					static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
+				if (frame.encoder && static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
 				{
 					frame.encoder = nullptr;
 				}
@@ -2544,7 +2523,7 @@ u32 diagnostic_sampled_count = 0;
 				}
 
 				MTL::SamplerState* sampler = frame.samplers.get(stencil_mirror_sampler());
-				frame.depth_input = { mirror, sampler ? sampler->gpuResourceID() : MTL::ResourceID{} };
+				frame.depth_input = {mirror, sampler ? sampler->gpuResourceID() : MTL::ResourceID{}};
 			}
 		}
 
@@ -2639,9 +2618,8 @@ u32 diagnostic_sampled_count = 0;
 			static u32 diagnostic_draw_serial = 0;
 			++diagnostic_draw_serial;
 
-			MTL_NOTE(2, "Metal 4: draw %u encoder %p stamp %u slot %u frame.encoder %p opened %u absorbed %u",
-				diagnostic_draw_serial, static_cast<void*>(encoder), frame.encoder_stamp,
-				frame.recorder.slot(), static_cast<void*>(frame.encoder),
+			MTL_NOTE(2, "Metal 4: draw %u encoder %p stamp %u slot %u frame.encoder %p opened %u absorbed %u", diagnostic_draw_serial,
+				static_cast<void*>(encoder), frame.encoder_stamp, frame.recorder.slot(), static_cast<void*>(frame.encoder),
 				policy.absorbs() ? 0u : 1u, policy.absorbs() ? 1u : 0u);
 		}
 		// EXCISE-END encoder-provenance-draw-trace
@@ -2651,7 +2629,7 @@ u32 diagnostic_sampled_count = 0;
 		// front of it and needs no such edge.
 		if (frame.depth_input.texture._impl && !frame.depth_input_direct)
 		{
-			emit_queue_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageFragment, MTL4::VisibilityOptionDevice, true });
+			emit_queue_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageFragment, MTL4::VisibilityOptionDevice, true});
 		}
 
 		MTL::RenderPipelineState* const pipeline = use_interpreter ? interpreted->state : program->state;
@@ -2672,7 +2650,8 @@ u32 diagnostic_sampled_count = 0;
 			frame.recorder.retain_pipeline(pipeline);
 		}
 
-		auto encoder_state = capture_encoder_state(*m_ctx, !!(m_ctx->program.fragment_program.ctrl & RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE), &RSX(m_ctx)->resolution_scaling_config);
+		auto encoder_state = capture_encoder_state(*m_ctx,
+			!!(m_ctx->program.fragment_program.ctrl & RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE), &RSX(m_ctx)->resolution_scaling_config);
 
 		// A framebufferless draw has no depth buffer, so there is nothing to test:
 		// the fragment passes, which is what a backend whose pass has no depth
@@ -2687,11 +2666,10 @@ u32 diagnostic_sampled_count = 0;
 			encoder_state.depth_bounds_max = 1.0f;
 		}
 
-		MTL::ScissorRect scissor = build_scissor_rect(scissor_region.x1, scissor_region.y1, scissor_region.x1 + scissor_region.width(), scissor_region.y1 + scissor_region.height(), encoder_state.raster_width, encoder_state.raster_height);
-		apply_encoder_state(encoder, encoder_state, scissor, frame.depth_cache,
-			m_device->f().native_depth_bounds,
-			fresh_encoder ? nullptr : &frame.last_encoder_state,
-			fresh_encoder ? nullptr : &frame.last_scissor);
+		MTL::ScissorRect scissor = build_scissor_rect(scissor_region.x1, scissor_region.y1, scissor_region.x1 + scissor_region.width(),
+			scissor_region.y1 + scissor_region.height(), encoder_state.raster_width, encoder_state.raster_height);
+		apply_encoder_state(encoder, encoder_state, scissor, frame.depth_cache, m_device->f().native_depth_bounds,
+			fresh_encoder ? nullptr : &frame.last_encoder_state, fresh_encoder ? nullptr : &frame.last_scissor);
 
 		frame.state_encoder = encoder;
 		frame.last_encoder_state = encoder_state;
@@ -2723,19 +2701,20 @@ u32 diagnostic_sampled_count = 0;
 		if (probe::at_least(5))
 		{
 			frame.current_pipeline_state = use_interpreter ? interpreted->state : program->state;
-			frame.current_pipeline_key = static_cast<u32>(m_ctx->program.vp_metadata.ucode_hash ^ (m_ctx->program.fp_metadata.ucode_hash * 0x9e3779b1ull));
+			frame.current_pipeline_key =
+				static_cast<u32>(m_ctx->program.vp_metadata.ucode_hash ^ (m_ctx->program.fp_metadata.ucode_hash * 0x9e3779b1ull));
 			frame.current_vp_id = frame.compiled_vertex ? frame.compiled_vertex->id : 0;
 			frame.current_fp_id = frame.compiled_fragment ? frame.compiled_fragment->id : 0;
 
-			const MTL::Viewport viewport = build_viewport(encoder_state.raster_width, encoder_state.raster_height,
-				0.0, 1.0);
+			const MTL::Viewport viewport = build_viewport(encoder_state.raster_width, encoder_state.raster_height, 0.0, 1.0);
 
 			frame.current_viewport[0] = static_cast<f32>(viewport.originX);
 			frame.current_viewport[1] = static_cast<f32>(viewport.originY);
 			frame.current_viewport[2] = static_cast<f32>(viewport.width);
 			frame.current_viewport[3] = static_cast<f32>(viewport.height);
 			frame.current_blend_hash = hash_blend_state(capture_blend_state(*m_ctx));
-			frame.current_depth_hash = static_cast<u32>(hash_depth_stencil_state(capture_depth_stencil_state(m_ctx->draw_state.depth_stencil)));
+			frame.current_depth_hash =
+				static_cast<u32>(hash_depth_stencil_state(capture_depth_stencil_state(m_ctx->draw_state.depth_stencil)));
 			frame.current_raster_hash = hash_raster_state(capture_raster_state(*m_ctx));
 		}
 #endif // MTL_DEBUG_LOGS
@@ -2767,9 +2746,9 @@ u32 diagnostic_sampled_count = 0;
 		// TODO(excise): level 2; the coordinate audit.  The clip size against the
 		// attachment, and the raster modes, decide whether geometry lands as the
 		// title drew it (area A and area C of the design).
-		MTL_PROBE_LATCH(2, encoder_state.clip_width == m_ctx->fb.layout.width &&
-			encoder_state.clip_height == m_ctx->fb.layout.height
-			? "audit/clip matches target" : "audit/clip mismatches target");
+		MTL_PROBE_LATCH(2, encoder_state.clip_width == m_ctx->fb.layout.width && encoder_state.clip_height == m_ctx->fb.layout.height ?
+							   "audit/clip matches target" :
+							   "audit/clip mismatches target");
 		MTL_PROBE_HISTOGRAM(2, "audit fill mode", static_cast<u32>(encoder_state.fill_mode), "triangle fill mode");
 		MTL_PROBE_HISTOGRAM(2, "audit cull mode", static_cast<u32>(encoder_state.cull_mode), "cull mode");
 		MTL_PROBE_HISTOGRAM(2, "audit winding", static_cast<u32>(encoder_state.winding), "winding");
@@ -2785,10 +2764,11 @@ u32 diagnostic_sampled_count = 0;
 
 		if (diagnostic_viewport_due)
 		{
-			const MTL::Viewport viewport = build_viewport(encoder_state.raster_width, encoder_state.raster_height,
-				0.0, 1.0);
+			const MTL::Viewport viewport = build_viewport(encoder_state.raster_width, encoder_state.raster_height, 0.0, 1.0);
 
-			MTL_NOTE(3, "Metal 4: viewport %u, origin %.1f %.1f size %.1f %.1f z %.4f %.4f, scissor %u %u %ux%u, clip %ux%u, cull %u winding %u fill %u depthclip %u",
+			MTL_NOTE(3,
+				"Metal 4: viewport %u, origin %.1f %.1f size %.1f %.1f z %.4f %.4f, scissor %u %u %ux%u, clip %ux%u, cull %u winding %u "
+			    "fill %u depthclip %u",
 				diagnostic_viewports, viewport.originX, viewport.originY, viewport.width, viewport.height, viewport.znear, viewport.zfar,
 				static_cast<u32>(scissor.x), static_cast<u32>(scissor.y), static_cast<u32>(scissor.width), static_cast<u32>(scissor.height),
 				static_cast<u32>(encoder_state.clip_width), static_cast<u32>(encoder_state.clip_height),
@@ -2835,37 +2815,39 @@ u32 diagnostic_sampled_count = 0;
 			thread_local std::vector<std::byte> lookup_scratch;
 			thread_local std::vector<std::byte> constants_scratch;
 
-			rsx::io_buffer lookup([&](usz size) -> std::tuple<void*, usz>
-			{
-				s32* block = frame.constants.alloc_instancing_lookup(static_cast<u32>(size / sizeof(s32)));
-
-				if (!block)
+			rsx::io_buffer lookup(
+				[&](usz size) -> std::tuple<void*, usz>
 				{
-					note_draw_dropped("instancing");
-					frame.draw_dropped = true;
-					lookup_scratch.resize(size);
-					return { lookup_scratch.data(), size };
-				}
+					s32* block = frame.constants.alloc_instancing_lookup(static_cast<u32>(size / sizeof(s32)));
 
-				frame.instancing_lookup = frame.constants.instancing_lookup_address();
-				return { block, size };
-			});
+					if (!block)
+					{
+						note_draw_dropped("instancing");
+						frame.draw_dropped = true;
+						lookup_scratch.resize(size);
+						return {lookup_scratch.data(), size};
+					}
 
-			rsx::io_buffer constants([&](usz size) -> std::tuple<void*, usz>
-			{
-				vec4_block* block = frame.constants.alloc_instancing_constants(static_cast<u32>(size / sizeof(vec4_block)));
+					frame.instancing_lookup = frame.constants.instancing_lookup_address();
+					return {block, size};
+				});
 
-				if (!block)
+			rsx::io_buffer constants(
+				[&](usz size) -> std::tuple<void*, usz>
 				{
-					note_draw_dropped("instancing");
-					frame.draw_dropped = true;
-					constants_scratch.resize(size);
-					return { constants_scratch.data(), size };
-				}
+					vec4_block* block = frame.constants.alloc_instancing_constants(static_cast<u32>(size / sizeof(vec4_block)));
 
-				frame.instancing_constants = frame.constants.instancing_constants_address();
-				return { block, size };
-			});
+					if (!block)
+					{
+						note_draw_dropped("instancing");
+						frame.draw_dropped = true;
+						constants_scratch.resize(size);
+						return {constants_scratch.data(), size};
+					}
+
+					frame.instancing_constants = frame.constants.instancing_constants_address();
+					return {block, size};
+				});
 
 			// A null program asks for a full re-upload, which is always correct
 			// The compiled program supplies the
@@ -2944,8 +2926,7 @@ u32 diagnostic_sampled_count = 0;
 						const u32 guest_address = rsx::get_address(m_ctx, tex.offset(), tex.location());
 						const u64 image = frame.fragment_textures[unit].texture._impl;
 						units_len += std::snprintf(units + units_len, units_len < std::size(units) ? std::size(units) - units_len : 0,
-							" u%u=0x%x/%ux%u/id0x%llx", unit, guest_address,
-							static_cast<u32>(tex.width()), static_cast<u32>(tex.height()),
+							" u%u=0x%x/%ux%u/id0x%llx", unit, guest_address, static_cast<u32>(tex.width()), static_cast<u32>(tex.height()),
 							static_cast<unsigned long long>(image));
 
 						if (units_len >= std::size(units))
@@ -2955,14 +2936,15 @@ u32 diagnostic_sampled_count = 0;
 						}
 					}
 
-					MTL_NOTE(3, "Metal 4: quad %u, draw %u, fp 0x%llx, vp 0x%llx, primitive %u, count %u, blend 0x%02x, coverage %llu%%, scissor (%u,%u,%u,%u), units:%s",
+					MTL_NOTE(3,
+						"Metal 4: quad %u, draw %u, fp 0x%llx, vp 0x%llx, primitive %u, count %u, blend 0x%02x, coverage %llu%%, scissor "
+					    "(%u,%u,%u,%u), units:%s",
 						diagnostic_quads_logged, diagnostic_current_draw,
 						static_cast<unsigned long long>(m_ctx->program.fp_metadata.ucode_hash),
-						static_cast<unsigned long long>(m_ctx->program.vp_metadata.ucode_hash),
-						static_cast<u32>(draw_call.primitive), elements, properties.blend.enable_mask, covered,
-						static_cast<u32>(scissor_region.x1), static_cast<u32>(scissor_region.y1),
-						static_cast<u32>(scissor_region.width()), static_cast<u32>(scissor_region.height()),
-						units_len ? units : " none");
+						static_cast<unsigned long long>(m_ctx->program.vp_metadata.ucode_hash), static_cast<u32>(draw_call.primitive),
+						elements, properties.blend.enable_mask, covered, static_cast<u32>(scissor_region.x1),
+						static_cast<u32>(scissor_region.y1), static_cast<u32>(scissor_region.width()),
+						static_cast<u32>(scissor_region.height()), units_len ? units : " none");
 				}
 			}
 		}
@@ -2987,8 +2969,7 @@ u32 diagnostic_sampled_count = 0;
 			{
 				draw_call.end();
 			}
-		}
-		while (draw_call.next());
+		} while (draw_call.next());
 
 		// The pre-pass resolved every guest range, so nothing inside the pass can
 		// have ended the encoder and forced a restart.  A non-zero delta means a
@@ -3018,9 +2999,8 @@ u32 diagnostic_sampled_count = 0;
 #if MTL_DEBUG_LOGS
 		// The first-draw close is a diagnostic too; at the default probe
 		// level the pass stays open, so the render path is the shipped one.
-		const bool close_for_diagnostics = probe::tape_depth()
-			|| diagnostic_capture_active()
-			|| (probe::at_least(3) && diagnostic_draws < 24);
+		const bool close_for_diagnostics =
+			probe::tape_depth() || diagnostic_capture_active() || (probe::at_least(3) && diagnostic_draws < 24);
 #else
 		constexpr bool close_for_diagnostics = false;
 #endif
@@ -3040,9 +3020,8 @@ u32 diagnostic_sampled_count = 0;
 			for (u32 binding = 0; binding < diagnostic_feedback_binding_count; ++binding)
 			{
 				const auto& entry = diagnostic_feedback_bindings[binding];
-				diagnostic_tape_copy(frame.recorder, frame.resources, entry.image,
-					entry.address, entry.draw, entry.unit, diagnostic_frame_index,
-					binding + 1, false, entry.copy);
+				diagnostic_tape_copy(frame.recorder, frame.resources, entry.image, entry.address, entry.draw, entry.unit,
+					diagnostic_frame_index, binding + 1, false, entry.copy);
 			}
 		}
 
@@ -3068,10 +3047,8 @@ u32 diagnostic_sampled_count = 0;
 					if (diagnostic_window_probes == 0)
 					{
 						MTL_NOTE(5, "Metal 4: pixel probe target frame %llu, address 0x%x, %ux%u, format %u, pass colour attachments %u",
-							static_cast<unsigned long long>(diagnostic_frame_index), target->base_addr,
-							target->width(), target->height(),
-							static_cast<u32>(target->pixel_format()),
-							frame.attachments.color_count());
+							static_cast<unsigned long long>(diagnostic_frame_index), target->base_addr, target->width(), target->height(),
+							static_cast<u32>(target->pixel_format()), frame.attachments.color_count());
 					}
 
 					++diagnostic_pixel_probes;
@@ -3083,8 +3060,8 @@ u32 diagnostic_sampled_count = 0;
 					diagnostic_patch_observation observations[8] = {};
 					u32 observation_count = 0;
 
-					probe_frame_pixels(frame.recorder, frame.resources, target->value(), probe_serial, probe_fp, probe_vp,
-						observations, &observation_count);
+					probe_frame_pixels(frame.recorder, frame.resources, target->value(), probe_serial, probe_fp, probe_vp, observations,
+						&observation_count);
 
 					// TODO(excise): level 5; the draw that introduces the defect.
 					// A sudden rise in the patch's pure-black count is the
@@ -3105,8 +3082,9 @@ u32 diagnostic_sampled_count = 0;
 
 						diagnostic_black_count += observation.black;
 
-						const u32 previous = diagnostic_patch_previous_address[rect_index] == target->base_addr
-							? diagnostic_patch_previous_black[rect_index] : observation.black;
+						const u32 previous = diagnostic_patch_previous_address[rect_index] == target->base_addr ?
+						                         diagnostic_patch_previous_black[rect_index] :
+						                         observation.black;
 
 						diagnostic_patch_previous_black[rect_index] = observation.black;
 						diagnostic_patch_previous_address[rect_index] = target->base_addr;
@@ -3120,16 +3098,15 @@ u32 diagnostic_sampled_count = 0;
 
 						++diagnostic_black_patch_dumps;
 
-						MTL_NOTE(2, "Metal 4: black patch draw %u rect %u %u,%u %ux%u, fp 0x%llx vp 0x%llx, black %u -> %u of %u, opaque %u, target 0x%x %ux%u fmt %u",
-							probe_serial, rect_index, observation.x, observation.y,
-							observation.width, observation.height, probe_fp, probe_vp,
-							previous, observation.black, observation.pixels, observation.opaque,
-							target->base_addr, target->width(), target->height(),
-							static_cast<u32>(target->pixel_format()));
+						MTL_NOTE(2,
+							"Metal 4: black patch draw %u rect %u %u,%u %ux%u, fp 0x%llx vp 0x%llx, black %u -> %u of %u, opaque %u, "
+						    "target 0x%x %ux%u fmt %u",
+							probe_serial, rect_index, observation.x, observation.y, observation.width, observation.height, probe_fp,
+							probe_vp, previous, observation.black, observation.pixels, observation.opaque, target->base_addr,
+							target->width(), target->height(), static_cast<u32>(target->pixel_format()));
 
 						// The target as the draw left it.
-						dump_host_image(frame.recorder, frame.resources, target->value(), "black-target",
-							probe_serial, target->base_addr);
+						dump_host_image(frame.recorder, frame.resources, target->value(), "black-target", probe_serial, target->base_addr);
 
 						// Every image the draw sampled.  A black region in one of
 						// these is the source; a clean set means the shader made it.
@@ -3151,8 +3128,8 @@ u32 diagnostic_sampled_count = 0;
 								continue;
 							}
 
-							dump_host_image(frame.recorder, frame.resources, sampled, "black-sample",
-								probe_serial * 16u + unit, static_cast<u32>(descriptor->ref_address));
+							dump_host_image(frame.recorder, frame.resources, sampled, "black-sample", probe_serial * 16u + unit,
+								static_cast<u32>(descriptor->ref_address));
 							++dumped;
 						}
 					}
@@ -3182,16 +3159,17 @@ u32 diagnostic_sampled_count = 0;
 				}
 
 				// TODO(excise): level 5; sampled byte dump.
-				MTL_NOTE(5, "Metal 4: target %u guest bytes, address 0x%x, %ux%u, nonzero %u/1024",
-					diagnostic_draws, guest_address, static_cast<u32>(target->value()->width()), static_cast<u32>(target->value()->height()), nonzero);
+				MTL_NOTE(5, "Metal 4: target %u guest bytes, address 0x%x, %ux%u, nonzero %u/1024", diagnostic_draws, guest_address,
+					static_cast<u32>(target->value()->width()), static_cast<u32>(target->value()->height()), nonzero);
 
 				// TODO(excise): level 5; sampled byte dump.
-				MTL_NOTE(5, "Metal 4: target %u, address 0x%x, resolve surface %s",
-					diagnostic_draws, guest_address, target->resolve_surface ? "present" : "absent");
+				MTL_NOTE(5, "Metal 4: target %u, address 0x%x, resolve surface %s", diagnostic_draws, guest_address,
+					target->resolve_surface ? "present" : "absent");
 
 				if (target->resolve_surface)
 				{
-					dump_host_image(frame.recorder, frame.resources, target->resolve_surface->value(), "resolve", diagnostic_draws, guest_address);
+					dump_host_image(
+						frame.recorder, frame.resources, target->resolve_surface->value(), "resolve", diagnostic_draws, guest_address);
 					diagnostic_image_dumped();
 				}
 			}
@@ -3202,26 +3180,24 @@ u32 diagnostic_sampled_count = 0;
 		// TODO(excise): level 5; the world draw's own output.  The world family is
 		// the one that renders dark, so its target is read back immediately after
 		// the draw that wrote it, independent of the 200-draw stride above.
-		if (diagnostic_capture_active() && diagnostic_world_target_dumps < 8 &&
-			m_ctx->program.fragment_program.ucode_length >= 3000 && diagnostic_image_dump_allowed())
+		if (diagnostic_capture_active() && diagnostic_world_target_dumps < 8 && m_ctx->program.fragment_program.ucode_length >= 3000 &&
+			diagnostic_image_dump_allowed())
 		{
 			if (auto* target = frame.attachments.color(0))
 			{
 				++diagnostic_world_target_dumps;
-				dump_host_image(frame.recorder, frame.resources, target->value(), "world-target",
-					diagnostic_draws, target->base_addr);
+				dump_host_image(frame.recorder, frame.resources, target->value(), "world-target", diagnostic_draws, target->base_addr);
 				diagnostic_image_dumped();
 
 				if (target->resolve_surface)
 				{
-					dump_host_image(frame.recorder, frame.resources, target->resolve_surface->value(),
-						"world-resolve", diagnostic_draws, target->base_addr);
+					dump_host_image(frame.recorder, frame.resources, target->resolve_surface->value(), "world-resolve", diagnostic_draws,
+						target->base_addr);
 					diagnostic_image_dumped();
 				}
 
-				MTL_NOTE(5, "Metal 4: world target draw %u fp %u target 0x%x %ux%u fmt 0x%x samples %u resolve %s",
-					diagnostic_draws, frame.current_fp_id, target->base_addr,
-					target->width(), target->height(), static_cast<u32>(target->pixel_format()),
+				MTL_NOTE(5, "Metal 4: world target draw %u fp %u target 0x%x %ux%u fmt 0x%x samples %u resolve %s", diagnostic_draws,
+					frame.current_fp_id, target->base_addr, target->width(), target->height(), static_cast<u32>(target->pixel_format()),
 					target->value()->sampleCount(), target->resolve_surface ? "present" : "absent");
 			}
 		}
@@ -3235,6 +3211,6 @@ u32 diagnostic_sampled_count = 0;
 
 		return true;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

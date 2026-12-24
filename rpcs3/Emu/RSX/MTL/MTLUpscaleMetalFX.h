@@ -13,7 +13,7 @@ namespace MTL
 	class Device;
 	class Fence;
 	class Texture;
-}
+} // namespace MTL
 
 namespace MTL4
 {
@@ -53,10 +53,10 @@ namespace mtl
 			friend constexpr bool operator==(const scaler_key&, const scaler_key&) = default;
 		};
 
-		constexpr scaler_key make_scaler_key(u32 input_width, u32 input_height,
-			u32 output_width, u32 output_height, u32 color_format, u32 output_format) noexcept
+		constexpr scaler_key make_scaler_key(
+			u32 input_width, u32 input_height, u32 output_width, u32 output_height, u32 color_format, u32 output_format) noexcept
 		{
-			return { input_width, input_height, output_width, output_height, color_format, output_format };
+			return {input_width, input_height, output_width, output_height, color_format, output_format};
 		}
 
 		// MetalFX Spatial is an enlargement filter.  Both axes must grow; a
@@ -69,18 +69,14 @@ namespace mtl
 		// Everything the pass needs that is not a Metal object: a plain
 		// single-sample 2D source, non-zero extents, and a content rectangle that
 		// lies inside the input image.
-		constexpr bool can_upscale(bool single_sample_2d, bool has_source,
-			u32 input_width, u32 input_height,
-			u32 input_content_width, u32 input_content_height,
-			u32 output_width, u32 output_height) noexcept
+		constexpr bool can_upscale(bool single_sample_2d, bool has_source, u32 input_width, u32 input_height, u32 input_content_width,
+			u32 input_content_height, u32 output_width, u32 output_height) noexcept
 		{
-			return single_sample_2d && has_source &&
-				compute::valid_extent(input_width, input_height) &&
-				input_content_width && input_content_height &&
-				input_content_width <= input_width && input_content_height <= input_height &&
-				compute::valid_extent(output_width, output_height);
+			return single_sample_2d && has_source && compute::valid_extent(input_width, input_height) && input_content_width &&
+			       input_content_height && input_content_width <= input_width && input_content_height <= input_height &&
+			       compute::valid_extent(output_width, output_height);
 		}
-	}
+	} // namespace metalfx
 
 	// MetalFX spatial upscaling of the presented image, corresponding to the
 	// `output_scaling = metalfx` mode.  Scalers are keyed by input/output extent
@@ -98,8 +94,8 @@ namespace mtl
 		// the scaler's input extent is the source image's full size.  The
 		// returned image belongs to this pass and stays valid until the next call
 		// with a different size or format.
-		MTL::Texture* run(command_recorder& recorder, MTL::Texture* source,
-			u32 input_content_width, u32 input_content_height, u32 width, u32 height);
+		MTL::Texture* run(
+			command_recorder& recorder, MTL::Texture* source, u32 input_content_width, u32 input_content_height, u32 width, u32 height);
 
 	private:
 		struct scaler_entry
@@ -117,8 +113,7 @@ namespace mtl
 			u64 retire_serial = 0;
 		};
 
-		MTL4FX::SpatialScaler* acquire_scaler(u32 format,
-			u32 input_width, u32 input_height, u32 output_width, u32 output_height);
+		MTL4FX::SpatialScaler* acquire_scaler(u32 format, u32 input_width, u32 input_height, u32 output_width, u32 output_height);
 		MTL::Texture* ensure_output(u32 format, u32 width, u32 height, u64 required_usage);
 		void collect_retired();
 
@@ -137,6 +132,6 @@ namespace mtl
 		u32 m_output_height = 0;
 		u64 m_output_usage = 0;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

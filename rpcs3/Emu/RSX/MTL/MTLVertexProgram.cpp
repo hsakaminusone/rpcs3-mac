@@ -20,26 +20,25 @@ namespace mtl
 {
 	int varying_location(std::string_view name)
 	{
-		static constexpr std::pair<std::string_view, int> table[] =
-		{
-			{ "tc0", 0 },
-			{ "tc1", 1 },
-			{ "tc2", 2 },
-			{ "tc3", 3 },
-			{ "tc4", 4 },
-			{ "tc5", 5 },
-			{ "tc6", 6 },
-			{ "tc7", 7 },
-			{ "tc8", 8 },
-			{ "tc9", 9 },
-			{ "diff_color", 10 },
-			{ "diff_color1", 11 },
-			{ "spec_color", 12 },
-			{ "spec_color1", 13 },
-			{ "fog_c", 14 },
-			{ "fogc", 14 },
-			{ "usr", 15 },
-			{ "depth_range", 17 },
+		static constexpr std::pair<std::string_view, int> table[] = {
+			{"tc0", 0},
+			{"tc1", 1},
+			{"tc2", 2},
+			{"tc3", 3},
+			{"tc4", 4},
+			{"tc5", 5},
+			{"tc6", 6},
+			{"tc7", 7},
+			{"tc8", 8},
+			{"tc9", 9},
+			{"diff_color", 10},
+			{"diff_color1", 11},
+			{"spec_color", 12},
+			{"spec_color1", 13},
+			{"fog_c", 14},
+			{"fogc", 14},
+			{"usr", 15},
+			{"depth_range", 17},
 		};
 
 		for (const auto& entry : table)
@@ -79,8 +78,7 @@ namespace mtl
 	}
 
 	MTLVertexDecompilerThread::MTLVertexDecompilerThread(const RSXVertexProgram& prog, std::string& shader)
-		: VertexProgramDecompiler(prog)
-		, m_shader(shader)
+		: VertexProgramDecompiler(prog), m_shader(shader)
 	{
 		// Bound the generated branch loop for every Metal program.  The
 		// shared decompiler keeps upstream's unbounded `while (true)` unless a
@@ -110,52 +108,49 @@ namespace mtl
 
 	void MTLVertexDecompilerThread::insertHeader(std::stringstream& OS)
 	{
-		OS <<
-			"#version 450\n\n"
-			"#extension GL_EXT_scalar_block_layout : require\n"
-			"#extension GL_EXT_uniform_buffer_unsized_array : require\n"
-			"#extension GL_ARB_separate_shader_objects : enable\n\n";
+		OS << "#version 450\n\n"
+			  "#extension GL_EXT_scalar_block_layout : require\n"
+			  "#extension GL_EXT_uniform_buffer_unsized_array : require\n"
+			  "#extension GL_ARB_separate_shader_objects : enable\n\n";
 
 		glsl::insert_subheader_block(OS);
 
 		// The draw-parameters heap and the vertex context are indexed through the
 		// substituted draw-parameters push constant.
-		OS <<
-			"#define get_draw_params() draw_parameters[draw_parameters_offset]\n"
-			"#define vs_context_offset get_draw_params().vs_context_offset\n"
-			"#define get_vertex_context() vertex_contexts[vs_context_offset]\n"
-			"#define get_user_clip_config() get_vertex_context().user_clip_configuration_bits\n\n";
+		OS << "#define get_draw_params() draw_parameters[draw_parameters_offset]\n"
+			  "#define vs_context_offset get_draw_params().vs_context_offset\n"
+			  "#define get_vertex_context() vertex_contexts[vs_context_offset]\n"
+			  "#define get_user_clip_config() get_vertex_context().user_clip_configuration_bits\n\n";
 
-		OS <<
-			"layout(std430, set=0, binding=" << vertex_context_slot << ") uniform VertexContextBuffer\n"
-			"{\n"
-			"	vertex_context_t vertex_contexts[];\n"
-			"};\n\n";
+		OS << "layout(std430, set=0, binding=" << vertex_context_slot
+		   << ") uniform VertexContextBuffer\n"
+			  "{\n"
+			  "	vertex_context_t vertex_contexts[];\n"
+			  "};\n\n";
 
-		OS <<
-			"layout(std430, set=0, binding=" << vertex_draw_parameters_slot << ") readonly restrict buffer DrawParametersBuffer\n"
-			"{\n"
-			"	draw_parameters_t draw_parameters[];\n"
-			"};\n\n";
+		OS << "layout(std430, set=0, binding=" << vertex_draw_parameters_slot
+		   << ") readonly restrict buffer DrawParametersBuffer\n"
+			  "{\n"
+			  "	draw_parameters_t draw_parameters[];\n"
+			  "};\n\n";
 
 		// Hardware conditional render.  The argument table binds this slot to
 		// the query's visibility counter while a conditional region is active and
 		// to a word of all ones otherwise, so the branch below is a single load in
 		// the common case.  This is the same emulation VK uses when it has no
 		// native conditional rendering.
-		OS <<
-			"layout(std430, set=0, binding=" << conditional_render_predicate_slot << ") readonly restrict buffer ConditionalRenderBuffer\n"
-			"{\n"
-			"\tuint cr_predicate_value;\n"
-			"};\n\n";
+		OS << "layout(std430, set=0, binding=" << conditional_render_predicate_slot
+		   << ") readonly restrict buffer ConditionalRenderBuffer\n"
+			  "{\n"
+			  "\tuint cr_predicate_value;\n"
+			  "};\n\n";
 
 		// MSL has no push constants; the translation stage maps this block onto
 		// the substituted slot vertex_draw_params_slot.
-		OS <<
-			"layout(push_constant) uniform push_constants_block\n"
-			"{\n"
-			"	uint draw_parameters_offset;\n"
-			"};\n\n";
+		OS << "layout(push_constant) uniform push_constants_block\n"
+			  "{\n"
+			  "	uint draw_parameters_offset;\n"
+			  "};\n\n";
 	}
 
 	void MTLVertexDecompilerThread::insertInputs(std::stringstream& OS, const std::vector<ParamType>&)
@@ -188,12 +183,14 @@ namespace mtl
 					OS << "	int constants_addressing_lookup[];\n";
 					OS << "};\n\n";
 
-					OS << "layout(std430, set=0, binding=" << instancing_constants_slot << ") readonly restrict buffer VertexConstantsBuffer\n";
+					OS << "layout(std430, set=0, binding=" << instancing_constants_slot
+					   << ") readonly restrict buffer VertexConstantsBuffer\n";
 					OS << "{\n";
 					OS << "	vec4 instanced_constants_array[];\n";
 					OS << "};\n\n";
 
-					OS << "#define CONSTANTS_ARRAY_LENGTH " << (properties.has_indexed_constants ? 468 : ::size32(m_constant_ids)) << "\n\n";
+					OS << "#define CONSTANTS_ARRAY_LENGTH " << (properties.has_indexed_constants ? 468 : ::size32(m_constant_ids))
+					   << "\n\n";
 					continue;
 				}
 
@@ -215,7 +212,8 @@ namespace mtl
 					samplerType = "sampler2DMS";
 				}
 
-				OS << "layout(set=0, binding=" << (vertex_textures_slot + static_cast<u32>(id)) << ") uniform " << samplerType << " " << PI.name << ";\n";
+				OS << "layout(set=0, binding=" << (vertex_textures_slot + static_cast<u32>(id)) << ") uniform " << samplerType << " "
+				   << PI.name << ";\n";
 			}
 		}
 	}
@@ -239,8 +237,7 @@ namespace mtl
 
 		const char* clip_distance_varying(int plane)
 		{
-			static constexpr const char* targets[] =
-			{
+			static constexpr const char* targets[] = {
 				"mtl_clip_distance0.x",
 				"mtl_clip_distance0.y",
 				"mtl_clip_distance0.z",
@@ -251,35 +248,46 @@ namespace mtl
 
 			return targets[plane];
 		}
-	}
+	} // namespace
 
-	static const vertex_reg_info reg_table[] =
-	{
-		{ "gl_Position", false, "dst_reg0", "", false },
-		//Technically these two are for both back and front
-		{ "diff_color", true, "dst_reg1", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_FRONTDIFFUSE | CELL_GCM_ATTRIB_OUTPUT_MASK_BACKDIFFUSE },
-		{ "spec_color", true, "dst_reg2", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_FRONTSPECULAR | CELL_GCM_ATTRIB_OUTPUT_MASK_BACKSPECULAR },
-		{ "diff_color1", true, "dst_reg3", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_FRONTDIFFUSE | CELL_GCM_ATTRIB_OUTPUT_MASK_BACKDIFFUSE },
-		{ "spec_color1", true, "dst_reg4", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_FRONTSPECULAR | CELL_GCM_ATTRIB_OUTPUT_MASK_BACKSPECULAR },
-		{ "fog_c", true, "dst_reg5", ".xxxx", true, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_FOG },
-		//Warning: With spir-v if you declare clip distance var, you must assign a value even when its disabled! Runtime does not assign a default value
-		{ "gl_ClipDistance[0]", false, "dst_reg5", ".y * user_clip_factor(0)", false, "is_user_clip_enabled(0)", "0.5", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_UC0 },
-		{ "gl_ClipDistance[1]", false, "dst_reg5", ".z * user_clip_factor(1)", false, "is_user_clip_enabled(1)", "0.5", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_UC1 },
-		{ "gl_ClipDistance[2]", false, "dst_reg5", ".w * user_clip_factor(2)", false, "is_user_clip_enabled(2)", "0.5", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_UC2 },
-		{ "gl_PointSize", false, "dst_reg6", ".x", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_POINTSIZE },
-		{ "gl_ClipDistance[3]", false, "dst_reg6", ".y * user_clip_factor(3)", false, "is_user_clip_enabled(3)", "0.5", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_UC3 },
-		{ "gl_ClipDistance[4]", false, "dst_reg6", ".z * user_clip_factor(4)", false, "is_user_clip_enabled(4)", "0.5", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_UC4 },
-		{ "gl_ClipDistance[5]", false, "dst_reg6", ".w * user_clip_factor(5)", false, "is_user_clip_enabled(5)", "0.5", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_UC5 },
-		{ "tc0", true, "dst_reg7", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX0 },
-		{ "tc1", true, "dst_reg8", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX1 },
-		{ "tc2", true, "dst_reg9", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX2 },
-		{ "tc3", true, "dst_reg10", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX3 },
-		{ "tc4", true, "dst_reg11", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX4 },
-		{ "tc5", true, "dst_reg12", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX5 },
-		{ "tc6", true, "dst_reg13", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX6 },
-		{ "tc7", true, "dst_reg14", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX7 },
-		{ "tc8", true, "dst_reg15", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX8 },
-		{ "tc9", true, "dst_reg6", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX9 }  // In this line, dst_reg6 is correct since dst_reg goes from 0 to 15.
+	static const vertex_reg_info reg_table[] = {
+		{"gl_Position", false, "dst_reg0", "", false},
+		// Technically these two are for both back and front
+		{"diff_color", true, "dst_reg1", "", false, "", "", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_FRONTDIFFUSE | CELL_GCM_ATTRIB_OUTPUT_MASK_BACKDIFFUSE},
+		{"spec_color", true, "dst_reg2", "", false, "", "", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_FRONTSPECULAR | CELL_GCM_ATTRIB_OUTPUT_MASK_BACKSPECULAR},
+		{"diff_color1", true, "dst_reg3", "", false, "", "", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_FRONTDIFFUSE | CELL_GCM_ATTRIB_OUTPUT_MASK_BACKDIFFUSE},
+		{"spec_color1", true, "dst_reg4", "", false, "", "", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_FRONTSPECULAR | CELL_GCM_ATTRIB_OUTPUT_MASK_BACKSPECULAR},
+		{"fog_c", true, "dst_reg5", ".xxxx", true, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_FOG},
+		// Warning: With spir-v if you declare clip distance var, you must assign a value even when its disabled! Runtime does not assign a
+	    // default value
+		{"gl_ClipDistance[0]", false, "dst_reg5", ".y * user_clip_factor(0)", false, "is_user_clip_enabled(0)", "0.5", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_UC0},
+		{"gl_ClipDistance[1]", false, "dst_reg5", ".z * user_clip_factor(1)", false, "is_user_clip_enabled(1)", "0.5", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_UC1},
+		{"gl_ClipDistance[2]", false, "dst_reg5", ".w * user_clip_factor(2)", false, "is_user_clip_enabled(2)", "0.5", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_UC2},
+		{"gl_PointSize", false, "dst_reg6", ".x", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_POINTSIZE},
+		{"gl_ClipDistance[3]", false, "dst_reg6", ".y * user_clip_factor(3)", false, "is_user_clip_enabled(3)", "0.5", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_UC3},
+		{"gl_ClipDistance[4]", false, "dst_reg6", ".z * user_clip_factor(4)", false, "is_user_clip_enabled(4)", "0.5", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_UC4},
+		{"gl_ClipDistance[5]", false, "dst_reg6", ".w * user_clip_factor(5)", false, "is_user_clip_enabled(5)", "0.5", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_UC5},
+		{"tc0", true, "dst_reg7", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX0},
+		{"tc1", true, "dst_reg8", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX1},
+		{"tc2", true, "dst_reg9", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX2},
+		{"tc3", true, "dst_reg10", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX3},
+		{"tc4", true, "dst_reg11", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX4},
+		{"tc5", true, "dst_reg12", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX5},
+		{"tc6", true, "dst_reg13", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX6},
+		{"tc7", true, "dst_reg14", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX7},
+		{"tc8", true, "dst_reg15", "", false, "", "", "", true, CELL_GCM_ATTRIB_OUTPUT_MASK_TEX8},
+		{"tc9", true, "dst_reg6", "", false, "", "", "", true,
+			CELL_GCM_ATTRIB_OUTPUT_MASK_TEX9} // In this line, dst_reg6 is correct since dst_reg goes from 0 to 15.
 	};
 
 	void MTLVertexDecompilerThread::insertOutputs(std::stringstream& OS, const std::vector<ParamType>&)
@@ -291,9 +299,9 @@ namespace mtl
 				// All outputs must be declared always to allow setting default values.
 				// NV4097_SET_SHADE_MODE applies to the front/back diffuse and specular colors.
 				const bool flat_color = (m_prog.ctrl & RSX_SHADER_CONTROL_FLAT_SHADING) &&
-					(i.name.starts_with("diff_color"sv) || i.name.starts_with("spec_color"sv));
-				OS << "layout(location=" << varying_location(i.name) << ") out "
-					<< (flat_color ? "flat " : "") << "vec4 " << i.name << ";\n";
+				                        (i.name.starts_with("diff_color"sv) || i.name.starts_with("spec_color"sv));
+				OS << "layout(location=" << varying_location(i.name) << ") out " << (flat_color ? "flat " : "") << "vec4 " << i.name
+				   << ";\n";
 			}
 		}
 
@@ -316,14 +324,13 @@ namespace mtl
 
 	void MTLVertexDecompilerThread::insertFSExport(std::stringstream& OS)
 	{
-		OS <<
-			"void write_fs_payload()\n"
-			"{\n"
-			"	draw_params_payload.x = get_draw_params().fs_constants_offset;\n"
-			"	draw_params_payload.y = get_draw_params().fs_context_offset;\n"
-			"	draw_params_payload.z = get_draw_params().fs_texture_base_index;\n"
-			"	draw_params_payload.w = get_draw_params().fs_stipple_pattern_offset;\n"
-			"}\n\n";
+		OS << "void write_fs_payload()\n"
+			  "{\n"
+			  "	draw_params_payload.x = get_draw_params().fs_constants_offset;\n"
+			  "	draw_params_payload.y = get_draw_params().fs_context_offset;\n"
+			  "	draw_params_payload.z = get_draw_params().fs_texture_base_index;\n"
+			  "	draw_params_payload.w = get_draw_params().fs_stipple_pattern_offset;\n"
+			  "}\n\n";
 	}
 
 	void MTLVertexDecompilerThread::insertMainStart(std::stringstream& OS)
@@ -383,17 +390,16 @@ namespace mtl
 			OS << registers << ";\n";
 		}
 
-		OS <<
-			"#define scale_offset_mat get_vertex_context().scale_offset_mat\n"
-			"#define transform_branch_bits get_vertex_context().transform_branch_bits\n"
-			"#define point_size get_vertex_context().point_size\n"
-			"#define z_near get_vertex_context().z_near\n"
-			"#define z_far get_vertex_context().z_far\n\n";
+		OS << "#define scale_offset_mat get_vertex_context().scale_offset_mat\n"
+			  "#define transform_branch_bits get_vertex_context().transform_branch_bits\n"
+			  "#define point_size get_vertex_context().point_size\n"
+			  "#define z_near get_vertex_context().z_near\n"
+			  "#define z_far get_vertex_context().z_far\n\n";
 
 		OS << "void vs_main()\n";
 		OS << "{\n";
 
-		//Declare temporary registers, ignoring those mapped to outputs
+		// Declare temporary registers, ignoring those mapped to outputs
 		for (const ParamType& PT : m_parr.params[PF_PARAM_NONE])
 		{
 			for (const ParamItem& PI : PT.items)
@@ -456,8 +462,8 @@ namespace mtl
 				{
 					if (i.test(m_prog.output_mask) && m_parr.HasParam(PF_PARAM_OUT, "vec4", i.src_reg))
 					{
-						OS << "	" << clip_distance_varying(plane) << " = (" << i.cond << ") ? "
-							<< i.src_reg << i.src_reg_mask << " : " << i.default_val << ";\n";
+						OS << "	" << clip_distance_varying(plane) << " = (" << i.cond << ") ? " << i.src_reg << i.src_reg_mask << " : "
+						   << i.default_val << ";\n";
 					}
 					else
 					{
@@ -503,15 +509,14 @@ namespace mtl
 
 		OS << "	gl_Position = gl_Position * scale_offset_mat;\n";
 
-		if (!(m_prog.ctrl & RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE)) [[ likely ]]
+		if (!(m_prog.ctrl & RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE)) [[likely]]
 		{
 			OS << "	gl_Position = apply_zclip_xform(gl_Position, z_near, z_far);\n";
 		}
 		else
 		{
-			OS <<
-				"	depth_range = vec2(min(z_near, z_far), max(z_near, z_far));\n"
-				"	gl_Position = apply_depth_range_xform(gl_Position, depth_range);\n";
+			OS << "	depth_range = vec2(min(z_near, z_far), max(z_near, z_far));\n"
+				  "	gl_Position = apply_depth_range_xform(gl_Position, depth_range);\n";
 		}
 
 		OS << "}\n";
@@ -522,9 +527,9 @@ namespace mtl
 		insertHeader(OS);
 
 		// The interpreter reads the whole guest constant file.
-		ParamType uniforms = { PF_PARAM_UNIFORM, "vec4" };
+		ParamType uniforms = {PF_PARAM_UNIFORM, "vec4"};
 		uniforms.items.emplace_back("vc[468]", -1);
-		insertConstants(OS, { uniforms });
+		insertConstants(OS, {uniforms});
 		insertInputs(OS, {});
 	}
 
@@ -571,6 +576,6 @@ namespace mtl
 
 		return shader;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

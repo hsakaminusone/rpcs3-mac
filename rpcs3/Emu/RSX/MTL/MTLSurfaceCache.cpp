@@ -17,9 +17,11 @@ namespace mtl
 			object->memory_usage_flags = rsx::surface_usage_flags::unknown;
 			object->raster_type = rsx::surface_raster_type::linear;
 		}
-	}
+	} // namespace
 
-	surface_cache_traits::surface_storage_type surface_cache_traits::create_new_surface(command_list_type cmd, u32 address, rsx::surface_color_format format, u16 width, u16 height, u32 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling)
+	surface_cache_traits::surface_storage_type surface_cache_traits::create_new_surface(command_list_type cmd, u32 address,
+		rsx::surface_color_format format, u16 width, u16 height, u32 pitch, rsx::surface_antialiasing antialias,
+		const rsx::surface_scaling_config_t& scaling)
 	{
 		auto result = std::make_unique<surface>(cmd.resources(), cmd.get_blitter());
 		result->create_color(address, format, width, height, pitch, antialias, scaling);
@@ -27,7 +29,9 @@ namespace mtl
 		return result;
 	}
 
-	surface_cache_traits::surface_storage_type surface_cache_traits::create_new_surface(command_list_type cmd, u32 address, rsx::surface_depth_format2 format, u16 width, u16 height, u32 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling)
+	surface_cache_traits::surface_storage_type surface_cache_traits::create_new_surface(command_list_type cmd, u32 address,
+		rsx::surface_depth_format2 format, u16 width, u16 height, u32 pitch, rsx::surface_antialiasing antialias,
+		const rsx::surface_scaling_config_t& scaling)
 	{
 		auto result = std::make_unique<surface>(cmd.resources(), cmd.get_blitter());
 		result->create_depth(address, format, width, height, pitch, antialias, scaling);
@@ -35,17 +39,17 @@ namespace mtl
 		return result;
 	}
 
-	bool surface_cache_traits::is_compatible_surface(const surface_type& surface, const surface_type& ref, u16 width, u16 height, u8 sample_count)
+	bool surface_cache_traits::is_compatible_surface(
+		const surface_type& surface, const surface_type& ref, u16 width, u16 height, u8 sample_count)
 	{
 		// The host pixel format fixes the storage, but the component layout fixes the
 		// meaning of the sample: x8r8g8b8_z, x8r8g8b8_o and a8r8g8b8 share BGRA8Unorm
 		// and differ only there.  A region merge keeps the destination surface's
 		// format, so the source must present the same channels.
 		return surface->pixel_format() == ref->pixel_format() &&
-			surface->get_native_component_layout() == ref->get_native_component_layout() &&
-			surface->get_spp() == sample_count &&
-			surface->get_surface_width<rsx::surface_metrics::pixels>() == width &&
-			surface->get_surface_height<rsx::surface_metrics::pixels>() == height;
+		       surface->get_native_component_layout() == ref->get_native_component_layout() && surface->get_spp() == sample_count &&
+		       surface->get_surface_width<rsx::surface_metrics::pixels>() == width &&
+		       surface->get_surface_height<rsx::surface_metrics::pixels>() == height;
 	}
 
 	bool surface_cache_traits::is_reusable_surface(const surface_type& surface, const surface_type& ref)
@@ -55,8 +59,8 @@ namespace mtl
 		// finished with must not be handed to a new allocation: the command
 		// buffer still renders into or samples this image even though the RSX
 		// refcount is zero.
-		return surface->value() && surface->pixel_format() == ref->pixel_format() &&
-			surface->samples() == ref->samples() && surface->is_reusable_now();
+		return surface->value() && surface->pixel_format() == ref->pixel_format() && surface->samples() == ref->samples() &&
+		       surface->is_reusable_now();
 	}
 
 	bool surface_cache_traits::surface_is_pitch_compatible(const surface_storage_type& surface, u32 pitch)
@@ -64,7 +68,8 @@ namespace mtl
 		return surface->get_rsx_pitch() == pitch;
 	}
 
-	bool surface_cache_traits::surface_matches_properties(const surface_storage_type& surface, rsx::surface_color_format format, u16 width, u16 height, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, bool check_refs)
+	bool surface_cache_traits::surface_matches_properties(const surface_storage_type& surface, rsx::surface_color_format format, u16 width,
+		u16 height, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, bool check_refs)
 	{
 		if (check_refs && surface->has_refs())
 		{
@@ -80,13 +85,12 @@ namespace mtl
 			return false;
 		}
 
-		return surface->get_surface_color_format() == format &&
-			surface->get_spp() == rsx::get_format_sample_count(antialias) &&
-			surface->matches_dimensions(width, height) &&
-			surface->get_resolution_scaling_config() == scaling;
+		return surface->get_surface_color_format() == format && surface->get_spp() == rsx::get_format_sample_count(antialias) &&
+		       surface->matches_dimensions(width, height) && surface->get_resolution_scaling_config() == scaling;
 	}
 
-	bool surface_cache_traits::surface_matches_properties(const surface_storage_type& surface, rsx::surface_depth_format2 format, u16 width, u16 height, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, bool check_refs)
+	bool surface_cache_traits::surface_matches_properties(const surface_storage_type& surface, rsx::surface_depth_format2 format, u16 width,
+		u16 height, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, bool check_refs)
 	{
 		if (check_refs && surface->has_refs())
 		{
@@ -98,13 +102,12 @@ namespace mtl
 			return false;
 		}
 
-		return surface->get_surface_depth_format() == format &&
-			surface->get_spp() == rsx::get_format_sample_count(antialias) &&
-			surface->matches_dimensions(width, height) &&
-			surface->get_resolution_scaling_config() == scaling;
+		return surface->get_surface_depth_format() == format && surface->get_spp() == rsx::get_format_sample_count(antialias) &&
+		       surface->matches_dimensions(width, height) && surface->get_resolution_scaling_config() == scaling;
 	}
 
-	void surface_cache_traits::invalidate_surface_contents(command_list_type, surface_type surface, rsx::surface_color_format format, u32 address, u32 pitch)
+	void surface_cache_traits::invalidate_surface_contents(
+		command_list_type, surface_type surface, rsx::surface_color_format format, u32 address, u32 pitch)
 	{
 		surface->set_format(format);
 
@@ -123,7 +126,8 @@ namespace mtl
 		retag(surface, address, pitch);
 	}
 
-	void surface_cache_traits::invalidate_surface_contents(command_list_type, surface_type surface, rsx::surface_depth_format2 format, u32 address, u32 pitch)
+	void surface_cache_traits::invalidate_surface_contents(
+		command_list_type, surface_type surface, rsx::surface_depth_format2 format, u32 address, u32 pitch)
 	{
 		surface->set_format(format);
 		retag(surface, address, pitch);
@@ -167,11 +171,10 @@ namespace mtl
 		surface->add_ref();
 	}
 
-	void surface_cache_traits::notify_surface_persist(const surface_storage_type&)
-	{
-	}
+	void surface_cache_traits::notify_surface_persist(const surface_storage_type&) {}
 
-	void surface_cache_traits::clone_surface(command_list_type cmd, surface_storage_type& sink, surface_type ref, u32 address, barrier_descriptor_t& prev, const rsx::surface_scaling_config_t& scaling)
+	void surface_cache_traits::clone_surface(command_list_type cmd, surface_storage_type& sink, surface_type ref, u32 address,
+		barrier_descriptor_t& prev, const rsx::surface_scaling_config_t& scaling)
 	{
 		const bool initialize = !sink || !sink->has_refs();
 
@@ -183,11 +186,13 @@ namespace mtl
 			// extent from the region.
 			if (ref->is_depth_surface())
 			{
-				result->create_depth(address, ref->get_surface_depth_format(), prev.width, prev.height, ref->get_rsx_pitch(), ref->get_aa_mode(), scaling);
+				result->create_depth(
+					address, ref->get_surface_depth_format(), prev.width, prev.height, ref->get_rsx_pitch(), ref->get_aa_mode(), scaling);
 			}
 			else
 			{
-				result->create_color(address, ref->get_surface_color_format(), prev.width, prev.height, ref->get_rsx_pitch(), ref->get_aa_mode(), scaling);
+				result->create_color(
+					address, ref->get_surface_color_format(), prev.width, prev.height, ref->get_rsx_pitch(), ref->get_aa_mode(), scaling);
 			}
 
 			sink = std::move(result);
@@ -252,7 +257,8 @@ namespace mtl
 		sink->set_old_contents_region(prev, false);
 	}
 
-	surface_cache_traits::surface_storage_type surface_cache_traits::convert_pitch(command_list_type cmd, surface_storage_type& src, u32 out_pitch)
+	surface_cache_traits::surface_storage_type surface_cache_traits::convert_pitch(
+		command_list_type cmd, surface_storage_type& src, u32 out_pitch)
 	{
 		surface* ref = src.get();
 
@@ -281,13 +287,13 @@ namespace mtl
 
 		if (ref->is_depth_surface())
 		{
-			result->create_depth(ref->base_addr, ref->get_surface_depth_format(), width, height,
-				static_cast<u16>(out_pitch), ref->get_aa_mode(), ref->resolution_scaling_config);
+			result->create_depth(ref->base_addr, ref->get_surface_depth_format(), width, height, static_cast<u16>(out_pitch),
+				ref->get_aa_mode(), ref->resolution_scaling_config);
 		}
 		else
 		{
-			result->create_color(ref->base_addr, ref->get_surface_color_format(), width, height,
-				static_cast<u16>(out_pitch), ref->get_aa_mode(), ref->resolution_scaling_config);
+			result->create_color(ref->base_addr, ref->get_surface_color_format(), width, height, static_cast<u16>(out_pitch),
+				ref->get_aa_mode(), ref->resolution_scaling_config);
 		}
 
 		if (!result->value())
@@ -319,12 +325,11 @@ namespace mtl
 
 		// Same format, same rectangle: the typeless copy is one texture-to-texture
 		// blit.
-		const areai rect = { 0, 0,
-			static_cast<s32>(std::min(ref->value()->width(), result->value()->width())),
-			static_cast<s32>(std::min(ref->value()->height(), result->value()->height())) };
+		const areai rect = {0, 0, static_cast<s32>(std::min(ref->value()->width(), result->value()->width())),
+			static_cast<s32>(std::min(ref->value()->height(), result->value()->height()))};
 
-		const command_recorder::typeless_region source_region{ ref->value(), rect, 0, 0, 0, false };
-		const command_recorder::typeless_region target_region{ result->value(), rect, 0, 0, 0, false };
+		const command_recorder::typeless_region source_region{ref->value(), rect, 0, 0, 0, false};
+		const command_recorder::typeless_region target_region{result->value(), rect, 0, 0, 0, false};
 
 		if (!cmd.copy_typeless(cmd, source_region, target_region))
 		{
@@ -368,7 +373,8 @@ namespace mtl
 		// Live depth surfaces keep their mirrors here, not in the
 		// invalidated list below.  Release the mirrors idle past the limit;
 		// the surface itself and its contents stay.
-		for (auto it = m_depth_stencil_storage.begin_range(utils::address_range32::start_end(0, 0xFFFFFFFFu)); it != m_depth_stencil_storage.end(); ++it)
+		for (auto it = m_depth_stencil_storage.begin_range(utils::address_range32::start_end(0, 0xFFFFFFFFu));
+			it != m_depth_stencil_storage.end(); ++it)
 		{
 			if (it->second->release_unused_mirror(current_frame, mirror_idle_age))
 			{
@@ -380,8 +386,7 @@ namespace mtl
 		{
 			surface* const candidate = it->get();
 
-			if (candidate->has_refs() || !candidate->is_reusable_now() ||
-				current_frame < candidate->frame_tag + trim_age)
+			if (candidate->has_refs() || !candidate->is_reusable_now() || current_frame < candidate->frame_tag + trim_age)
 			{
 				++it;
 				continue;
@@ -406,11 +411,11 @@ namespace mtl
 		ensure(severity >= rsx::problem_severity::moderate);
 
 		const u64 current_frame = cmd.resources().frame_serial();
-		const u64 mirror_idle_age = severity >= rsx::problem_severity::fatal ? 0 :
-			(severity >= rsx::problem_severity::severe ? 2 : 16);
+		const u64 mirror_idle_age = severity >= rsx::problem_severity::fatal ? 0 : (severity >= rsx::problem_severity::severe ? 2 : 16);
 		u64 released = 0;
 
-		for (auto it = m_depth_stencil_storage.begin_range(utils::address_range32::start_end(0, 0xFFFFFFFFu)); it != m_depth_stencil_storage.end(); ++it)
+		for (auto it = m_depth_stencil_storage.begin_range(utils::address_range32::start_end(0, 0xFFFFFFFFu));
+			it != m_depth_stencil_storage.end(); ++it)
 		{
 			if (it->second->release_unused_mirror(current_frame, mirror_idle_age))
 			{
@@ -421,6 +426,6 @@ namespace mtl
 		const bool base_released = rsx::surface_store<surface_cache_traits>::handle_memory_pressure(cmd, severity);
 		return released != 0 || base_released;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

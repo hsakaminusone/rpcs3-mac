@@ -42,15 +42,13 @@ namespace mtl::fsr
 	// the low bit of bits 3..5 to make y (fsr_ubershader.glsl, `sp`/`ep`).
 	constexpr point lane_to_tile(u32 lane) noexcept
 	{
-		return point{ (lane >> 1u) & 7u, (((lane >> 3u) & 7u) & ~1u) | (lane & 1u) };
+		return point{(lane >> 1u) & 7u, (((lane >> 3u) & 7u) & ~1u) | (lane & 1u)};
 	}
 
 	// The ubershader's four CurrFilter calls, in its order: this point, +8 in x,
 	// +8 in both, then -8 in x.  Together with the 8x8 lane grid this covers one
 	// 16x16 tile with every texel exactly once.
-	inline constexpr point tile_offsets[tile_point_count] = {
-		{ 0u, 0u }, { 8u, 0u }, { 8u, 8u }, { 0u, 8u }
-	};
+	inline constexpr point tile_offsets[tile_point_count] = {{0u, 0u}, {8u, 0u}, {8u, 8u}, {0u, 8u}};
 
 	// Threadgroups needed to cover an image of `extent` texels.  Overflow-safe
 	// near UINT32_MAX: rounding by division and remainder cannot wrap.
@@ -69,12 +67,9 @@ namespace mtl::fsr
 	// Everything `fsr_upscale_pass::run` needs that is not a Metal object: the
 	// source must be a plain single-sample 2D image and all six extents must be
 	// non-zero.
-	constexpr bool can_upscale(bool single_sample_2d, bool has_source, u32 input_width,
-		u32 input_height, u32 width, u32 height) noexcept
+	constexpr bool can_upscale(bool single_sample_2d, bool has_source, u32 input_width, u32 input_height, u32 width, u32 height) noexcept
 	{
-		return single_sample_2d && has_source &&
-			compute::valid_extent(input_width, input_height) &&
-			compute::valid_extent(width, height);
+		return single_sample_2d && has_source && compute::valid_extent(input_width, input_height) && compute::valid_extent(width, height);
 	}
 
 	// 0 is the sharpest with 2 being the chosen limit; each progressive unit
@@ -87,6 +82,6 @@ namespace mtl::fsr
 	// The two kernels as MSL, with the lane table and tile offsets generated from
 	// the functions above and the binding slots substituted.
 	std::string library_source();
-}
+} // namespace mtl::fsr
 
 #endif // RSX_ENABLE_METAL4

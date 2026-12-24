@@ -55,8 +55,14 @@ namespace mtl
 			outputs.insert(output);
 		}
 
-		u32 body_count() const { return static_cast<u32>(bodies.size()); }
-		u32 output_count() const { return static_cast<u32>(outputs.size()); }
+		u32 body_count() const
+		{
+			return static_cast<u32>(bodies.size());
+		}
+		u32 output_count() const
+		{
+			return static_cast<u32>(outputs.size());
+		}
 	};
 
 	// The backend objects of one renderer instance.  They are built in
@@ -78,22 +84,23 @@ namespace mtl
 		// present thread adopts it at the top of its next iteration, because
 		// it owns the recorder and the presenter; the RSX thread never
 		// re-points them from underneath a composition.
-		std::atomic<MTL4::CommandQueue*> pending_queue{ nullptr };
+		std::atomic<MTL4::CommandQueue*> pending_queue{nullptr};
 	};
 
 	struct MTLGSRender::frame_resources
 	{
 		frame_resources()
-			: programs([this](const pipeline_properties& properties, const RSXVertexProgram& vp, const RSXFragmentProgram& fp)
-			{
-				// A pipeline the draw path built joins the on-disk set, so the next
-				// boot starts warm.  The preload does not notify, so a
-				// load never rewrites what it read.
-				if (shaders)
-				{
-					shaders->store(properties, vp, fp);
-				}
-			})
+			: programs(
+				  [this](const pipeline_properties& properties, const RSXVertexProgram& vp, const RSXFragmentProgram& fp)
+				  {
+					  // A pipeline the draw path built joins the on-disk set, so the next
+			          // boot starts warm.  The preload does not notify, so a
+			          // load never rewrites what it read.
+					  if (shaders)
+					  {
+						  shaders->store(properties, vp, fp);
+					  }
+				  })
 		{
 		}
 
@@ -336,6 +343,6 @@ namespace mtl
 		u32 current_raster_hash = 0;
 		// EXCISE-END draw-record-state
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

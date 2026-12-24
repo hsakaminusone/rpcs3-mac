@@ -13,7 +13,7 @@ namespace rsx
 	struct color_write_mask;
 	struct depth_stencil_state;
 	struct multisample_state;
-}
+} // namespace rsx
 
 namespace mtl
 {
@@ -101,7 +101,10 @@ namespace mtl
 	class depth_stencil_cache
 	{
 	public:
-		void init(MTL::Device* device) { m_device = device; }
+		void init(MTL::Device* device)
+		{
+			m_device = device;
+		}
 		void shutdown();
 
 		MTL::DepthStencilState* get(const depth_stencil_state& state);
@@ -109,7 +112,10 @@ namespace mtl
 	private:
 		struct hasher
 		{
-			usz operator()(const depth_stencil_state& state) const { return hash_depth_stencil_state(state); }
+			usz operator()(const depth_stencil_state& state) const
+			{
+				return hash_depth_stencil_state(state);
+			}
 		};
 
 		MTL::Device* m_device = nullptr;
@@ -126,6 +132,6 @@ namespace mtl
 	//
 	MTL::CompareFunction get_compare_function(rsx::comparison_function op, bool reverse = false);
 	MTL::StencilOperation get_stencil_operation(rsx::stencil_op op);
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

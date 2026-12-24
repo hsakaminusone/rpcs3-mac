@@ -86,8 +86,8 @@ namespace mtl
 
 			bool operator==(const attachment_key& other) const
 			{
-				return image == other.image && level == other.level && slice == other.slice &&
-					depth_plane == other.depth_plane && width == other.width && height == other.height;
+				return image == other.image && level == other.level && slice == other.slice && depth_plane == other.depth_plane &&
+				       width == other.width && height == other.height;
 			}
 		};
 
@@ -135,7 +135,7 @@ namespace mtl
 		// demonstrated overwrite and is set to DontCare by the caller.
 		struct store_plan
 		{
-			std::array<bool, color_capacity> color_store{ true, true, true, true };
+			std::array<bool, color_capacity> color_store{true, true, true, true};
 			bool depth_store = true;
 			bool stencil_store = true;
 			u64 elided_bytes = 0;
@@ -144,7 +144,10 @@ namespace mtl
 		// A readback materialises every attachment, so the elisions do not carry
 		// across it.  A frame boundary retires every resource for the same reason.
 		void begin_segment();
-		void end_segment() { begin_segment(); }
+		void end_segment()
+		{
+			begin_segment();
+		}
 
 		// Record a pass that has just opened.  The graph keeps it until the pass
 		// closes; a pass that never closes (device loss) is dropped by the next
@@ -152,14 +155,24 @@ namespace mtl
 		void begin_pass(const pass_use& pass);
 
 		// The pass closed.  Its accounting is already in the segment totals.
-		void end_pass() { m_open = {}; m_open_valid = false; }
+		void end_pass()
+		{
+			m_open = {};
+			m_open_valid = false;
+		}
 
 		// True while a recorded pass is open.  close_encoder() asks this before it
 		// applies a plan, so an internal pass never touches the graph.
-		bool pass_open() const { return m_open_valid; }
+		bool pass_open() const
+		{
+			return m_open_valid;
+		}
 
 		// The pass that is open, for the store actions its encoder still needs.
-		const pass_use& open_pass_use() const { return m_open; }
+		const pass_use& open_pass_use() const
+		{
+			return m_open;
+		}
 
 		// A compute or blit command the segment encoded.  `bytes` is the larger of
 		// the copy's two sides, so the segment total is a lower bound on traffic.
@@ -175,13 +188,34 @@ namespace mtl
 		bool attached(const attachment_key& key) const;
 
 		// Segment counters, read by the diagnostics overlay.
-		u32 passes() const { return m_passes; }
-		u32 copies() const { return m_copies; }
-		u64 load_bytes() const { return m_load_bytes; }
-		u64 store_bytes() const { return m_store_bytes; }
-		u64 elided_store_bytes() const { return m_elided_bytes; }
-		u32 elisions() const { return m_elisions; }
-		u64 copy_bytes() const { return m_copy_bytes; }
+		u32 passes() const
+		{
+			return m_passes;
+		}
+		u32 copies() const
+		{
+			return m_copies;
+		}
+		u64 load_bytes() const
+		{
+			return m_load_bytes;
+		}
+		u64 store_bytes() const
+		{
+			return m_store_bytes;
+		}
+		u64 elided_store_bytes() const
+		{
+			return m_elided_bytes;
+		}
+		u32 elisions() const
+		{
+			return m_elisions;
+		}
+		u64 copy_bytes() const
+		{
+			return m_copy_bytes;
+		}
 
 		// The byte size of one texel of a Metal format, or 0 when the format is
 		// not one the backend attaches.  Attachment traffic is reported, never
@@ -202,6 +236,6 @@ namespace mtl
 		u32 m_elisions = 0;
 		u64 m_copy_bytes = 0;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -85,14 +85,11 @@ namespace mtl
 
 		void reset()
 		{
-			for (std::atomic<u64>* counter : {&render_encoders, &compute_encoders, &commits, &gpu_waits,
-					 &long_waits,
-					 &wait_microseconds, &pass_restarts, &pass_restart_failures, &draws_skipped, &ring_drops, &draws_skipped_compiling,
-					 &interpreter_draws, &interpreter_refusals, &latched_failures, &upload_bytes, &readback_bytes,
-					 &memory_pressure_events, &section_evictions, &surfaces_freed, &guest_import_evictions,
-					 &unknown_surface_formats, &unknown_texture_formats,
-					 &env_uploads, &state_sets, &table_binds,
-					 &pool_waits, &readback_commits, &hint_commits, &deferred_faults, &readbacks})
+			for (std::atomic<u64>* counter : {&render_encoders, &compute_encoders, &commits, &gpu_waits, &long_waits, &wait_microseconds,
+					 &pass_restarts, &pass_restart_failures, &draws_skipped, &ring_drops, &draws_skipped_compiling, &interpreter_draws,
+					 &interpreter_refusals, &latched_failures, &upload_bytes, &readback_bytes, &memory_pressure_events, &section_evictions,
+					 &surfaces_freed, &guest_import_evictions, &unknown_surface_formats, &unknown_texture_formats, &env_uploads,
+					 &state_sets, &table_binds, &pool_waits, &readback_commits, &hint_commits, &deferred_faults, &readbacks})
 			{
 				counter->store(0, std::memory_order_relaxed);
 			}
@@ -121,6 +118,6 @@ namespace mtl
 	void capture_end_frame(u64 frame);
 	bool capture_active();
 	// EXCISE-END mtl-gpu-capture
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

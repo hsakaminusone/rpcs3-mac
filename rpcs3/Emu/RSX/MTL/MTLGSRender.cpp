@@ -176,7 +176,8 @@ namespace mtl
 
 		replacement_mode diagnostic_replace_mode()
 		{
-			static const replacement_mode mode = [] {
+			static const replacement_mode mode = []
+			{
 				const std::string value = probe::variant_arg("replace-textures");
 
 				if (value == "red" || value == "1")
@@ -271,8 +272,7 @@ namespace mtl
 				kind = 2;
 				type = MTL::TextureType3D;
 				break;
-			default:
-				break;
+			default: break;
 			}
 
 			MTL::Texture*& slot = cache[static_cast<u32>(mode) - 1][kind];
@@ -333,8 +333,7 @@ namespace mtl
 						pixels[offset + 2] = ((block_x + block_y) & 1) ? 255 : 32;
 						break;
 					}
-					case replacement_mode::off:
-						break;
+					case replacement_mode::off: break;
 					}
 
 					pixels[offset + 3] = 255;
@@ -374,10 +373,9 @@ namespace mtl
 
 #endif // MTL_DEBUG_LOGS
 
-	}
+	} // namespace
 
-	MTLGSRender::MTLGSRender(rsx::context* ctx, rsx::display_output* display) noexcept
-		: render_backend(ctx, display)
+	MTLGSRender::MTLGSRender(rsx::context* ctx, rsx::display_output* display) noexcept : render_backend(ctx, display)
 	{
 		// The guest shaders are compiled from GLSL, so the glslang context belongs
 		// to the renderer instance and comes up before the first one is compiled
@@ -441,7 +439,9 @@ namespace mtl
 				return false;
 			}
 
-			rsx_log.warning("Metal 4: %u abandoned shader worker(s) still hold an earlier compiler; starting a new device on a release where concurrent compilers are safe", abandoned);
+			rsx_log.warning("Metal 4: %u abandoned shader worker(s) still hold an earlier compiler; starting a new device on a release "
+			                "where concurrent compilers are safe",
+				abandoned);
 		}
 
 		m_device = device::create();
@@ -480,10 +480,11 @@ namespace mtl
 		// the layer; teardown drops the handler first, which waits for a call
 		// already running, before the layer is destroyed.
 		resource_manager* mapping_target = &m_frame_resources->resources;
-		RSX(m_ctx)->set_guest_memory_mapped_handler([mapping_target](u32 address, u32 size)
-		{
-			mapping_target->note_guest_mapping(address, size);
-		});
+		RSX(m_ctx)->set_guest_memory_mapped_handler(
+			[mapping_target](u32 address, u32 size)
+			{
+				mapping_target->note_guest_mapping(address, size);
+			});
 		m_frame_resources->textures.set_bc_texture_support(m_frame_resources->resources.supports_bc_texture_compression());
 		m_frame_resources->textures.set_memory_tier_multiplier(m_device->memory_tier_multiplier());
 		if (!m_frame_resources->recorder.init(*m_device, m_frame_resources->resources))
@@ -632,14 +633,13 @@ namespace mtl
 		// dialog as the other backends; a run with no
 		// overlay manager hides the frame instead, because the load draws nothing of
 		// its own.
-		m_frame_resources->shaders = std::make_unique<shader_cache>(m_frame_resources->programs, "metal",
-			fmt::format("v%u", mtl::MTL_PIPELINE_LIST_VERSION));
-		const shader_context context{ m_device->compiler(), m_device->pipeline_task_options(),
-			&m_frame_resources->jobs, msl_entry_point, msl_entry_point, false, &m_device->lost_flag(),
-			&m_frame_resources->flexible_pipelines };
+		m_frame_resources->shaders =
+			std::make_unique<shader_cache>(m_frame_resources->programs, "metal", fmt::format("v%u", mtl::MTL_PIPELINE_LIST_VERSION));
+		const shader_context context{m_device->compiler(), m_device->pipeline_task_options(), &m_frame_resources->jobs, msl_entry_point,
+			msl_entry_point, false, &m_device->lost_flag(), &m_frame_resources->flexible_pipelines};
 		m_frame_resources->programs.set_preload_jobs(&m_frame_resources->jobs);
-		m_frame_resources->interpreter.init(m_device->fixed_compiler(), m_device->pipeline_task_options(),
-			&m_frame_resources->jobs, &m_device->lost_flag());
+		m_frame_resources->interpreter.init(
+			m_device->fixed_compiler(), m_device->pipeline_task_options(), &m_frame_resources->jobs, &m_device->lost_flag());
 
 		if (!RSX(m_ctx)->overlay_manager())
 		{
@@ -738,8 +738,7 @@ namespace mtl
 			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
 			auto budget = [&]() -> u32
 			{
-				const auto left = std::chrono::duration_cast<std::chrono::seconds>(
-					deadline - std::chrono::steady_clock::now()).count();
+				const auto left = std::chrono::duration_cast<std::chrono::seconds>(deadline - std::chrono::steady_clock::now()).count();
 				return static_cast<u32>(std::max<s64>(left, 1));
 			};
 
@@ -862,16 +861,14 @@ namespace mtl
 		rsx::mm_flush();
 	}
 
-
-bool MTLGSRender::queue_recovery_exhausted()
+	bool MTLGSRender::queue_recovery_exhausted()
 	{
 		if (!m_queue_recovery_budget.note(std::chrono::steady_clock::now()))
 		{
 			return false;
 		}
 
-		rsx_log.error("Metal 4: GPU faulted %u times in %u s; stopping",
-			m_queue_recovery_budget.count(), 10u);
+		rsx_log.error("Metal 4: GPU faulted %u times in %u s; stopping", m_queue_recovery_budget.count(), 10u);
 
 		// The same loss path as a removed device: latch through the recorder,
 		// which publishes the shared device loss flag, then CPU teardown.
@@ -904,8 +901,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 			return;
 		}
 
-		rsx_log.error("Metal 4: the RSX queue stopped accepting submissions; rebuilt it (old %p, new %p)",
-			static_cast<void*>(old_queue), static_cast<void*>(queue));
+		rsx_log.error("Metal 4: the RSX queue stopped accepting submissions; rebuilt it (old %p, new %p)", static_cast<void*>(old_queue),
+			static_cast<void*>(queue));
 
 		frame_resources& frame = *m_frame_resources;
 
@@ -1072,8 +1069,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 		{
 			m_ring_drop_reported = true;
 			const u32 slot = m_frame_resources ? m_frame_resources->recorder.slot() : 0;
-			rsx_log.error("Metal 4: %s ring exhausted on slot %u, draw dropped (%llu so far)",
-				ring, slot, static_cast<unsigned long long>(m_ring_drops));
+			rsx_log.error("Metal 4: %s ring exhausted on slot %u, draw dropped (%llu so far)", ring, slot,
+				static_cast<unsigned long long>(m_ring_drops));
 		}
 	}
 
@@ -1186,9 +1183,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 			// TODO(excise): level 2; the cross-queue value this frame waits on.
 			MTL_NOTE(2, "Metal 4: frame open waits for present value %llu", static_cast<unsigned long long>(present_value));
 			// EXCISE-END frame-open-present-wait-note
-			m_frame_resources->recorder.wait_for_event(
-				m_present_resources->recorder.completion_event(),
-				present_value);
+			m_frame_resources->recorder.wait_for_event(m_present_resources->recorder.completion_event(), present_value);
 		}
 
 		// The ring's slot is only reusable after its previous frame has completed,
@@ -1312,7 +1307,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 
 		// A view retired since the previous draw may be the image a unit resolved.
 		// The unit's registers need not change, so dirty the units that named it
-		// 
+		//
 		apply_retired_texture_views();
 
 		// A fault on a guest thread sets the flag at once, so the invalidation
@@ -1359,8 +1354,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 			return true;
 		}
 
-		m_frame_resources->attachments.bind(m_frame_resources->recorder, m_frame_resources->cache,
-			m_ctx->fb.layout, RSX(m_ctx)->resolution_scaling_config);
+		m_frame_resources->attachments.bind(
+			m_frame_resources->recorder, m_frame_resources->cache, m_ctx->fb.layout, RSX(m_ctx)->resolution_scaling_config);
 
 		// The bind may have loaded a CPU-backed multisampled surface into its sample
 		// mosaic.  The draw writes the multisampled image, so it has to be scattered
@@ -1395,14 +1390,12 @@ bool MTLGSRender::queue_recovery_exhausted()
 
 		if (diagnostic_bind_trace)
 		{
-			MTL_NOTE(3, "Metal 4: bind context %u, color 0x%x/0x%x/0x%x/0x%x fmt 0x%x pitch %u, depth 0x%x fmt 0x%x pitch %u, %ux%u, aa_mode %u",
-				static_cast<u32>(m_ctx->fb.current_context),
-				m_ctx->fb.layout.color_addresses[0], m_ctx->fb.layout.color_addresses[1],
-				m_ctx->fb.layout.color_addresses[2], m_ctx->fb.layout.color_addresses[3],
-				static_cast<u32>(m_ctx->fb.layout.color_format), m_ctx->fb.layout.actual_color_pitch[0],
-				m_ctx->fb.layout.zeta_address, static_cast<u32>(m_ctx->fb.layout.depth_format),
-				m_ctx->fb.layout.actual_zeta_pitch,
-				static_cast<u32>(m_ctx->fb.layout.width), static_cast<u32>(m_ctx->fb.layout.height),
+			MTL_NOTE(3,
+				"Metal 4: bind context %u, color 0x%x/0x%x/0x%x/0x%x fmt 0x%x pitch %u, depth 0x%x fmt 0x%x pitch %u, %ux%u, aa_mode %u",
+				static_cast<u32>(m_ctx->fb.current_context), m_ctx->fb.layout.color_addresses[0], m_ctx->fb.layout.color_addresses[1],
+				m_ctx->fb.layout.color_addresses[2], m_ctx->fb.layout.color_addresses[3], static_cast<u32>(m_ctx->fb.layout.color_format),
+				m_ctx->fb.layout.actual_color_pitch[0], m_ctx->fb.layout.zeta_address, static_cast<u32>(m_ctx->fb.layout.depth_format),
+				m_ctx->fb.layout.actual_zeta_pitch, static_cast<u32>(m_ctx->fb.layout.width), static_cast<u32>(m_ctx->fb.layout.height),
 				static_cast<u32>(m_ctx->fb.layout.aa_mode));
 		}
 #endif // MTL_DEBUG_LOGS
@@ -1477,9 +1470,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 		{
 			surface* target = orphan.second;
 			const auto range = target->get_memory_range();
-			bool write_back = target->is_depth_surface()
-				? !!g_cfg.video.write_depth_buffer
-				: !!g_cfg.video.write_color_buffers;
+			bool write_back = target->is_depth_surface() ? !!g_cfg.video.write_depth_buffer : !!g_cfg.video.write_color_buffers;
 
 			// An orphan that is already locked keeps its lock; locking it again
 			// would protect a range its current owner does not own
@@ -1491,10 +1482,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 
 			if (write_back)
 			{
-				textures.lock_memory_region(cmd, target, range, false,
-					target->get_surface_width<rsx::surface_metrics::pixels>(),
-					target->get_surface_height<rsx::surface_metrics::pixels>(),
-					target->get_rsx_pitch(), target);
+				textures.lock_memory_region(cmd, target, range, false, target->get_surface_width<rsx::surface_metrics::pixels>(),
+					target->get_surface_height<rsx::surface_metrics::pixels>(), target->get_rsx_pitch(), target);
 			}
 			else
 			{
@@ -1534,9 +1523,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 			{
 				// The section becomes the guest-side backing of the surface, so the
 				// write-back at flip has somewhere to land.
-				textures.lock_memory_region(cmd, target, range, true,
-					m_ctx->fb.surface_info[index].width, m_ctx->fb.surface_info[index].height,
-					m_ctx->fb.surface_info[index].pitch, target);
+				textures.lock_memory_region(cmd, target, range, true, m_ctx->fb.surface_info[index].width,
+					m_ctx->fb.surface_info[index].height, m_ctx->fb.surface_info[index].pitch, target);
 			}
 			else
 			{
@@ -1577,9 +1565,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 					break;
 				}
 
-				const int written = std::snprintf(held + held_len, remaining, " c%u=0x%x/%ux%u/p%u", i,
-					bound.first, static_cast<u32>(bound.second->width()), static_cast<u32>(bound.second->height()),
-					bound.second->get_rsx_pitch());
+				const int written = std::snprintf(held + held_len, remaining, " c%u=0x%x/%ux%u/p%u", i, bound.first,
+					static_cast<u32>(bound.second->width()), static_cast<u32>(bound.second->height()), bound.second->get_rsx_pitch());
 
 				if (written <= 0)
 				{
@@ -1594,9 +1581,9 @@ bool MTLGSRender::queue_recovery_exhausted()
 				}
 			}
 
-			MTL_NOTE(3, "Metal 4: store holds%s, depth 0x%x, orphans %u, superseded %u",
-				held_len ? held : " nothing", store.m_bound_depth_stencil.first,
-				static_cast<u32>(store.orphaned_surfaces.size()), static_cast<u32>(store.superseded_surfaces.size()));
+			MTL_NOTE(3, "Metal 4: store holds%s, depth 0x%x, orphans %u, superseded %u", held_len ? held : " nothing",
+				store.m_bound_depth_stencil.first, static_cast<u32>(store.orphaned_surfaces.size()),
+				static_cast<u32>(store.superseded_surfaces.size()));
 		}
 #endif // MTL_DEBUG_LOGS
 
@@ -1616,9 +1603,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 
 				if (g_cfg.video.write_depth_buffer)
 				{
-					textures.lock_memory_region(cmd, depth, range, true,
-						m_ctx->fb.depth_surface_info.width, m_ctx->fb.depth_surface_info.height,
-						m_ctx->fb.depth_surface_info.pitch, depth);
+					textures.lock_memory_region(cmd, depth, range, true, m_ctx->fb.depth_surface_info.width,
+						m_ctx->fb.depth_surface_info.height, m_ctx->fb.depth_surface_info.pitch, depth);
 				}
 				else
 				{
@@ -1653,9 +1639,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 		const bool write_color = clear.color_mask != 0;
 		if (write_color)
 		{
-			state.clear_color = MTL::ClearColor::Make(
-				clear.color_r / 255.f, clear.color_g / 255.f,
-				clear.color_b / 255.f, clear.color_a / 255.f);
+			state.clear_color =
+				MTL::ClearColor::Make(clear.color_r / 255.f, clear.color_g / 255.f, clear.color_b / 255.f, clear.color_a / 255.f);
 			state.clear_colormask = clear.color_mask;
 			state.clear_color_fast = clear.color_mask_full;
 		}
@@ -1681,7 +1666,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 		// A clear writes the attachments, so the store marks them newest for the same
 		// reason a draw does: a later sample of the range must resolve to the surface
 		// and not to the value the clear replaced.
-		m_frame_resources->cache.on_write({ write_color, write_color, write_color, write_color }, write_depth || write_stencil);
+		m_frame_resources->cache.on_write({write_color, write_color, write_color, write_color}, write_depth || write_stencil);
 
 		// A depth clear changes the stored depth, so the depth-input mirror
 		// must be refilled before the next emulated depth/bounds test.
@@ -1701,8 +1686,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 		// attachment it names; a scissored fill leaves the area outside the
 		// scissor in place, and a mixed clear loads the attachment it does not
 		// name.  This mirrors -1658.
-		const bool whole_attachment =
-			clear.scissor_covers_surface && (!write_color || clear.color_mask_full) && !partial_stencil;
+		const bool whole_attachment = clear.scissor_covers_surface && (!write_color || clear.color_mask_full) && !partial_stencil;
 
 		const bool clear_color_fast = whole_attachment && write_color;
 		const bool clear_depth_fast = whole_attachment && write_depth;
@@ -1756,8 +1740,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 		// Metal has no scissored clear, so a partial clear is a full-screen fill
 		// confined by the scissor.  The core's resolve_scissor
 		// already clamped the region and cleared rtt_config_valid when it is invalid.
-		const areau region = scaled_scissor(m_ctx->draw_state.scissor, m_ctx->fb.layout,
-			RSX(m_ctx)->resolution_scaling_config);
+		const areau region = scaled_scissor(m_ctx->draw_state.scissor, m_ctx->fb.layout, RSX(m_ctx)->resolution_scaling_config);
 
 		MTL4::RenderCommandEncoder* encoder = attachments.open_pass(m_frame_resources->recorder, 0, state);
 		if (!encoder)
@@ -1775,24 +1758,20 @@ bool MTLGSRender::queue_recovery_exhausted()
 
 		std::tie(x, y, width, height) = rsx::clip_region<u16>(attachments.width(), attachments.height(), x, y, width, height, true);
 
-		const MTL::ScissorRect scissor = build_scissor_rect(x, y, static_cast<u32>(x) + width,
-			static_cast<u32>(y) + height, attachments.width(), attachments.height());
+		const MTL::ScissorRect scissor =
+			build_scissor_rect(x, y, static_cast<u32>(x) + width, static_cast<u32>(y) + height, attachments.width(), attachments.height());
 		encoder->setScissorRect(scissor);
 
-		const std::array<f32, 4> color = {
-			static_cast<f32>(state.clear_color.red),
-			static_cast<f32>(state.clear_color.green),
-			static_cast<f32>(state.clear_color.blue),
-			static_cast<f32>(state.clear_color.alpha) };
-		const MTL::PixelFormat color_format = attachments.color_count() != 0 ? attachments.color(0)->pixel_format() : MTL::PixelFormatInvalid;
+		const std::array<f32, 4> color = {static_cast<f32>(state.clear_color.red), static_cast<f32>(state.clear_color.green),
+			static_cast<f32>(state.clear_color.blue), static_cast<f32>(state.clear_color.alpha)};
+		const MTL::PixelFormat color_format =
+			attachments.color_count() != 0 ? attachments.color(0)->pixel_format() : MTL::PixelFormatInvalid;
 
 		// Every fill takes its own value block, because a Metal 4 command buffer does
 		// not snapshot buffer contents.
 		if (const MTL::GPUAddress values = m_frame_resources->constants.alloc_fill_values(color, state.clear_depth))
 		{
-			const fill_stencil stencil = write_stencil
-				? fill_stencil{ clear.stencil_value, clear.stencil_write_mask }
-				: fill_stencil{};
+			const fill_stencil stencil = write_stencil ? fill_stencil{clear.stencil_value, clear.stencil_write_mask} : fill_stencil{};
 			m_frame_resources->fill.fill(m_frame_resources->recorder.fragment_table(), encoder, values, color_format,
 				attachments.sample_count(), to_color_write_mask(clear.color_mask), write_depth, stencil);
 		}
@@ -1890,26 +1869,24 @@ bool MTLGSRender::queue_recovery_exhausted()
 
 				// TODO(excise): level 2; the format of an uploaded fragment texture.
 				// An upload is far rarer than a draw, so the key is stable enough.
-				MTL_PROBE_HISTOGRAM(2, "texture format",
-					static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN), "gcm texture format");
+				MTL_PROBE_HISTOGRAM(2, "texture format", static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
+					"gcm texture format");
 
 				// TODO(excise): level 2; the host format the guest format resolved to,
 				// and the context the upload came from.  A blit-engine upload is the
 				// FMV/video path, which is one of the reported black screens.
 				MTL_PROBE_HISTOGRAM(2, "texture host format",
-					static_cast<u32>(mtl::get_texture_format(
-						static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
+					static_cast<u32>(mtl::get_texture_format(static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
 						frame.resources.supports_bc_texture_compression())),
 					"metal texture format");
-				MTL_PROBE_HISTOGRAM(2, "texture upload context",
-					static_cast<u32>(descriptor->upload_context), "upload context");
+				MTL_PROBE_HISTOGRAM(2, "texture upload context", static_cast<u32>(descriptor->upload_context), "upload context");
 
 #if MTL_DEBUG_LOGS
 				// TODO(excise): level 3; the first uploads of the run only.
 				if (diagnostic_unit_traces++ < 16)
 				{
-					MTL_NOTE(3, "Metal 4: resolve fragment unit %u, address 0x%x, format 0x%x, %ux%u, dirty %u, class %u, ctx %u",
-						i, rsx::get_address(m_ctx, tex.offset(), tex.location()), static_cast<u32>(tex.format()),
+					MTL_NOTE(3, "Metal 4: resolve fragment unit %u, address 0x%x, format 0x%x, %ux%u, dirty %u, class %u, ctx %u", i,
+						rsx::get_address(m_ctx, tex.offset(), tex.location()), static_cast<u32>(tex.format()),
 						static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), dirty ? 1u : 0u,
 						static_cast<u32>(descriptor->format_class), static_cast<u32>(descriptor->upload_context));
 				}
@@ -1962,8 +1939,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 					// A clamped coordinate transform already keeps the coordinate
 					// inside the subresource, so the hardware border is never reached
 					// and the clamp fields carry the region, not a border colour.
-					sampler_state sampler_capture = capture_fragment_sampler(
-						*m_ctx->register_state, static_cast<u8>(i), &descriptor->format_ex);
+					sampler_state sampler_capture =
+						capture_fragment_sampler(*m_ctx->register_state, static_cast<u8>(i), &descriptor->format_ex);
 					if (descriptor->texcoord_xform.clamp)
 					{
 						sampler_capture.border_axis_mask = 0;
@@ -2022,9 +1999,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 				if (diagnostic_feedback_binding_count < std::size(diagnostic_feedback_bindings))
 				{
 					diagnostic_feedback_binding& binding = diagnostic_feedback_bindings[diagnostic_feedback_binding_count++];
-					binding.image = descriptor->image_handle
-						? descriptor->image_handle->value()
-						: static_cast<MTL::Texture*>(probe::deferred_dump.image);
+					binding.image = descriptor->image_handle ? descriptor->image_handle->value() :
+					                                           static_cast<MTL::Texture*>(probe::deferred_dump.image);
 					binding.unit = i;
 					binding.address = descriptor->ref_address;
 					binding.target = 0;
@@ -2033,8 +2009,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 				}
 
 				MTL_NOTE_WITNESS(5, "Metal 4: feedback witness frame %llu draw %u unit %u addr 0x%x samples %u path %s",
-					static_cast<unsigned long long>(diagnostic_frame_index), diagnostic_current_draw, i,
-					descriptor->ref_address, descriptor->samples, copied ? "copy" : "live");
+					static_cast<unsigned long long>(diagnostic_frame_index), diagnostic_current_draw, i, descriptor->ref_address,
+					descriptor->samples, copied ? "copy" : "live");
 			}
 #endif // MTL_DEBUG_LOGS
 
@@ -2042,8 +2018,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 			// the replacement experiment, so it goes with the probe.
 			if (diagnostic_replace_textures() && diagnostic_replace_unit(i))
 			{
-				frame.fragment_textures[i].texture = diagnostic_replacement_texture(
-					frame.resources, tex.get_extended_texture_dimension());
+				frame.fragment_textures[i].texture = diagnostic_replacement_texture(frame.resources, tex.get_extended_texture_dimension());
 			}
 
 			// TODO(excise): level 2; the sampled unit, counted rather than printed.
@@ -2065,17 +2040,15 @@ bool MTLGSRender::queue_recovery_exhausted()
 			{
 				if (diagnostic_capture_active() && probe::deferred_dump.address &&
 					!diagnostic_capture_image_seen(probe::deferred_dump.image) &&
-					diagnostic_capture_image_count < diagnostic_capture_image_limit &&
-					diagnostic_image_dump_allowed())
+					diagnostic_capture_image_count < diagnostic_capture_image_limit && diagnostic_image_dump_allowed())
 				{
 					diagnostic_capture_images[diagnostic_capture_image_count++] = probe::deferred_dump.image;
 					diagnostic_image_dumped();
 
-					MTL_NOTE(5, "Metal 4: deferred unit %u, op %u, address 0x%x, image %p",
-						i, probe::deferred_dump.op, probe::deferred_dump.address, probe::deferred_dump.image);
+					MTL_NOTE(5, "Metal 4: deferred unit %u, op %u, address 0x%x, image %p", i, probe::deferred_dump.op,
+						probe::deferred_dump.address, probe::deferred_dump.image);
 
-					dump_host_image(frame.recorder, frame.resources,
-						static_cast<MTL::Texture*>(probe::deferred_dump.image), "deferred",
+					dump_host_image(frame.recorder, frame.resources, static_cast<MTL::Texture*>(probe::deferred_dump.image), "deferred",
 						static_cast<u32>(diagnostic_frame_index * 100u + i), probe::deferred_dump.address);
 				}
 
@@ -2090,42 +2063,41 @@ bool MTLGSRender::queue_recovery_exhausted()
 			{
 				const u32 guest_address = rsx::get_address(m_ctx, tex.offset(), tex.location());
 				const auto& params = m_ctx->program.fragment_program.texture_params[i];
-				const sampler_state state = capture_fragment_sampler(
-					*m_ctx->register_state, static_cast<u8>(i), &descriptor->format_ex);
+				const sampler_state state = capture_fragment_sampler(*m_ctx->register_state, static_cast<u8>(i), &descriptor->format_ex);
 
-				MTL_NOTE(5, "Metal 4: capture frame %llu unit %u, guest 0x%x ref 0x%x, raw 0x%x gcm 0x%x %ux%u pitch %u mips %u, ctx %u class %u, image %p %ux%u fmt 0x%x, sampler wrap %u/%u/%u filter %u/%u unnorm %u lod %.3f..%.3f bias %.3f aniso %u border %u compare %u/%u nearest %u, params scale %.4f %.4f %.4f bias %.4f %.4f %.4f clamp %.4f %.4f %.4f %.4f remap 0x%x control 0x%x",
+				MTL_NOTE(5,
+					"Metal 4: capture frame %llu unit %u, guest 0x%x ref 0x%x, raw 0x%x gcm 0x%x %ux%u pitch %u mips %u, ctx %u class %u, "
+				    "image %p %ux%u fmt 0x%x, sampler wrap %u/%u/%u filter %u/%u unnorm %u lod %.3f..%.3f bias %.3f aniso %u border %u "
+				    "compare %u/%u nearest %u, params scale %.4f %.4f %.4f bias %.4f %.4f %.4f clamp %.4f %.4f %.4f %.4f remap 0x%x "
+				    "control 0x%x",
 					static_cast<unsigned long long>(diagnostic_frame_index), i, guest_address, descriptor->ref_address,
-					static_cast<u32>(tex.format()),
-					static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
+					static_cast<u32>(tex.format()), static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
 					static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), tex.pitch(),
-					static_cast<u32>(tex.get_exact_mipmap_count()),
-					static_cast<u32>(descriptor->upload_context), static_cast<u32>(descriptor->format_class),
-					static_cast<const void*>(descriptor->image_handle),
+					static_cast<u32>(tex.get_exact_mipmap_count()), static_cast<u32>(descriptor->upload_context),
+					static_cast<u32>(descriptor->format_class), static_cast<const void*>(descriptor->image_handle),
 					descriptor->image_handle ? descriptor->image_handle->width() : 0u,
 					descriptor->image_handle ? descriptor->image_handle->height() : 0u,
 					descriptor->image_handle ? static_cast<u32>(descriptor->image_handle->pixel_format()) : 0u,
 					static_cast<u32>(state.wrap_s), static_cast<u32>(state.wrap_t), static_cast<u32>(state.wrap_r),
-					static_cast<u32>(state.min_filter), static_cast<u32>(state.mag_filter),
-					state.unnormalized_coords ? 1u : 0u,
-					static_cast<f64>(state.min_lod), static_cast<f64>(state.max_lod), static_cast<f64>(state.lod_bias),
-					state.max_aniso, static_cast<u32>(state.border_color),
-					state.depth_compare ? 1u : 0u, static_cast<u32>(state.compare), state.force_nearest ? 1u : 0u,
-					static_cast<f64>(params.scale[0]), static_cast<f64>(params.scale[1]), static_cast<f64>(params.scale[2]),
-					static_cast<f64>(params.bias[0]), static_cast<f64>(params.bias[1]), static_cast<f64>(params.bias[2]),
-					static_cast<f64>(params.clamp_min[0]), static_cast<f64>(params.clamp_min[1]),
-					static_cast<f64>(params.clamp_max[0]), static_cast<f64>(params.clamp_max[1]),
-					params.remap, params.control);
+					static_cast<u32>(state.min_filter), static_cast<u32>(state.mag_filter), state.unnormalized_coords ? 1u : 0u,
+					static_cast<f64>(state.min_lod), static_cast<f64>(state.max_lod), static_cast<f64>(state.lod_bias), state.max_aniso,
+					static_cast<u32>(state.border_color), state.depth_compare ? 1u : 0u, static_cast<u32>(state.compare),
+					state.force_nearest ? 1u : 0u, static_cast<f64>(params.scale[0]), static_cast<f64>(params.scale[1]),
+					static_cast<f64>(params.scale[2]), static_cast<f64>(params.bias[0]), static_cast<f64>(params.bias[1]),
+					static_cast<f64>(params.bias[2]), static_cast<f64>(params.clamp_min[0]), static_cast<f64>(params.clamp_min[1]),
+					static_cast<f64>(params.clamp_max[0]), static_cast<f64>(params.clamp_max[1]), params.remap, params.control);
 
 				const u32 capture_address = descriptor->ref_address ? descriptor->ref_address : guest_address;
 
-				if (descriptor->image_handle && !diagnostic_capture_image_seen(static_cast<const void*>(descriptor->image_handle->value())) &&
-					diagnostic_capture_image_count < diagnostic_capture_image_limit &&
-					diagnostic_image_dump_allowed())
+				if (descriptor->image_handle &&
+					!diagnostic_capture_image_seen(static_cast<const void*>(descriptor->image_handle->value())) &&
+					diagnostic_capture_image_count < diagnostic_capture_image_limit && diagnostic_image_dump_allowed())
 				{
-					diagnostic_capture_images[diagnostic_capture_image_count++] = static_cast<const void*>(descriptor->image_handle->value());
+					diagnostic_capture_images[diagnostic_capture_image_count++] =
+						static_cast<const void*>(descriptor->image_handle->value());
 					diagnostic_image_dumped();
-					dump_host_image(frame.recorder, frame.resources, descriptor->image_handle->value(),
-						"sample", static_cast<u32>(diagnostic_frame_index * 100u + i), capture_address);
+					dump_host_image(frame.recorder, frame.resources, descriptor->image_handle->value(), "sample",
+						static_cast<u32>(diagnostic_frame_index * 100u + i), capture_address);
 				}
 
 				// TODO(excise): level 5; the swizzle that is applied, not the one
@@ -2136,19 +2108,14 @@ bool MTLGSRender::queue_recovery_exhausted()
 				if (descriptor->image_handle)
 				{
 					const rsx::texture_channel_remap_t remap = tex.decoded_remap();
-					const auto applied = apply_swizzle_remap(
-						descriptor->image_handle->get_native_component_layout(), remap);
+					const auto applied = apply_swizzle_remap(descriptor->image_handle->get_native_component_layout(), remap);
 
-					constexpr std::array<MTL::TextureSwizzle, 4> identity_layout =
-					{
-						MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed,
-						MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue
-					};
+					constexpr std::array<MTL::TextureSwizzle, 4> identity_layout = {
+						MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 
 					MTL_NOTE(5, "Metal 4: capture frame %llu unit %u applied swizzle A%u R%u G%u B%u, %s, remap 0x%x",
-						static_cast<unsigned long long>(diagnostic_frame_index), i,
-						static_cast<u32>(applied[0]), static_cast<u32>(applied[1]),
-						static_cast<u32>(applied[2]), static_cast<u32>(applied[3]),
+						static_cast<unsigned long long>(diagnostic_frame_index), i, static_cast<u32>(applied[0]),
+						static_cast<u32>(applied[1]), static_cast<u32>(applied[2]), static_cast<u32>(applied[3]),
 						applied == identity_layout ? "identity, the base texture is bound" : "remapped, a swizzled view is bound",
 						static_cast<u32>(remap.encoded));
 
@@ -2159,16 +2126,13 @@ bool MTLGSRender::queue_recovery_exhausted()
 					// which is what the sampler applies.
 					const texture* root = descriptor->image_handle->image();
 					const auto root_layout = root->get_native_component_layout();
-					const MTL::TextureSwizzleChannels bound =
-						descriptor->image_handle->value()->swizzle();
+					const MTL::TextureSwizzleChannels bound = descriptor->image_handle->value()->swizzle();
 
 					MTL_NOTE(5, "Metal 4: capture frame %llu unit %u root layout A%u R%u G%u B%u, bound R%u G%u B%u A%u, view %u, fmt 0x%x",
-						static_cast<unsigned long long>(diagnostic_frame_index), i,
-						static_cast<u32>(root_layout[0]), static_cast<u32>(root_layout[1]),
-						static_cast<u32>(root_layout[2]), static_cast<u32>(root_layout[3]),
-						static_cast<u32>(bound.red), static_cast<u32>(bound.green),
-						static_cast<u32>(bound.blue), static_cast<u32>(bound.alpha),
-						(descriptor->image_handle == root) ? 0u : 1u,
+						static_cast<unsigned long long>(diagnostic_frame_index), i, static_cast<u32>(root_layout[0]),
+						static_cast<u32>(root_layout[1]), static_cast<u32>(root_layout[2]), static_cast<u32>(root_layout[3]),
+						static_cast<u32>(bound.red), static_cast<u32>(bound.green), static_cast<u32>(bound.blue),
+						static_cast<u32>(bound.alpha), (descriptor->image_handle == root) ? 0u : 1u,
 						static_cast<u32>(descriptor->image_handle->pixel_format()));
 				}
 			}
@@ -2176,14 +2140,14 @@ bool MTLGSRender::queue_recovery_exhausted()
 			// TODO(excise): level 3; the first sampled units of the run only.
 			if (diagnostic_unit_traces++ < 16)
 			{
-				MTL_NOTE(3, "Metal 4: fragment unit %u reads 0x%x, gcm 0x%x, %ux%u, pitch %u, ctx %u, class %u, ref 0x%x, %s, image %p %ux%u fmt 0x%x",
+				MTL_NOTE(3,
+					"Metal 4: fragment unit %u reads 0x%x, gcm 0x%x, %ux%u, pitch %u, ctx %u, class %u, ref 0x%x, %s, image %p %ux%u fmt "
+				    "0x%x",
 					i, rsx::get_address(m_ctx, tex.offset(), tex.location()),
-					static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
-					static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), tex.pitch(),
-					static_cast<u32>(descriptor->upload_context), static_cast<u32>(descriptor->format_class),
-					descriptor->ref_address, resampled ? "resolved" : "retained",
-					static_cast<const void*>(descriptor->image_handle),
-					descriptor->image_handle ? descriptor->image_handle->width() : 0u,
+					static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN), static_cast<u32>(tex.width()),
+					static_cast<u32>(tex.height()), tex.pitch(), static_cast<u32>(descriptor->upload_context),
+					static_cast<u32>(descriptor->format_class), descriptor->ref_address, resampled ? "resolved" : "retained",
+					static_cast<const void*>(descriptor->image_handle), descriptor->image_handle ? descriptor->image_handle->width() : 0u,
 					descriptor->image_handle ? descriptor->image_handle->height() : 0u,
 					descriptor->image_handle ? static_cast<u32>(descriptor->image_handle->pixel_format()) : 0u);
 			}
@@ -2204,12 +2168,12 @@ bool MTLGSRender::queue_recovery_exhausted()
 			// through a castable view.  The view is the surface
 			// itself when the surface carries no stencil, and the slot then stays
 			// unbound.
-			if ((m_ctx->program.fragment_program.texture_state.redirected_textures & (1u << i)) &&
-				stencil_sampler && descriptor->image_handle)
+			if ((m_ctx->program.fragment_program.texture_state.redirected_textures & (1u << i)) && stencil_sampler &&
+				descriptor->image_handle)
 			{
 				if (texture* stencil = descriptor->image_handle->stencil_view())
 				{
-					frame.fragment_stencil[i] = { stencil->resource_id(), stencil_sampler->gpuResourceID() };
+					frame.fragment_stencil[i] = {stencil->resource_id(), stencil_sampler->gpuResourceID()};
 				}
 			}
 		}
@@ -2249,21 +2213,18 @@ bool MTLGSRender::queue_recovery_exhausted()
 
 				// TODO(excise): level 2; the guest and host formats of an uploaded
 				// vertex texture, and the upload context.
-				MTL_PROBE_HISTOGRAM(2, "texture format",
-					static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN), "gcm texture format");
+				MTL_PROBE_HISTOGRAM(2, "texture format", static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
+					"gcm texture format");
 				MTL_PROBE_HISTOGRAM(2, "texture host format",
-					static_cast<u32>(mtl::get_texture_format(
-						static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
+					static_cast<u32>(mtl::get_texture_format(static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
 						frame.resources.supports_bc_texture_compression())),
 					"metal texture format");
-				MTL_PROBE_HISTOGRAM(2, "texture upload context",
-					static_cast<u32>(descriptor->upload_context), "upload context");
+				MTL_PROBE_HISTOGRAM(2, "texture upload context", static_cast<u32>(descriptor->upload_context), "upload context");
 
 				// TODO(excise): level 3; per-event trace line.
-				MTL_NOTE(3, "Metal 4: resolve vertex unit %u, address 0x%x, format 0x%x, %ux%u, dirty %u, ctx %u",
-					i, rsx::get_address(m_ctx, tex.offset(), tex.location()), static_cast<u32>(tex.format()),
-					static_cast<u32>(tex.width()), static_cast<u32>(tex.height()), dirty ? 1u : 0u,
-					static_cast<u32>(descriptor->upload_context));
+				MTL_NOTE(3, "Metal 4: resolve vertex unit %u, address 0x%x, format 0x%x, %ux%u, dirty %u, ctx %u", i,
+					rsx::get_address(m_ctx, tex.offset(), tex.location()), static_cast<u32>(tex.format()), static_cast<u32>(tex.width()),
+					static_cast<u32>(tex.height()), dirty ? 1u : 0u, static_cast<u32>(descriptor->upload_context));
 			}
 
 			if (!descriptor->validate())
@@ -2296,8 +2257,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 				}
 				else
 				{
-					sampler_object = frame.samplers.get(
-						capture_vertex_sampler(*m_ctx->register_state, static_cast<u8>(i)));
+					sampler_object = frame.samplers.get(capture_vertex_sampler(*m_ctx->register_state, static_cast<u8>(i)));
 					frame.vertex_sampler_states[i] = sampler_object;
 					frame.vertex_sampler_valid[i] = true;
 					// TODO(excise): level 2; a capture is the per-draw resolve the diffing removes.
@@ -2308,11 +2268,10 @@ bool MTLGSRender::queue_recovery_exhausted()
 			frame.vertex_textures[i] = texture_cache::make_texture_bind(image, sampler_object);
 
 			// TODO(excise): level 3; per-event trace line.
-			MTL_NOTE(3, "Metal 4: vertex unit %u reads 0x%x, gcm 0x%x, %ux%u, ctx %u, class %u, %s, image %p",
-				i, rsx::get_address(m_ctx, tex.offset(), tex.location()),
-				static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN),
-				static_cast<u32>(tex.width()), static_cast<u32>(tex.height()),
-				static_cast<u32>(descriptor->upload_context), static_cast<u32>(descriptor->format_class),
+			MTL_NOTE(3, "Metal 4: vertex unit %u reads 0x%x, gcm 0x%x, %ux%u, ctx %u, class %u, %s, image %p", i,
+				rsx::get_address(m_ctx, tex.offset(), tex.location()),
+				static_cast<u32>(tex.format()) & ~(CELL_GCM_TEXTURE_LN | CELL_GCM_TEXTURE_UN), static_cast<u32>(tex.width()),
+				static_cast<u32>(tex.height()), static_cast<u32>(descriptor->upload_context), static_cast<u32>(descriptor->format_class),
 				resampled ? "resolved" : "retained", static_cast<const void*>(descriptor->image_handle));
 
 			if (((resampled && descriptor->upload_context == rsx::texture_upload_context::shader_read) || deferred) &&
@@ -2373,8 +2332,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 		for (u32 index = 0; index < frame.attachments.color_count(); ++index)
 		{
 			surface* color = frame.attachments.color(index);
-			scheduler.note_write(color->resource_id(), color->get_memory_range(),
-				access_stages(rsx::surface_access::shader_write, false) | MTL::StageTile);
+			scheduler.note_write(
+				color->resource_id(), color->get_memory_range(), access_stages(rsx::surface_access::shader_write, false) | MTL::StageTile);
 
 			// A multisampled attachment resolves into its resolve target when the
 			// pass ends, and the resolve target is the image a later draw samples
@@ -2416,7 +2375,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 			{
 				if (frame.fragment_stencil[unit].texture._impl)
 				{
-					scheduler.note_read(frame.fragment_stencil[unit].texture, frame.attachments.depth()->get_memory_range(), MTL::StageFragment);
+					scheduler.note_read(
+						frame.fragment_stencil[unit].texture, frame.attachments.depth()->get_memory_range(), MTL::StageFragment);
 				}
 			}
 		}
@@ -2440,9 +2400,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 	// rsx::thread::end(), which owns the post-execute cleanup.
 	rsx::device_status MTLGSRender::check_device_status() const
 	{
-		return (m_device && m_device->lost_flag().load(std::memory_order_acquire))
-			? rsx::device_status::lost
-			: rsx::device_status::ok;
+		return (m_device && m_device->lost_flag().load(std::memory_order_acquire)) ? rsx::device_status::lost : rsx::device_status::ok;
 	}
 
 	std::unique_ptr<rsx::context_resources> MTLGSRender::create_context_resources(rsx::context*)
@@ -2452,9 +2410,7 @@ bool MTLGSRender::queue_recovery_exhausted()
 		return std::make_unique<rsx::context_resources>();
 	}
 
-	void MTLGSRender::on_release_context_resources(rsx::context*)
-	{
-	}
+	void MTLGSRender::on_release_context_resources(rsx::context*) {}
 
 	void MTLGSRender::on_bind_context(rsx::context* ctx)
 	{
@@ -2470,7 +2426,6 @@ bool MTLGSRender::queue_recovery_exhausted()
 		m_frame_resources->textures.set_context(ctx);
 		m_frame_resources->attachments.reset();
 
-			
 		// The emulation-bit tracker describes the bound context.  A
 		// different context starts with its own value, or the first draw would
 		// compare against the previous context's bits and reuse its variant.
@@ -2572,13 +2527,14 @@ bool MTLGSRender::queue_recovery_exhausted()
 			printed++;
 		}
 
-		MTL_NOTE(2, "Metal 4: FIFO desync capture: get=0x%x put=0x%x get_guest=0x%x restore_point=0x%x code_start=0x%x ret_addr=0x%x last_label=0x%x/0x%x label_in_ring=%u label_offset=0x%x cmd=0x%x method_index=0x%x method_known=%u words:%s",
-			info.get, info.put, info.get_guest, info.restore_point, info.code_start, info.ret_addr,
-			info.last_label_address, info.last_label_value, info.label_in_ring ? 1u : 0u, info.label_offset,
-			info.last_command, reg, info.last_command_method_known ? 1u : 0u, words.c_str());
+		MTL_NOTE(2,
+			"Metal 4: FIFO desync capture: get=0x%x put=0x%x get_guest=0x%x restore_point=0x%x code_start=0x%x ret_addr=0x%x "
+		    "last_label=0x%x/0x%x label_in_ring=%u label_offset=0x%x cmd=0x%x method_index=0x%x method_known=%u words:%s",
+			info.get, info.put, info.get_guest, info.restore_point, info.code_start, info.ret_addr, info.last_label_address,
+			info.last_label_value, info.label_in_ring ? 1u : 0u, info.label_offset, info.last_command, reg,
+			info.last_command_method_known ? 1u : 0u, words.c_str());
 
-		MTL_NOTE(2, "Metal 4: FIFO desync capture: %u dispatched commands:%s",
-			printed, history.c_str());
+		MTL_NOTE(2, "Metal 4: FIFO desync capture: %u dispatched commands:%s", printed, history.c_str());
 
 		// TODO(excise): level 2; the cache snapshot against the ring at the same
 		// offsets.  The host parses out of the cache copy, so a cached word that
@@ -2604,8 +2560,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 				}
 			}
 
-			MTL_NOTE(2, "Metal 4: FIFO desync cache: addr=0x%x size=0x%x next=0x%x %08x:%s",
-				info.cache_addr, info.cache_size, info.next_cmd_entry, info.get - 32, cache.c_str());
+			MTL_NOTE(2, "Metal 4: FIFO desync cache: addr=0x%x size=0x%x next=0x%x %08x:%s", info.cache_addr, info.cache_size,
+				info.next_cmd_entry, info.get - 32, cache.c_str());
 			MTL_NOTE(2, "Metal 4: FIFO desync ring  %08x:%s", info.get - 32, live.c_str());
 		}
 
@@ -2630,7 +2586,8 @@ bool MTLGSRender::queue_recovery_exhausted()
 		}
 	}
 
-	bool MTLGSRender::scaled_image_from_memory([[maybe_unused]] const rsx::blit_src_info& src, [[maybe_unused]] const rsx::blit_dst_info& dst, [[maybe_unused]] bool interpolate)
+	bool MTLGSRender::scaled_image_from_memory(
+		[[maybe_unused]] const rsx::blit_src_info& src, [[maybe_unused]] const rsx::blit_dst_info& dst, [[maybe_unused]] bool interpolate)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "blit/scaled image");
@@ -2653,13 +2610,12 @@ bool MTLGSRender::queue_recovery_exhausted()
 
 		if (diagnostic_transfers < 16)
 		{
-			MTL_NOTE(3, "Metal 4: blit %u, src 0x%x %ux%u pitch %u bpp %u fmt %u dma 0x%x, dst 0x%x %ux%u pitch %u bpp %u fmt %u dma 0x%x, clip %ux%u, scale %.2f/%.2f, inter %u",
-				diagnostic_transfers, src.rsx_address, src.width, src.height, src.pitch, src.bpp,
-				static_cast<u32>(src.format), src.dma,
-				dst.rsx_address, dst.width, dst.height, dst.pitch, dst.bpp,
-				static_cast<u32>(dst.format), dst.dma,
-				dst.clip_width, dst.clip_height, static_cast<f64>(dst.scale_x), static_cast<f64>(dst.scale_y),
-				interpolate ? 1u : 0u);
+			MTL_NOTE(3,
+				"Metal 4: blit %u, src 0x%x %ux%u pitch %u bpp %u fmt %u dma 0x%x, dst 0x%x %ux%u pitch %u bpp %u fmt %u dma 0x%x, clip "
+			    "%ux%u, scale %.2f/%.2f, inter %u",
+				diagnostic_transfers, src.rsx_address, src.width, src.height, src.pitch, src.bpp, static_cast<u32>(src.format), src.dma,
+				dst.rsx_address, dst.width, dst.height, dst.pitch, dst.bpp, static_cast<u32>(dst.format), dst.dma, dst.clip_width,
+				dst.clip_height, static_cast<f64>(dst.scale_x), static_cast<f64>(dst.scale_y), interpolate ? 1u : 0u);
 		}
 
 		diagnostic_transfers++;
@@ -2693,16 +2649,14 @@ bool MTLGSRender::queue_recovery_exhausted()
 		{
 			const u32 src_length = src.pitch * static_cast<u32>(src.height);
 			m_frame_resources->textures.invalidate_range(m_frame_resources->recorder,
-				utils::address_range32::start_length(src.rsx_address, src_length),
-				rsx::invalidation_cause::read);
+				utils::address_range32::start_length(src.rsx_address, src_length), rsx::invalidation_cause::read);
 		}
 
 		if (m_frame_resources && dst.rsx_address && dst.pitch && dst.clip_height)
 		{
 			const u32 dst_length = dst.pitch * static_cast<u32>(dst.clip_height);
 			m_frame_resources->textures.invalidate_range(m_frame_resources->recorder,
-				utils::address_range32::start_length(dst.rsx_address, dst_length),
-				rsx::invalidation_cause::write);
+				utils::address_range32::start_length(dst.rsx_address, dst_length), rsx::invalidation_cause::write);
 		}
 
 		return false;
@@ -2813,6 +2767,6 @@ bool MTLGSRender::queue_recovery_exhausted()
 		// The purge lives in on_invalidate_memory_range, where the thread delivers
 		// an unmap cause.  Metal has no DMA-side unmap.
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -22,8 +22,8 @@ namespace mtl
 	// The dump is a diagnostic: with `probe::at_least(5)` off, or the image
 	// outside the supported formats and extents, or the byte budget spent, the
 	// call returns without touching the GPU.
-	void dump_host_image(command_recorder& recorder, resource_manager& resources, MTL::Texture* image,
-		const char* label, u32 serial, u32 address);
-}
+	void dump_host_image(
+		command_recorder& recorder, resource_manager& resources, MTL::Texture* image, const char* label, u32 serial, u32 address);
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

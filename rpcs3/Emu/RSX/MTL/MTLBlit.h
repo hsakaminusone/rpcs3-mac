@@ -39,9 +39,8 @@ namespace mtl
 		// destination subresource: a pass may render a mip level, an array slice or a
 		// volume slice directly, so no texture view is needed.  Texels outside
 		// `dst_area` are loaded and stored unchanged.
-		void scale_image(command_recorder& cmd, MTL::GPUAddress values,
-			MTL::Texture* src, MTL::Texture* dst, const areai& dst_area, bool interpolate,
-			u32 level = 0, u32 slice = 0, u32 depth_plane = 0);
+		void scale_image(command_recorder& cmd, MTL::GPUAddress values, MTL::Texture* src, MTL::Texture* dst, const areai& dst_area,
+			bool interpolate, u32 level = 0, u32 slice = 0, u32 depth_plane = 0);
 
 		// A depth read-back at a host size that differs from the guest grid
 		// cannot go through the colour pass (a depth image has no colour view).
@@ -50,12 +49,15 @@ namespace mtl
 		// format is declined, because the stencil plane has no write here.
 		// `src_stencil` is the source's stencil view for a combined depth/stencil
 		// image; the pass then writes both attachments.
-		bool scale_depth_image(command_recorder& cmd, MTL::GPUAddress values,
-			MTL::Texture* src, MTL::Texture* dst, MTL::Texture* src_stencil = nullptr);
+		bool scale_depth_image(
+			command_recorder& cmd, MTL::GPUAddress values, MTL::Texture* src, MTL::Texture* dst, MTL::Texture* src_stencil = nullptr);
 
 		// The frame's resource manager, so an in-place blit can allocate the
 		// staging image that breaks the read-write hazard.
-		resource_manager* resources() const { return m_resources; }
+		resource_manager* resources() const
+		{
+			return m_resources;
+		}
 
 	private:
 		MTL::RenderPipelineState* pipeline(MTL::PixelFormat color_format);
@@ -105,27 +107,24 @@ namespace mtl
 		// `use_null_region` is the shared code's guest-memory route (a main-memory
 		// copy, or a write that overlaps a display buffer): it needs a DMA section,
 		// and this backend has none.
-		bool supports_transfer(const rsx::blit_src_info& src, const rsx::blit_dst_info& dst,
-			u8 src_surface_bpp, u8 dst_surface_bpp, bool src_is_depth, bool dst_is_depth,
-			bool is_copy_op, bool is_format_convert, bool is_graphics2d,
-			bool src_is_tiled, bool dst_is_tiled, bool use_null_region) const;
+		bool supports_transfer(const rsx::blit_src_info& src, const rsx::blit_dst_info& dst, u8 src_surface_bpp, u8 dst_surface_bpp,
+			bool src_is_depth, bool dst_is_depth, bool is_copy_op, bool is_format_convert, bool is_graphics2d, bool src_is_tiled,
+			bool dst_is_tiled, bool use_null_region) const;
 
 		// The shared template's blit hook.  `xfer` carries the flips the shared
 		// code folded out of the guest descriptor.
-		void scale_image(command_recorder& cmd, texture* src, texture* dst,
-			areai src_area, areai dst_area, bool interpolate, const rsx::typeless_xfer& xfer) const;
+		void scale_image(command_recorder& cmd, texture* src, texture* dst, areai src_area, areai dst_area, bool interpolate,
+			const rsx::typeless_xfer& xfer) const;
 
 		// The same operation with the images as the cache holds them.  The texture
 		// cache uses it for a transfer into a pooled temporary at a mip level, an
 		// array slice or a volume slice.
-		void scale_image(command_recorder& cmd, MTL::Texture* src, MTL::Texture* dst,
-			areai src_area, areai dst_area, bool interpolate,
+		void scale_image(command_recorder& cmd, MTL::Texture* src, MTL::Texture* dst, areai src_area, areai dst_area, bool interpolate,
 			u32 level = 0, u32 slice = 0, u32 depth_plane = 0) const;
 
 		// Scale a single-sample depth image into a depth image of the guest
 		// size, for a read-back above 100% resolution or with host MSAA off.
-		bool scale_depth_image(command_recorder& cmd, MTL::Texture* src, MTL::Texture* dst,
-			MTL::Texture* src_stencil = nullptr) const;
+		bool scale_depth_image(command_recorder& cmd, MTL::Texture* src, MTL::Texture* dst, MTL::Texture* src_stencil = nullptr) const;
 
 	private:
 		// The in-place blit's staging image, kept by format and size so a
@@ -141,8 +140,7 @@ namespace mtl
 			u64 serial = 0;
 		};
 
-		texture* acquire_scratch(u32 width, u32 height, MTL::PixelFormat format,
-			const std::array<MTL::TextureSwizzle, 4>& layout) const;
+		texture* acquire_scratch(u32 width, u32 height, MTL::PixelFormat format, const std::array<MTL::TextureSwizzle, 4>& layout) const;
 
 		blit_pass* m_pass = nullptr;
 		constants_heap* m_constants = nullptr;
@@ -154,6 +152,6 @@ namespace mtl
 		mutable std::vector<scratch_image> m_scratch_images;
 		mutable u64 m_scratch_serial = 0;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -51,12 +51,9 @@ namespace mtl
 
 		switch (state.cull_face)
 		{
-		case rsx::cull_face::front:
-			return MTL::CullModeFront;
-		case rsx::cull_face::back:
-			return MTL::CullModeBack;
-		case rsx::cull_face::front_and_back:
-			break;
+		case rsx::cull_face::front: return MTL::CullModeFront;
+		case rsx::cull_face::back: return MTL::CullModeBack;
+		case rsx::cull_face::front_and_back: break;
 		}
 
 		return MTL::CullModeNone;
@@ -109,8 +106,8 @@ namespace mtl
 		return true;
 	}
 
-	areau scaled_scissor(const rsx::scissor_state& region, const rsx::framebuffer_layout& layout,
-		const rsx::surface_scaling_config_t& scaling)
+	areau scaled_scissor(
+		const rsx::scissor_state& region, const rsx::framebuffer_layout& layout, const rsx::surface_scaling_config_t& scaling)
 	{
 		areau scissor;
 		std::tie(scissor.x1, scissor.y1) = rsx::apply_resolution_scale<false>(scaling, region.x1, region.y1, layout.width, layout.height);
@@ -126,7 +123,7 @@ namespace mtl
 		// flip for the same reason.
 		const f64 height = static_cast<f64>(clip_height);
 
-		return MTL::Viewport{ 0.0, height, static_cast<f64>(clip_width), -height, znear, zfar };
+		return MTL::Viewport{0.0, height, static_cast<f64>(clip_width), -height, znear, zfar};
 	}
 
 	MTL::ScissorRect build_scissor_rect(u32 x1, u32 y1, u32 x2, u32 y2, u32 rt_width, u32 rt_height)
@@ -141,8 +138,8 @@ namespace mtl
 		y1 = std::min(y1, rt_height);
 		y2 = std::clamp(y2, y1, rt_height);
 
-		return MTL::ScissorRect{ x1, y1, x2 - x1, y2 - y1 };
+		return MTL::ScissorRect{x1, y1, x2 - x1, y2 - y1};
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

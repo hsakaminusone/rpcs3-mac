@@ -22,20 +22,32 @@ namespace mtl
 		using command_list_type = command_recorder&;
 		using barrier_descriptor_t = rsx::deferred_clipped_region<surface_type>;
 
-		static surface_storage_type create_new_surface(command_list_type cmd, u32 address, rsx::surface_color_format format, u16 width, u16 height, u32 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling);
-		static surface_storage_type create_new_surface(command_list_type cmd, u32 address, rsx::surface_depth_format2 format, u16 width, u16 height, u32 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling);
+		static surface_storage_type create_new_surface(command_list_type cmd, u32 address, rsx::surface_color_format format, u16 width,
+			u16 height, u32 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling);
+		static surface_storage_type create_new_surface(command_list_type cmd, u32 address, rsx::surface_depth_format2 format, u16 width,
+			u16 height, u32 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling);
 
-		static surface_type get(const surface_storage_type& storage) { return storage.get(); }
-		static buffer_object_type get(const buffer_object_storage_type& storage) { return storage.get(); }
+		static surface_type get(const surface_storage_type& storage)
+		{
+			return storage.get();
+		}
+		static buffer_object_type get(const buffer_object_storage_type& storage)
+		{
+			return storage.get();
+		}
 
 		static bool is_compatible_surface(const surface_type& surface, const surface_type& ref, u16 width, u16 height, u8 sample_count);
 		static bool is_reusable_surface(const surface_type& surface, const surface_type& ref);
 		static bool surface_is_pitch_compatible(const surface_storage_type& surface, u32 pitch);
-		static bool surface_matches_properties(const surface_storage_type& surface, rsx::surface_color_format format, u16 width, u16 height, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, bool check_refs = false);
-		static bool surface_matches_properties(const surface_storage_type& surface, rsx::surface_depth_format2 format, u16 width, u16 height, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, bool check_refs = false);
+		static bool surface_matches_properties(const surface_storage_type& surface, rsx::surface_color_format format, u16 width, u16 height,
+			rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, bool check_refs = false);
+		static bool surface_matches_properties(const surface_storage_type& surface, rsx::surface_depth_format2 format, u16 width,
+			u16 height, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, bool check_refs = false);
 
-		static void invalidate_surface_contents(command_list_type cmd, surface_type surface, rsx::surface_color_format format, u32 address, u32 pitch);
-		static void invalidate_surface_contents(command_list_type cmd, surface_type surface, rsx::surface_depth_format2 format, u32 address, u32 pitch);
+		static void invalidate_surface_contents(
+			command_list_type cmd, surface_type surface, rsx::surface_color_format format, u32 address, u32 pitch);
+		static void invalidate_surface_contents(
+			command_list_type cmd, surface_type surface, rsx::surface_depth_format2 format, u32 address, u32 pitch);
 
 		static void prepare_surface_for_drawing(command_list_type cmd, surface_type surface);
 		static void prepare_surface_for_sampling(command_list_type cmd, surface_type surface);
@@ -44,9 +56,9 @@ namespace mtl
 		static void notify_surface_reused(const surface_storage_type& surface);
 		static void notify_surface_persist(const surface_storage_type& surface);
 
-		static void clone_surface(command_list_type cmd, surface_storage_type& sink, surface_type ref, u32 address, barrier_descriptor_t& prev, const rsx::surface_scaling_config_t& scaling);
+		static void clone_surface(command_list_type cmd, surface_storage_type& sink, surface_type ref, u32 address,
+			barrier_descriptor_t& prev, const rsx::surface_scaling_config_t& scaling);
 		static surface_storage_type convert_pitch(command_list_type cmd, surface_storage_type& src, u32 out_pitch);
-
 	};
 
 	// The generic store is not forked; only the traits above are Metal.
@@ -66,6 +78,6 @@ namespace mtl
 		// cleanup so dirty and invalidated resources are collapsed.
 		bool handle_memory_pressure(command_recorder& cmd, rsx::problem_severity severity) override;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

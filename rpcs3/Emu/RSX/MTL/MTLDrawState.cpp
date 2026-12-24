@@ -23,9 +23,7 @@ namespace mtl
 
 		// An immediate draw inlines u32 indices regardless of the index-array type
 		// register.  Everything else uses the decoded input-assembly type.
-		state.index_type = regs.current_draw_clause.is_immediate_draw
-			? rsx::index_array_type::u32
-			: decoded.index_type;
+		state.index_type = regs.current_draw_clause.is_immediate_draw ? rsx::index_array_type::u32 : decoded.index_type;
 		state.restart_enabled = decoded.restart_index_enabled;
 		state.restart_index = decoded.restart_index;
 
@@ -41,31 +39,24 @@ namespace mtl
 			// a point keeps a non-list topology.
 			switch (mode)
 			{
-			case rsx::primitive_type::points:
-				return MTL::PrimitiveTypePoint;
+			case rsx::primitive_type::points: return MTL::PrimitiveTypePoint;
 			case rsx::primitive_type::lines:
 			case rsx::primitive_type::line_strip:
-			case rsx::primitive_type::line_loop:
-				return MTL::PrimitiveTypeLine;
+			case rsx::primitive_type::line_loop: return MTL::PrimitiveTypeLine;
 			case rsx::primitive_type::triangles:
 			case rsx::primitive_type::triangle_strip:
 			case rsx::primitive_type::triangle_fan:
 			case rsx::primitive_type::quads:
 			case rsx::primitive_type::quad_strip:
-			case rsx::primitive_type::polygon:
-				return MTL::PrimitiveTypeTriangle;
-			default:
-				rsx_log.error("Metal 4: unknown flat primitive type 0x%x", static_cast<u8>(mode));
-				return MTL::PrimitiveTypeTriangle;
+			case rsx::primitive_type::polygon: return MTL::PrimitiveTypeTriangle;
+			default: rsx_log.error("Metal 4: unknown flat primitive type 0x%x", static_cast<u8>(mode)); return MTL::PrimitiveTypeTriangle;
 			}
 		}
 
 		switch (mode)
 		{
-		case rsx::primitive_type::points:
-			return MTL::PrimitiveTypePoint;
-		case rsx::primitive_type::lines:
-			return MTL::PrimitiveTypeLine;
+		case rsx::primitive_type::points: return MTL::PrimitiveTypePoint;
+		case rsx::primitive_type::lines: return MTL::PrimitiveTypeLine;
 		case rsx::primitive_type::line_strip:
 		case rsx::primitive_type::line_loop:
 			// line_loop expands to a strip with one closing segment
@@ -82,9 +73,7 @@ namespace mtl
 		case rsx::primitive_type::quad_strip:
 			// A quad strip is native and uploads untouched.
 			return MTL::PrimitiveTypeTriangleStrip;
-		default:
-			rsx_log.error("Metal 4: unknown primitive type 0x%x", static_cast<u8>(mode));
-			return MTL::PrimitiveTypeTriangle;
+		default: rsx_log.error("Metal 4: unknown primitive type 0x%x", static_cast<u8>(mode)); return MTL::PrimitiveTypeTriangle;
 		}
 	}
 
@@ -92,14 +81,12 @@ namespace mtl
 	{
 		switch (type)
 		{
-		case rsx::index_array_type::u16:
-			return MTL::IndexTypeUInt16;
-		case rsx::index_array_type::u32:
-			return MTL::IndexTypeUInt32;
+		case rsx::index_array_type::u16: return MTL::IndexTypeUInt16;
+		case rsx::index_array_type::u32: return MTL::IndexTypeUInt32;
 		}
 
 		return MTL::IndexTypeUInt16;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

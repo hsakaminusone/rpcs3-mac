@@ -32,6 +32,6 @@ namespace mtl
 
 	// The dump helper lives with the capture readback, so this header carries
 	// state only.
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4
