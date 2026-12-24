@@ -94,7 +94,6 @@
 extern atomic_t<bool> g_user_asked_for_screenshot;
 extern atomic_t<recording_mode> g_recording_mode;
 
-
 namespace mtl
 {
 	// The capture unit owns the tape and the window; the draw path addresses
@@ -106,7 +105,8 @@ namespace mtl
 
 		// The PSO key of one draw.  Every field is a latch the encoder
 		// state does not carry, so the key holds exactly the pipeline's inputs.
-		pipeline_properties capture_pipeline_properties(const rsx::context& ctx, const surface_state& surface, const RSXVertexProgram& vertex)
+		pipeline_properties capture_pipeline_properties(
+			const rsx::context& ctx, const surface_state& surface, const RSXVertexProgram& vertex)
 		{
 			blend_state blend = capture_blend_state(ctx);
 			const raster_state raster = capture_raster_state(ctx);
@@ -144,8 +144,7 @@ namespace mtl
 			const MTL::PrimitiveTopologyClass draw_class = get_primitive_topology_class(ctx.register_state->current_draw_clause.primitive);
 			properties.input_primitive_topology = draw_class;
 
-			if (draw_class != MTL::PrimitiveTopologyClassPoint &&
-				(vertex.output_mask & CELL_GCM_ATTRIB_OUTPUT_MASK_POINTSIZE))
+			if (draw_class != MTL::PrimitiveTopologyClassPoint && (vertex.output_mask & CELL_GCM_ATTRIB_OUTPUT_MASK_POINTSIZE))
 			{
 				properties.input_primitive_topology = MTL::PrimitiveTopologyClassUnspecified;
 			}
@@ -178,7 +177,7 @@ namespace mtl
 
 			return properties;
 		}
-	}
+	} // namespace
 
 
 	// The pre-pass.  Every guest range the clause's encode will read is
@@ -286,8 +285,7 @@ namespace mtl
 			}
 
 			m_frame_resources->textures.invalidate_range(m_frame_resources->recorder,
-				utils::address_range32::start_length(address, static_cast<u32>(length)),
-				rsx::invalidation_cause::read);
+				utils::address_range32::start_length(address, static_cast<u32>(length)), rsx::invalidation_cause::read);
 		};
 
 		// The fragment ucode is a host pointer into the guest image, and the
@@ -302,26 +300,26 @@ namespace mtl
 		// both with an encoder open, so the source span is resolved here first.
 		if (draw_call.has_transform_constant_update())
 		{
-			draw_call.for_each_transform_constant_source([&](u32 source, u64 size)
-			{
-				const u32 address = RSX(m_ctx)->fifo_ctrl->translate_address(source);
-
-				if (address == umax)
+			draw_call.for_each_transform_constant_source(
+				[&](u32 source, u64 size)
 				{
-					return;
-				}
+					const u32 address = RSX(m_ctx)->fifo_ctrl->translate_address(source);
 
-				const u64 length = std::min<u64>(size, 0x1'0000'0000ull - address);
+					if (address == umax)
+					{
+						return;
+					}
 
-				if (!length)
-				{
-					return;
-				}
+					const u64 length = std::min<u64>(size, 0x1'0000'0000ull - address);
 
-				m_frame_resources->textures.invalidate_range(m_frame_resources->recorder,
-					utils::address_range32::start_length(address, static_cast<u32>(length)),
-					rsx::invalidation_cause::read);
-			});
+					if (!length)
+					{
+						return;
+					}
+
+					m_frame_resources->textures.invalidate_range(m_frame_resources->recorder,
+						utils::address_range32::start_length(address, static_cast<u32>(length)), rsx::invalidation_cause::read);
+				});
 		}
 
 		// The fragment literal block is the same block for every subdraw of
@@ -349,7 +347,8 @@ namespace mtl
 				{
 					info->vertex_range.second = 0;
 					const u32 vertex_base_offset = state.vertex_data_base_offset();
-					info->real_offset_address = rsx::get_address(m_ctx, rsx::get_vertex_offset_from_base(vertex_base_offset, info->base_offset), info->memory_location);
+					info->real_offset_address = rsx::get_address(
+						m_ctx, rsx::get_vertex_offset_from_base(vertex_base_offset, info->base_offset), info->memory_location);
 				}
 			}
 			else
@@ -383,15 +382,17 @@ namespace mtl
 
 			const auto command = RSX(m_ctx)->GRAPH_frontend().get_draw_command(state);
 
-			std::visit([&](const auto& draw_command)
-			{
-				using command_type = std::decay_t<decltype(draw_command)>;
-
-				if constexpr (std::is_same_v<command_type, rsx::draw_indexed_array_command>)
+			std::visit(
+				[&](const auto& draw_command)
 				{
-					pre_invalidate(draw_command.raw_index_buffer.data(), draw_command.raw_index_buffer.size());
-				}
-			}, command);
+					using command_type = std::decay_t<decltype(draw_command)>;
+
+					if constexpr (std::is_same_v<command_type, rsx::draw_indexed_array_command>)
+					{
+						pre_invalidate(draw_command.raw_index_buffer.data(), draw_command.raw_index_buffer.size());
+					}
+				},
+				command);
 
 			bool index_ring_dropped = false;
 			vertex_input_state input = build_draw_command(index_ring_dropped, &index_conversions);
@@ -457,16 +458,14 @@ namespace mtl
 					continue;
 				}
 
-				const utils::address_range32 span =
-					utils::address_range32::start_length(address, static_cast<u32>(length));
+				const utils::address_range32 span = utils::address_range32::start_length(address, static_cast<u32>(length));
 
 				if (!span.valid())
 				{
 					continue;
 				}
 
-				m_frame_resources->textures.invalidate_range(m_frame_resources->recorder, span,
-					rsx::invalidation_cause::read);
+				m_frame_resources->textures.invalidate_range(m_frame_resources->recorder, span, rsx::invalidation_cause::read);
 
 				++resolved;
 			}
@@ -508,12 +507,8 @@ namespace mtl
 
 			for (;;)
 			{
-				const rsx::flags32_t dependencies = (sub_index == 0)
-					? 0u
-					: draw_call.execute_pipeline_dependencies(m_ctx);
-				const rsx::flags32_t vertex_state = (sub_index == 0)
-					? rsx::vertex_arrays_changed
-					: (dependencies & vertex_state_mask);
+				const rsx::flags32_t dependencies = (sub_index == 0) ? 0u : draw_call.execute_pipeline_dependencies(m_ctx);
+				const rsx::flags32_t vertex_state = (sub_index == 0) ? rsx::vertex_arrays_changed : (dependencies & vertex_state_mask);
 
 				update_layout(vertex_state);
 				resolve_subdraw(dependencies);
@@ -649,8 +644,7 @@ namespace mtl
 
 		// The core's resolve_scissor already intersected the viewport, clamped to the
 		// window and marked the invalid case.
-		const areau scissor_region = scaled_scissor(m_ctx->draw_state.scissor, m_ctx->fb.layout,
-			RSX(m_ctx)->resolution_scaling_config);
+		const areau scissor_region = scaled_scissor(m_ctx->draw_state.scissor, m_ctx->fb.layout, RSX(m_ctx)->resolution_scaling_config);
 
 
 		// The programs of this draw.  The core resolved both, and the texture units
@@ -676,11 +670,8 @@ namespace mtl
 		// always covers its first-use miss with the interpreter; the Metal-only
 		// "Interpreter Mode" setting that used to gate this duplicated it and is
 		// gone.
-		const bool interpreter_enabled =
-			shadermode == shader_mode::interpreter_only ||
-			shadermode == shader_mode::async_with_interpreter;
+		const bool interpreter_enabled = shadermode == shader_mode::interpreter_only || shadermode == shader_mode::async_with_interpreter;
 		const bool interpreter_only = shadermode == shader_mode::interpreter_only;
-
 
 		interpreter_request interpreted_request;
 		std::shared_ptr<const interpreter_pipeline> interpreted;
@@ -717,8 +708,8 @@ namespace mtl
 		// carries a bit for each only when this draw needs it.  The copy is
 		// the cache key; the shared guest program is left untouched.
 		RSXFragmentProgram fragment_key = m_ctx->program.fragment_program;
-		if (!m_device->f().native_depth_bounds &&
-			m_ctx->draw_state.depth_stencil.depth_bounds_test_enabled && frame.attachments.has_depth())
+		if (!m_device->f().native_depth_bounds && m_ctx->draw_state.depth_stencil.depth_bounds_test_enabled &&
+			frame.attachments.has_depth())
 		{
 			// The emulated test reads the *stored* depth from the depth mirror,
 			// so the draw needs a depth attachment to mirror.  With none the hardware
@@ -739,8 +730,7 @@ namespace mtl
 		// The guest bit can be set while the bound surface is still single-sample;
 		// a mask write on a one-sample target has no effect but still forces the
 		// shader variant and costs hidden-surface removal.
-		if (m_ctx->draw_state.multisample.msaa_enabled &&
-			m_ctx->fb.layout.aa_mode != rsx::surface_antialiasing::center_1_sample &&
+		if (m_ctx->draw_state.multisample.msaa_enabled && m_ctx->fb.layout.aa_mode != rsx::surface_antialiasing::center_1_sample &&
 			m_ctx->draw_state.multisample.sample_mask != 0xFFFF)
 		{
 			fragment_key.ctrl |= RSX_SHADER_CONTROL_SAMPLE_MASK_EMULATION;
@@ -752,9 +742,8 @@ namespace mtl
 		// draws has to invalidate it here or the old variant is reused.
 		// The multisampled promotion is added here rather than by the core, so
 		// it is part of what the hint must notice changing between draws.
-		const u32 emulation_bits = fragment_key.ctrl &
-			(RSX_SHADER_CONTROL_DEPTH_BOUNDS_EMULATION | RSX_SHADER_CONTROL_SAMPLE_MASK_EMULATION |
-				RSX_SHADER_CONTROL_ROP_MULTISAMPLED);
+		const u32 emulation_bits = fragment_key.ctrl & (RSX_SHADER_CONTROL_DEPTH_BOUNDS_EMULATION |
+														   RSX_SHADER_CONTROL_SAMPLE_MASK_EMULATION | RSX_SHADER_CONTROL_ROP_MULTISAMPLED);
 
 		if (emulation_bits != m_last_emulation_bits)
 		{
@@ -764,15 +753,10 @@ namespace mtl
 
 		const auto build_real = [&](bool allow_async)
 		{
-			const auto data = frame.programs.get_graphics_pipeline(
-				&m_ctx->program.cache_hint,
-				m_ctx->program.vertex_program,
-				fragment_key,
-				properties,
-				allow_async,
-				true,
-				shader_context{m_device->compiler(), m_device->pipeline_task_options(), &frame.jobs,
-					msl_entry_point, msl_entry_point, true, &m_device->lost_flag(), &frame.flexible_pipelines});
+			const auto data = frame.programs.get_graphics_pipeline(&m_ctx->program.cache_hint, m_ctx->program.vertex_program, fragment_key,
+				properties, allow_async, true,
+				shader_context{m_device->compiler(), m_device->pipeline_task_options(), &frame.jobs, msl_entry_point, msl_entry_point, true,
+					&m_device->lost_flag(), &frame.flexible_pipelines});
 
 			program = std::get<0>(data);
 			compiled_vertex = std::get<1>(data);
@@ -790,8 +774,7 @@ namespace mtl
 
 			// A miss is the compile the user is about to wait on, so the HUD hint is
 			// raised here, exactly as the Vulkan path does it.
-			if (frame.programs.check_cache_missed() && g_cfg.misc.show_shader_compilation_hint &&
-				RSX(m_ctx)->overlay_manager())
+			if (frame.programs.check_cache_missed() && g_cfg.misc.show_shader_compilation_hint && RSX(m_ctx)->overlay_manager())
 			{
 				rsx::overlays::show_shader_compile_notification();
 			}
@@ -813,9 +796,8 @@ namespace mtl
 			// Only a miss reaches the interpreter.  `try_get` queues a first-use
 			// library or link on the compiler and reports `pending` without
 			// waiting, so the RSX thread never stalls here.
-			if (interpreter_enabled &&
-				frame.interpreter.build_request(*m_ctx, m_ctx->program.vertex_program, fragment_key,
-					m_ctx->program.vp_metadata, m_ctx->program.fp_metadata, interpreted_request))
+			if (interpreter_enabled && frame.interpreter.build_request(*m_ctx, m_ctx->program.vertex_program, fragment_key,
+										   m_ctx->program.vp_metadata, m_ctx->program.fp_metadata, interpreted_request))
 			{
 				// The interpreter declares only the outputs it writes.  The real
 				// pipeline still sees the unmodified mask, so the trim is a copy.
@@ -876,8 +858,7 @@ namespace mtl
 		// A transform-constant file is relocated against the compiled vertex
 		// program.  Switching to the interpreter (or to a different compiled
 		// program) invalidates that relocation, so the next upload is full.
-		if (frame.interpreter_active != use_interpreter ||
-			(!use_interpreter && frame.compiled_vertex != compiled_vertex))
+		if (frame.interpreter_active != use_interpreter || (!use_interpreter && frame.compiled_vertex != compiled_vertex))
 		{
 			frame.transform_constants_valid = false;
 		}
@@ -895,8 +876,7 @@ namespace mtl
 
 		// The fragment constants are relocated against the compiled fragment
 		// program for the same reason.
-		if (frame.interpreter_active != use_interpreter ||
-			(!use_interpreter && frame.compiled_fragment != compiled_fragment))
+		if (frame.interpreter_active != use_interpreter || (!use_interpreter && frame.compiled_fragment != compiled_fragment))
 		{
 			frame.fragment_constants_valid = false;
 		}
@@ -965,7 +945,8 @@ namespace mtl
 				header[1] = m_ctx->program.vertex_program.entry;
 				header[2] = m_ctx->program.vertex_program.output_mask;
 				header[3] = m_ctx->register_state->two_side_light_en() ? 1u : 0u;
-				std::memcpy(static_cast<std::byte*>(block) + 16, m_ctx->program.vertex_program.data.data(), m_ctx->program.vp_metadata.ucode_length);
+				std::memcpy(static_cast<std::byte*>(block) + 16, m_ctx->program.vertex_program.data.data(),
+					m_ctx->program.vp_metadata.ucode_length);
 
 				frame.interpreter_vertex_instructions = ring.address_of(offset);
 				frame.interpreter_vertex_blocks.emplace(vertex_key, frame.interpreter_vertex_instructions);
@@ -979,8 +960,7 @@ namespace mtl
 
 			for (u32 unit = 0; unit < 16; ++unit)
 			{
-				if ((m_ctx->program.fp_metadata.referenced_textures_mask & (1u << unit)) &&
-					frame.fragment_textures[unit].texture._impl)
+				if ((m_ctx->program.fp_metadata.referenced_textures_mask & (1u << unit)) && frame.fragment_textures[unit].texture._impl)
 				{
 					resident |= 1u << unit;
 				}
@@ -1105,8 +1085,8 @@ namespace mtl
 						continue;
 					}
 
-					const auto target = utils::address_range32::start_length(m_ctx->fb.layout.color_addresses[index],
-						m_ctx->fb.layout.actual_color_pitch[index] * m_ctx->fb.layout.height);
+					const auto target = utils::address_range32::start_length(
+						m_ctx->fb.layout.color_addresses[index], m_ctx->fb.layout.actual_color_pitch[index] * m_ctx->fb.layout.height);
 
 					if (range.overlaps(target))
 					{
@@ -1116,8 +1096,8 @@ namespace mtl
 
 				if (m_ctx->fb.layout.zeta_address && m_ctx->fb.layout.actual_zeta_pitch)
 				{
-					const auto target = utils::address_range32::start_length(m_ctx->fb.layout.zeta_address,
-						m_ctx->fb.layout.actual_zeta_pitch * m_ctx->fb.layout.height);
+					const auto target = utils::address_range32::start_length(
+						m_ctx->fb.layout.zeta_address, m_ctx->fb.layout.actual_zeta_pitch * m_ctx->fb.layout.height);
 
 					if (range.overlaps(target))
 					{
@@ -1143,8 +1123,7 @@ namespace mtl
 						continue;
 					}
 
-					if (color->resource_id()._impl == resource._impl ||
-						(range.valid() && range.overlaps(color->get_memory_range())))
+					if (color->resource_id()._impl == resource._impl || (range.valid() && range.overlaps(color->get_memory_range())))
 					{
 						return true;
 					}
@@ -1152,8 +1131,7 @@ namespace mtl
 
 				if (mtl::surface* depth = frame.attachments.depth())
 				{
-					if (depth->resource_id()._impl == resource._impl ||
-						(range.valid() && range.overlaps(depth->get_memory_range())))
+					if (depth->resource_id()._impl == resource._impl || (range.valid() && range.overlaps(depth->get_memory_range())))
 					{
 						return true;
 					}
@@ -1165,8 +1143,7 @@ namespace mtl
 			for (u32 referenced = m_ctx->program.fp_metadata.referenced_textures_mask, i = 0; referenced; referenced >>= 1, ++i)
 			{
 				if ((referenced & 1) && frame.fragment_textures[i].texture._impl &&
-					conflicts(frame.fragment_textures[i].texture,
-						sampled_guest_range(m_ctx, m_ctx->register_state->fragment_textures[i])))
+					conflicts(frame.fragment_textures[i].texture, sampled_guest_range(m_ctx, m_ctx->register_state->fragment_textures[i])))
 				{
 					return true;
 				}
@@ -1175,8 +1152,7 @@ namespace mtl
 			for (u32 referenced = m_ctx->program.vp_metadata.referenced_textures_mask, i = 0; referenced; referenced >>= 1, ++i)
 			{
 				if ((referenced & 1) && frame.vertex_textures[i].texture._impl &&
-					conflicts(frame.vertex_textures[i].texture,
-						sampled_guest_range(m_ctx, m_ctx->register_state->vertex_textures[i])))
+					conflicts(frame.vertex_textures[i].texture, sampled_guest_range(m_ctx, m_ctx->register_state->vertex_textures[i])))
 				{
 					return true;
 				}
@@ -1198,8 +1174,7 @@ namespace mtl
 		// the authority.  The depth mirror above is one such close: it runs in
 		// its own encoder.  The pre-pass can fault too, so the check runs after
 		// it.
-		if (frame.encoder &&
-			static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
+		if (frame.encoder && static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
 		{
 			frame.encoder = nullptr;
 		}
@@ -1220,7 +1195,7 @@ namespace mtl
 		frame.depth_input = {};
 		frame.depth_input_direct = false;
 		if (((m_ctx->program.fragment_program.ctrl & RSX_SHADER_CONTROL_EMULATE_DEPTH_COMPARE) ||
-			(m_ctx->draw_state.depth_stencil.depth_bounds_test_enabled && !m_device->f().native_depth_bounds)) &&
+				(m_ctx->draw_state.depth_stencil.depth_bounds_test_enabled && !m_device->f().native_depth_bounds)) &&
 			frame.attachments.has_depth())
 		{
 			mtl::surface* depth_surface = frame.attachments.depth();
@@ -1241,8 +1216,7 @@ namespace mtl
 				return false;
 			};
 
-			if (!force_depth_mirror() &&
-				!m_ctx->draw_state.depth_stencil.depth_write_enabled &&
+			if (!force_depth_mirror() && !m_ctx->draw_state.depth_stencil.depth_write_enabled &&
 				!depth_surface->depth_written_in_pass(target_pass))
 			{
 				// Memory equals the tile only while the pass loaded depth and
@@ -1255,13 +1229,13 @@ namespace mtl
 				// one could leave slot 50 unbound while the shader still emitted the
 				// fetch, which reads unit 0 or zero.
 				MTL::SamplerState* sampler = frame.samplers.get(stencil_mirror_sampler());
-				frame.depth_input = { depth_surface->resource_id(), sampler ? sampler->gpuResourceID() : MTL::ResourceID{} };
+				frame.depth_input = {depth_surface->resource_id(), sampler ? sampler->gpuResourceID() : MTL::ResourceID{}};
 				frame.depth_input_direct = true;
 			}
 			else
 			{
 				const bool will_copy = !depth_surface->depth_mirror_is_current() &&
-					!(depth_surface->depth_mirror_pass() == current_pass && depth_surface->depth_mirror_ready());
+				                       !(depth_surface->depth_mirror_pass() == current_pass && depth_surface->depth_mirror_ready());
 				// A copy closes the current encoder, so the pass that follows is
 				// the next serial; a draw that joins the open pass keeps the
 				// current one.
@@ -1270,8 +1244,7 @@ namespace mtl
 				const MTL::ResourceID mirror = depth_surface->mirror_depth(frame.recorder, mirror_pass);
 
 				// The copy ran in its own encoder, so the open pass (if any) is gone.
-				if (frame.encoder &&
-					static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
+				if (frame.encoder && static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
 				{
 					frame.encoder = nullptr;
 				}
@@ -1288,7 +1261,7 @@ namespace mtl
 				}
 
 				MTL::SamplerState* sampler = frame.samplers.get(stencil_mirror_sampler());
-				frame.depth_input = { mirror, sampler ? sampler->gpuResourceID() : MTL::ResourceID{} };
+				frame.depth_input = {mirror, sampler ? sampler->gpuResourceID() : MTL::ResourceID{}};
 			}
 		}
 
@@ -1368,7 +1341,7 @@ namespace mtl
 		// front of it and needs no such edge.
 		if (frame.depth_input.texture._impl && !frame.depth_input_direct)
 		{
-			emit_queue_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageFragment, MTL4::VisibilityOptionDevice, true });
+			emit_queue_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageFragment, MTL4::VisibilityOptionDevice, true});
 		}
 
 		MTL::RenderPipelineState* const pipeline = use_interpreter ? interpreted->state : program->state;
@@ -1389,7 +1362,8 @@ namespace mtl
 			frame.recorder.retain_pipeline(pipeline);
 		}
 
-		auto encoder_state = capture_encoder_state(*m_ctx, !!(m_ctx->program.fragment_program.ctrl & RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE), &RSX(m_ctx)->resolution_scaling_config);
+		auto encoder_state = capture_encoder_state(*m_ctx,
+			!!(m_ctx->program.fragment_program.ctrl & RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE), &RSX(m_ctx)->resolution_scaling_config);
 
 		// A framebufferless draw has no depth buffer, so there is nothing to test:
 		// the fragment passes, which is what a backend whose pass has no depth
@@ -1404,11 +1378,10 @@ namespace mtl
 			encoder_state.depth_bounds_max = 1.0f;
 		}
 
-		MTL::ScissorRect scissor = build_scissor_rect(scissor_region.x1, scissor_region.y1, scissor_region.x1 + scissor_region.width(), scissor_region.y1 + scissor_region.height(), encoder_state.raster_width, encoder_state.raster_height);
-		apply_encoder_state(encoder, encoder_state, scissor, frame.depth_cache,
-			m_device->f().native_depth_bounds,
-			fresh_encoder ? nullptr : &frame.last_encoder_state,
-			fresh_encoder ? nullptr : &frame.last_scissor);
+		MTL::ScissorRect scissor = build_scissor_rect(scissor_region.x1, scissor_region.y1, scissor_region.x1 + scissor_region.width(),
+			scissor_region.y1 + scissor_region.height(), encoder_state.raster_width, encoder_state.raster_height);
+		apply_encoder_state(encoder, encoder_state, scissor, frame.depth_cache, m_device->f().native_depth_bounds,
+			fresh_encoder ? nullptr : &frame.last_encoder_state, fresh_encoder ? nullptr : &frame.last_scissor);
 
 		frame.state_encoder = encoder;
 		frame.last_encoder_state = encoder_state;
@@ -1459,37 +1432,39 @@ namespace mtl
 			thread_local std::vector<std::byte> lookup_scratch;
 			thread_local std::vector<std::byte> constants_scratch;
 
-			rsx::io_buffer lookup([&](usz size) -> std::tuple<void*, usz>
-			{
-				s32* block = frame.constants.alloc_instancing_lookup(static_cast<u32>(size / sizeof(s32)));
-
-				if (!block)
+			rsx::io_buffer lookup(
+				[&](usz size) -> std::tuple<void*, usz>
 				{
-					note_draw_dropped("instancing");
-					frame.draw_dropped = true;
-					lookup_scratch.resize(size);
-					return { lookup_scratch.data(), size };
-				}
+					s32* block = frame.constants.alloc_instancing_lookup(static_cast<u32>(size / sizeof(s32)));
 
-				frame.instancing_lookup = frame.constants.instancing_lookup_address();
-				return { block, size };
-			});
+					if (!block)
+					{
+						note_draw_dropped("instancing");
+						frame.draw_dropped = true;
+						lookup_scratch.resize(size);
+						return {lookup_scratch.data(), size};
+					}
 
-			rsx::io_buffer constants([&](usz size) -> std::tuple<void*, usz>
-			{
-				vec4_block* block = frame.constants.alloc_instancing_constants(static_cast<u32>(size / sizeof(vec4_block)));
+					frame.instancing_lookup = frame.constants.instancing_lookup_address();
+					return {block, size};
+				});
 
-				if (!block)
+			rsx::io_buffer constants(
+				[&](usz size) -> std::tuple<void*, usz>
 				{
-					note_draw_dropped("instancing");
-					frame.draw_dropped = true;
-					constants_scratch.resize(size);
-					return { constants_scratch.data(), size };
-				}
+					vec4_block* block = frame.constants.alloc_instancing_constants(static_cast<u32>(size / sizeof(vec4_block)));
 
-				frame.instancing_constants = frame.constants.instancing_constants_address();
-				return { block, size };
-			});
+					if (!block)
+					{
+						note_draw_dropped("instancing");
+						frame.draw_dropped = true;
+						constants_scratch.resize(size);
+						return {constants_scratch.data(), size};
+					}
+
+					frame.instancing_constants = frame.constants.instancing_constants_address();
+					return {block, size};
+				});
 
 			// A null program asks for a full re-upload, which is always correct
 			// The compiled program supplies the
@@ -1546,8 +1521,7 @@ namespace mtl
 			{
 				draw_call.end();
 			}
-		}
-		while (draw_call.next());
+		} while (draw_call.next());
 
 		// The pre-pass resolved every guest range, so nothing inside the pass can
 		// have ended the encoder and forced a restart.  A non-zero delta means a
@@ -1591,6 +1565,6 @@ namespace mtl
 
 		return true;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -504,7 +504,7 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 		{
 			device_info info;
 			info.kind = gpu.get_driver_kind();
-			info.name = gpu.get_name();
+			info.name = gpu.get_raw_name();
 			info.driver_id = static_cast<u32>(gpu.get_driver_id());
 			info.index = static_cast<int>(devices.size());
 			devices.push_back(std::move(info));
@@ -540,15 +540,19 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 	// selects the first device and rewrites the setting, so the next boot matches.
 	if (!gpu_found)
 	{
-		auto selected_gpu = adapter_name.empty()
+		std::string adapter_lookup = adapter_name;
+#ifdef __APPLE__
+		adapter_lookup = vk::driver_selection::adapter_label_name(adapter_lookup);
+#endif
+		auto selected_gpu = adapter_lookup.empty()
 			? gpus.end()
-			: std::ranges::find(gpus, adapter_name, FN(x.get_name()));
+			: std::ranges::find(gpus, adapter_lookup, FN(x.get_raw_name()));
 
 		if (selected_gpu == gpus.end())
 		{
 			selected_gpu = gpus.begin();
-			g_cfg.video.vk.adapter.set(selected_gpu->get_name());
-			rsx_log.warning("Configured GPU '%s' not found. Falling back to '%s'", adapter_name, selected_gpu->get_name());
+			g_cfg.video.vk.adapter.set(selected_gpu->get_raw_name());
+			rsx_log.warning("Configured GPU '%s' not found. Falling back to '%s'", adapter_name, selected_gpu->get_raw_name());
 		}
 
 		ensure(selected_gpu != gpus.end());
@@ -1048,14 +1052,21 @@ std::string VKGSRender::configured_logical_id() const
 	const auto current_gpu = m_device->gpu().get_name();
 	if (adapter == current_gpu) [[ likely ]]
 	{
-		return configured_id;
+		return logical_id();
 	}
+
+#ifdef __APPLE__
+	if (adapter == m_device->gpu().get_raw_name())
+	{
+		return logical_id();
+	}
+#endif
 
 	// Adapter name does not match what we are currently running. Check if the selected GPU name is actually legit
 	if (!m_instance.is_gpu(adapter))
 	{
 		// Invalid config. Return running config
-		g_cfg.video.vk.adapter.set(current_gpu);
+		g_cfg.video.vk.adapter.set(m_device->gpu().get_raw_name());
 		return logical_id();
 	}
 

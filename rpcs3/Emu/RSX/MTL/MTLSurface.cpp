@@ -1,5 +1,6 @@
 #include "MTLSurface.h"
 #include "MTLStats.h"
+#include "MTLWorkarounds.h"
 
 #ifdef RSX_ENABLE_METAL4
 
@@ -24,9 +25,10 @@ namespace mtl
 	// form is the one a render pass can encode: its own tile store follows the
 	// barrier, so the consumer form would leave the window the resolve path already
 	// closes this way.
-	static void emit_content_barrier(MTL4::CommandEncoder* encoder, [[maybe_unused]] const surface& target, [[maybe_unused]] const char* reason)
+	static void emit_content_barrier(
+		MTL4::CommandEncoder* encoder, [[maybe_unused]] const surface& target, [[maybe_unused]] const char* reason)
 	{
-		emit_producer_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageAll });
+		emit_producer_barrier(encoder, barrier_spec{all_write_stages, MTL::StageAll});
 	}
 
 	texture* surface::get_surface(rsx::surface_access access_type)
@@ -41,7 +43,8 @@ namespace mtl
 		return resolve_surface.get();
 	}
 
-	void surface::create(u32 address, u16 width, u16 height, u16 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling, MTL::PixelFormat format, u8 bpp, bool depth)
+	void surface::create(u32 address, u16 width, u16 height, u16 pitch, rsx::surface_antialiasing antialias,
+		const rsx::surface_scaling_config_t& scaling, MTL::PixelFormat format, u8 bpp, bool depth)
 	{
 		m_depth = depth;
 		surface_width = width;
@@ -95,7 +98,8 @@ namespace mtl
 
 			if (!(reported.fetch_or(bit, std::memory_order_relaxed) & bit))
 			{
-				rsx_log.warning("Metal 4: the device does not support %u-sample rendering; AA is disabled for these surfaces", requested_samples);
+				rsx_log.warning(
+					"Metal 4: the device does not support %u-sample rendering; AA is disabled for these surfaces", requested_samples);
 			}
 		}
 
@@ -123,7 +127,7 @@ namespace mtl
 		// layer aborts creating an X32_Stencil8 view without it.
 		MTL::TextureUsage usage = MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead;
 
-		if (m_depth && rsx::is_depth_stencil_format(get_surface_depth_format()))
+		if (m_depth && rsx::is_depth_stencil_format(get_surface_depth_format()) && workaround_enabled(workaround::depth_pixel_format_view))
 		{
 			usage |= MTL::TextureUsagePixelFormatView;
 		}
@@ -154,7 +158,7 @@ namespace mtl
 				// for no benefit.
 				resolve_usage |= MTL::TextureUsageShaderWrite;
 			}
-			else if (rsx::is_depth_stencil_format(get_surface_depth_format()))
+			else if (rsx::is_depth_stencil_format(get_surface_depth_format()) && workaround_enabled(workaround::depth_pixel_format_view))
 			{
 				resolve_usage |= MTL::TextureUsagePixelFormatView;
 			}
@@ -171,10 +175,12 @@ namespace mtl
 		state_flags = rsx::surface_state_flags::erase_bkgnd;
 	}
 
-	void surface::create_color(u32 address, rsx::surface_color_format format, u16 width, u16 height, u16 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling)
+	void surface::create_color(u32 address, rsx::surface_color_format format, u16 width, u16 height, u16 pitch,
+		rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling)
 	{
 		set_format(format);
-		create(address, width, height, pitch, antialias, scaling, mtl::get_surface_color_format(format), rsx::get_format_block_size_in_bytes(format), false);
+		create(address, width, height, pitch, antialias, scaling, mtl::get_surface_color_format(format),
+			rsx::get_format_block_size_in_bytes(format), false);
 
 		// The guest channel meaning of the format, so a sampled surface returns the
 		// channels the guest wrote.  The resolve image
@@ -188,10 +194,12 @@ namespace mtl
 		}
 	}
 
-	void surface::create_depth(u32 address, rsx::surface_depth_format2 format, u16 width, u16 height, u16 pitch, rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling)
+	void surface::create_depth(u32 address, rsx::surface_depth_format2 format, u16 width, u16 height, u16 pitch,
+		rsx::surface_antialiasing antialias, const rsx::surface_scaling_config_t& scaling)
 	{
 		set_format(format);
-		create(address, width, height, pitch, antialias, scaling, mtl::get_surface_depth_format(format), rsx::get_format_block_size_in_bytes(format), true);
+		create(address, width, height, pitch, antialias, scaling, mtl::get_surface_depth_format(format),
+			rsx::get_format_block_size_in_bytes(format), true);
 	}
 
 	texture* surface::depth_mirror()
@@ -263,8 +271,7 @@ namespace mtl
 
 	texture* surface::resolve_stencil_view()
 	{
-		if (!m_depth || !resolve_surface ||
-			pixel_format() != MTL::PixelFormat::PixelFormatDepth32Float_Stencil8)
+		if (!m_depth || !resolve_surface || pixel_format() != MTL::PixelFormat::PixelFormatDepth32Float_Stencil8)
 		{
 			return nullptr;
 		}
@@ -315,10 +322,9 @@ namespace mtl
 
 		// The copy reads the surface the previous pass wrote, and this pass reads the
 		// mirror, so both edges cross an encoder and are queue-scope.
-		emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
-		encoder->copyFromTexture(value(), 0, 0,
-			MTL::Origin::Make(0, 0, 0), MTL::Size::Make(width(), height(), 1),
-			mirror->value(), 0, 0, MTL::Origin::Make(0, 0, 0));
+		emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
+		encoder->copyFromTexture(value(), 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(width(), height(), 1), mirror->value(), 0, 0,
+			MTL::Origin::Make(0, 0, 0));
 
 		m_depth_mirror_serial = m_depth_generation;
 		m_depth_mirror_pass = pass_serial;
@@ -348,16 +354,10 @@ namespace mtl
 		// same test for every attachment.  VK/GL fold both into this check
 		// without it
 		// the host image keeps serving contents the guest no longer holds.
-		const bool read_buffers_config = is_depth_surface()
-			? !!g_cfg.video.read_depth_buffer
-			: !!g_cfg.video.read_color_buffers;
-		const bool should_read_buffers =
-			(state_flags & rsx::surface_state_flags::force_data_load) || read_buffers_config;
+		const bool read_buffers_config = is_depth_surface() ? !!g_cfg.video.read_depth_buffer : !!g_cfg.video.read_color_buffers;
+		const bool should_read_buffers = (state_flags & rsx::surface_state_flags::force_data_load) || read_buffers_config;
 
-		if (should_read_buffers &&
-			last_use_tag &&
-			state_flags == rsx::surface_state_flags::ready &&
-			!test())
+		if (should_read_buffers && last_use_tag && state_flags == rsx::surface_state_flags::ready && !test())
 		{
 			state_flags |= rsx::surface_state_flags::erase_bkgnd;
 		}
@@ -454,9 +454,8 @@ namespace mtl
 				areai dst = region.dst_rect();
 				to_samples(source, src);
 				to_samples(this, dst);
-				covered = (dst.x1 == 0 && dst.y1 == 0 &&
-					static_cast<u32>(dst.x2) == target->value()->width() &&
-					static_cast<u32>(dst.y2) == target->value()->height());
+				covered = (dst.x1 == 0 && dst.y1 == 0 && static_cast<u32>(dst.x2) == target->value()->width() &&
+						   static_cast<u32>(dst.y2) == target->value()->height());
 
 				if (covered)
 				{
@@ -472,8 +471,7 @@ namespace mtl
 					dst_region.depth = m_depth;
 					dst_region.depth_format = get_surface_depth_format();
 
-					covered = cmd.can_copy_typeless(src_region, dst_region) ||
-						can_scale_typeless(cmd, source, src_region, dst_region);
+					covered = cmd.can_copy_typeless(src_region, dst_region) || can_scale_typeless(cmd, source, src_region, dst_region);
 				}
 			}
 
@@ -514,7 +512,8 @@ namespace mtl
 		// The copies read source surfaces an earlier pass wrote, so that edge crosses
 		// an encoder too.  It is the queue-scope form every other copy in the backend
 		// takes (mirror_depth, copy_transfer_regions_impl).
-		emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit | MTL::StageDispatch, MTL4::VisibilityOptionDevice, true });
+		emit_queue_barrier(
+			encoder, barrier_spec{all_write_stages, MTL::StageBlit | MTL::StageDispatch, MTL4::VisibilityOptionDevice, true});
 
 		u64 newest_tag = 0;
 		bool optimize_copy = true;
@@ -542,9 +541,8 @@ namespace mtl
 			to_samples(source, src);
 			to_samples(this, dst);
 
-			const bool covers = (dst.x1 == 0 && dst.y1 == 0 &&
-				static_cast<u32>(dst.x2) == target->value()->width() &&
-				static_cast<u32>(dst.y2) == target->value()->height());
+			const bool covers = (dst.x1 == 0 && dst.y1 == 0 && static_cast<u32>(dst.x2) == target->value()->width() &&
+								 static_cast<u32>(dst.y2) == target->value()->height());
 
 			// The two surfaces can hold the same guest bytes under different host
 			// formats: a depth target later read as colour, or a colour target
@@ -565,8 +563,7 @@ namespace mtl
 			// Only a copy that ran counts.  A refusal leaves the destination
 			// uninitialised, so it must not inherit the tag or the stencil flags,
 			// and the background has to cover it.
-			const bool ok = cmd.copy_typeless(cmd, src_region, dst_region) ||
-				scaled_typeless_copy(cmd, source, src_region, dst_region);
+			const bool ok = cmd.copy_typeless(cmd, src_region, dst_region) || scaled_typeless_copy(cmd, source, src_region, dst_region);
 
 			if (!ok)
 			{
@@ -656,8 +653,8 @@ namespace mtl
 		}
 	}
 
-	bool surface::can_scale_typeless(command_recorder& cmd, const surface* source,
-		const command_recorder::typeless_region& src, const command_recorder::typeless_region& dst) const
+	bool surface::can_scale_typeless(command_recorder& cmd, const surface* source, const command_recorder::typeless_region& src,
+		const command_recorder::typeless_region& dst) const
 	{
 		if (!m_blitter || !source || !src.image || !dst.image)
 		{
@@ -668,9 +665,8 @@ namespace mtl
 		// that covers both of them.
 		const auto covers = [](const command_recorder::typeless_region& region)
 		{
-			return region.rect.x1 == 0 && region.rect.y1 == 0 &&
-				static_cast<u32>(region.rect.x2) == region.image->width() &&
-				static_cast<u32>(region.rect.y2) == region.image->height();
+			return region.rect.x1 == 0 && region.rect.y1 == 0 && static_cast<u32>(region.rect.x2) == region.image->width() &&
+			       static_cast<u32>(region.rect.y2) == region.image->height();
 		};
 
 		// Same host format: the scaler is the whole copy.  A depth image goes
@@ -690,7 +686,7 @@ namespace mtl
 			// A combined destination exports the source stencil; only a combined
 			// guest depth format has a plane to export.
 			return dst.image->pixelFormat() != MTL::PixelFormat::PixelFormatDepth32Float_Stencil8 ||
-				rsx::is_depth_stencil_format(source->get_surface_depth_format());
+			       rsx::is_depth_stencil_format(source->get_surface_depth_format());
 		}
 
 		// A different format needs the conversion into a destination-format
@@ -708,8 +704,8 @@ namespace mtl
 		return cmd.can_copy_typeless(src, converted);
 	}
 
-	bool surface::scaled_typeless_copy(command_recorder& cmd, surface* source,
-		const command_recorder::typeless_region& src, const command_recorder::typeless_region& dst)
+	bool surface::scaled_typeless_copy(
+		command_recorder& cmd, surface* source, const command_recorder::typeless_region& src, const command_recorder::typeless_region& dst)
 	{
 		if (!m_blitter || !source || !src.image || !dst.image)
 		{
@@ -735,9 +731,8 @@ namespace mtl
 
 		const auto covers = [](const command_recorder::typeless_region& region)
 		{
-			return region.rect.x1 == 0 && region.rect.y1 == 0 &&
-				static_cast<u32>(region.rect.x2) == region.image->width() &&
-				static_cast<u32>(region.rect.y2) == region.image->height();
+			return region.rect.x1 == 0 && region.rect.y1 == 0 && static_cast<u32>(region.rect.x2) == region.image->width() &&
+			       static_cast<u32>(region.rect.y2) == region.image->height();
 		};
 
 		// Same host format: the scaler is the whole copy.  This is the common
@@ -817,11 +812,10 @@ namespace mtl
 
 			if (dst_format == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8)
 			{
-				stencil = image->newTextureView(
-					MTL::PixelFormat::PixelFormatX32_Stencil8, MTL::TextureType2D,
-					NS::Range::Make(0, 1), NS::Range::Make(0, 1),
-					MTL::TextureSwizzleChannels::Make(MTL::TextureSwizzleRed,
-						MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha));
+				stencil = image->newTextureView(MTL::PixelFormat::PixelFormatX32_Stencil8, MTL::TextureType2D, NS::Range::Make(0, 1),
+					NS::Range::Make(0, 1),
+					MTL::TextureSwizzleChannels::Make(
+						MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha));
 			}
 
 			const bool scaled_ok = m_blitter->scale_depth_image(cmd, image, dst.image, stencil);
@@ -844,7 +838,7 @@ namespace mtl
 #ifndef NDEBUG
 		if (!m_depth && !is_known_surface_color_format(get_surface_color_format()))
 		{
-			// An unknown colour format falls back to BGRA8.  A debug build shows
+			// An unknown colour format has no host mapping.  A debug build shows
 			// the substitution with an opaque magenta image instead of loading
 			// guest bytes through a layout the backend cannot name.
 			clear_memory(cmd, this);
@@ -990,8 +984,8 @@ namespace mtl
 				// MSAA setting is.  Upload into a guest-sized temporary and scale it
 				// into the host image; a depth temporary goes through the depth pass
 				//
-				MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::texture2DDescriptor(
-					target->pixel_format(), guest_w, guest_h, false);
+				MTL::TextureDescriptor* descriptor =
+					MTL::TextureDescriptor::texture2DDescriptor(target->pixel_format(), guest_w, guest_h, false);
 				descriptor->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageRenderTarget);
 				MTL::Texture* image = m_resources->new_texture(descriptor, MTL::StorageModePrivate);
 				descriptor->release();
@@ -1044,19 +1038,20 @@ namespace mtl
 			// encoded, so a refusal leaves the CPU decode below in charge of
 			// guest-order bytes it can still read.
 			u32 source_offset = base_addr;
-			MTL::Buffer* source = (element_size && (guest_bytes % element_size) == 0 && cmd.can_decode_depth_upload() && cmd.can_swap_bytes(element_size))
-				? m_resources->guest_buffer_for(base_addr, guest_bytes, source_offset) : nullptr;
+			MTL::Buffer* source =
+				(element_size && (guest_bytes % element_size) == 0 && cmd.can_decode_depth_upload() && cmd.can_swap_bytes(element_size)) ?
+					m_resources->guest_buffer_for(base_addr, guest_bytes, source_offset) :
+					nullptr;
 			const bool gpu_decode = source && (source_offset % element_size) == 0;
 
 			if (gpu_decode)
 			{
-				const command_recorder::upload_allocation packed =
-					cmd.alloc_upload(guest_bytes, 4, command_recorder::upload_tag::surface);
+				const command_recorder::upload_allocation packed = cmd.alloc_upload(guest_bytes, 4, command_recorder::upload_tag::surface);
 				const command_recorder::upload_allocation plane =
 					cmd.alloc_upload(static_cast<u64>(plane_pitch) * target_h, 4, command_recorder::upload_tag::surface);
-				const command_recorder::upload_allocation stencil_staging = want_stencil
-					? cmd.alloc_upload(static_cast<u64>(stencil_pitch) * target_h, 4, command_recorder::upload_tag::surface)
-					: command_recorder::upload_allocation{};
+				const command_recorder::upload_allocation stencil_staging =
+					want_stencil ? cmd.alloc_upload(static_cast<u64>(stencil_pitch) * target_h, 4, command_recorder::upload_tag::surface) :
+								   command_recorder::upload_allocation{};
 
 				if (!packed.data || !plane.data || (want_stencil && !stencil_staging.data))
 				{
@@ -1074,27 +1069,24 @@ namespace mtl
 					swap_guest_words(packed.data, guest_bytes, element_size);
 				}
 
-				if (!cmd.decode_depth_upload(encoder,
-					packed.buffer, packed.offset, rsx_pitch,
-					plane.buffer, plane.offset, plane_pitch,
-					stencil_staging.data ? stencil_staging.buffer : nullptr, stencil_staging.offset, stencil_pitch,
-					target_w, target_h, depth_format))
+				if (!cmd.decode_depth_upload(encoder, packed.buffer, packed.offset, rsx_pitch, plane.buffer, plane.offset, plane_pitch,
+						stencil_staging.data ? stencil_staging.buffer : nullptr, stencil_staging.offset, stencil_pitch, target_w, target_h,
+						depth_format))
 				{
 					// Refused before encoding: the packed span is host order,
 					// so the CPU decode reads it natively.
-					decode_depth_plane(plane.data, packed.data,
-						target_w, target_h, rsx_pitch, get_bpp(), depth_format, source_order::host_native);
+					decode_depth_plane(
+						plane.data, packed.data, target_w, target_h, rsx_pitch, get_bpp(), depth_format, source_order::host_native);
 
 					if (stencil_staging.data)
 					{
-						decode_stencil_plane(stencil_staging.data, packed.data,
-							target_w, target_h, rsx_pitch, get_bpp(), stencil_pitch, source_order::host_native);
+						decode_stencil_plane(stencil_staging.data, packed.data, target_w, target_h, rsx_pitch, get_bpp(), stencil_pitch,
+							source_order::host_native);
 					}
 				}
 
 				encoder->copyFromBuffer(plane.buffer, plane.offset, plane_pitch, static_cast<u64>(plane_pitch) * target_h,
-					MTL::Size::Make(target_w, target_h, 1),
-					upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0),
+					MTL::Size::Make(target_w, target_h, 1), upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0),
 					get_depth_plane_option(upload->value()->pixelFormat(), false));
 
 				if (want_stencil)
@@ -1105,10 +1097,9 @@ namespace mtl
 						return false;
 					}
 
-					encoder->copyFromBuffer(stencil_staging.buffer, stencil_staging.offset, stencil_pitch, static_cast<u64>(stencil_pitch) * target_h,
-						MTL::Size::Make(target_w, target_h, 1),
-						upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0),
-						get_depth_plane_option(upload->value()->pixelFormat(), true));
+					encoder->copyFromBuffer(stencil_staging.buffer, stencil_staging.offset, stencil_pitch,
+						static_cast<u64>(stencil_pitch) * target_h, MTL::Size::Make(target_w, target_h, 1), upload->value(), 0, 0,
+						MTL::Origin::Make(0, 0, 0), get_depth_plane_option(upload->value()->pixelFormat(), true));
 
 					stencil_init_flags |= (1 << 9);
 				}
@@ -1131,12 +1122,11 @@ namespace mtl
 					return false;
 				}
 
-				decode_depth_plane(staging.data, guest,
-					target_w, target_h, rsx_pitch, get_bpp(), depth_format, source_order::guest_big_endian);
+				decode_depth_plane(
+					staging.data, guest, target_w, target_h, rsx_pitch, get_bpp(), depth_format, source_order::guest_big_endian);
 
 				encoder->copyFromBuffer(staging.buffer, staging.offset, plane_pitch, static_cast<u64>(plane_pitch) * target_h,
-					MTL::Size::Make(target_w, target_h, 1),
-					upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0),
+					MTL::Size::Make(target_w, target_h, 1), upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0),
 					get_depth_plane_option(upload->value()->pixelFormat(), false));
 
 				if (want_stencil)
@@ -1159,8 +1149,8 @@ namespace mtl
 						return false;
 					}
 
-					decode_stencil_plane(stencil_staging.data, guest_stencil,
-						target_w, target_h, rsx_pitch, get_bpp(), stencil_pitch, source_order::guest_big_endian);
+					decode_stencil_plane(stencil_staging.data, guest_stencil, target_w, target_h, rsx_pitch, get_bpp(), stencil_pitch,
+						source_order::guest_big_endian);
 
 					if (!emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}))
 					{
@@ -1168,10 +1158,9 @@ namespace mtl
 						return false;
 					}
 
-					encoder->copyFromBuffer(stencil_staging.buffer, stencil_staging.offset, stencil_pitch, static_cast<u64>(stencil_pitch) * target_h,
-						MTL::Size::Make(target_w, target_h, 1),
-						upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0),
-						get_depth_plane_option(upload->value()->pixelFormat(), true));
+					encoder->copyFromBuffer(stencil_staging.buffer, stencil_staging.offset, stencil_pitch,
+						static_cast<u64>(stencil_pitch) * target_h, MTL::Size::Make(target_w, target_h, 1), upload->value(), 0, 0,
+						MTL::Origin::Make(0, 0, 0), get_depth_plane_option(upload->value()->pixelFormat(), true));
 
 					stencil_init_flags |= (1 << 9);
 				}
@@ -1200,12 +1189,10 @@ namespace mtl
 				return false;
 			}
 
-			decode_packed16_plane(staging.data, guest,
-				target_w, target_h, rsx_pitch, get_surface_color_format());
+			decode_packed16_plane(staging.data, guest, target_w, target_h, rsx_pitch, get_surface_color_format());
 
 			encoder->copyFromBuffer(staging.buffer, staging.offset, plane_pitch, static_cast<u64>(plane_pitch) * target_h,
-				MTL::Size::Make(target_w, target_h, 1),
-				upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0));
+				MTL::Size::Make(target_w, target_h, 1), upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0));
 		}
 		else
 		{
@@ -1222,7 +1209,8 @@ namespace mtl
 				// to back.  A GPU swap in the staging buffer avoids dispatching on
 				// guest memory, and avoids touching the window from the CPU.
 				const u64 staging_size = static_cast<u64>(rsx_pitch) * target_h;
-				const command_recorder::upload_allocation staging = cmd.alloc_upload(staging_size, 4, command_recorder::upload_tag::surface);
+				const command_recorder::upload_allocation staging =
+					cmd.alloc_upload(staging_size, 4, command_recorder::upload_tag::surface);
 
 				if (!staging.data)
 				{
@@ -1236,9 +1224,8 @@ namespace mtl
 				// with no import (unmapped or not readable) takes the CPU path,
 				// which reports the failure the same way.
 				u32 source_offset = base_addr;
-				MTL::Buffer* source = cmd.can_swap_bytes(element_size)
-					? m_resources->guest_buffer_for(base_addr, staging_size, source_offset)
-					: nullptr;
+				MTL::Buffer* source =
+					cmd.can_swap_bytes(element_size) ? m_resources->guest_buffer_for(base_addr, staging_size, source_offset) : nullptr;
 
 				if (source)
 				{
@@ -1263,8 +1250,7 @@ namespace mtl
 					swap_guest_words(staging.data, staging_size, element_size);
 				}
 
-				encoder->copyFromBuffer(staging.buffer, staging.offset, rsx_pitch, staging_size,
-					MTL::Size::Make(target_w, target_h, 1),
+				encoder->copyFromBuffer(staging.buffer, staging.offset, rsx_pitch, staging_size, MTL::Size::Make(target_w, target_h, 1),
 					upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0));
 			}
 			else
@@ -1280,9 +1266,7 @@ namespace mtl
 					return false;
 				}
 
-				encoder->copyFromBuffer(source, source_offset,
-					rsx_pitch, guest_size,
-					MTL::Size::Make(target_w, target_h, 1),
+				encoder->copyFromBuffer(source, source_offset, rsx_pitch, guest_size, MTL::Size::Make(target_w, target_h, 1),
 					upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0));
 			}
 		}
@@ -1305,11 +1289,10 @@ namespace mtl
 
 				if (rsx::is_depth_stencil_format(depth_format))
 				{
-					stencil_view = scaled->value()->newTextureView(
-						MTL::PixelFormat::PixelFormatX32_Stencil8, MTL::TextureType2D,
+					stencil_view = scaled->value()->newTextureView(MTL::PixelFormat::PixelFormatX32_Stencil8, MTL::TextureType2D,
 						NS::Range::Make(0, 1), NS::Range::Make(0, 1),
-						MTL::TextureSwizzleChannels::Make(MTL::TextureSwizzleRed,
-							MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha));
+						MTL::TextureSwizzleChannels::Make(
+							MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue, MTL::TextureSwizzleAlpha));
 				}
 
 				const bool scaled_ok = m_blitter->scale_depth_image(cmd, scaled->value(), target->value(), stencil_view);
@@ -1330,8 +1313,7 @@ namespace mtl
 			{
 				m_blitter->scale_image(cmd, scaled->value(), target->value(),
 					areai{0, 0, static_cast<s32>(guest_w), static_cast<s32>(guest_h)},
-					areai{0, 0, static_cast<s32>(target->width()), static_cast<s32>(target->height())},
-					false);
+					areai{0, 0, static_cast<s32>(target->width()), static_cast<s32>(target->height())}, false);
 			}
 
 			encoder = nullptr;
@@ -1373,8 +1355,8 @@ namespace mtl
 				return false;
 			}
 
-			if (!cmd.resolve_depth_stencil(value(), resolve_surface->value(),
-				stencil ? stencil->value() : nullptr, samples_x, samples_y, combined))
+			if (!cmd.resolve_depth_stencil(
+					value(), resolve_surface->value(), stencil ? stencil->value() : nullptr, samples_x, samples_y, combined))
 			{
 				return false;
 			}
@@ -1416,8 +1398,8 @@ namespace mtl
 				return false;
 			}
 
-			if (!cmd.unresolve_depth_stencil(value(), resolve_surface->value(),
-				stencil ? stencil->value() : nullptr, sample_count(), samples_x, samples_y, combined))
+			if (!cmd.unresolve_depth_stencil(value(), resolve_surface->value(), stencil ? stencil->value() : nullptr, sample_count(),
+					samples_x, samples_y, combined))
 			{
 				return false;
 			}
@@ -1458,10 +1440,9 @@ namespace mtl
 		for (u32 x = 0; x < dst_width; ++x)
 		{
 			const u32 source_x = static_cast<u32>(static_cast<u64>(x) * src_width / dst_width);
-			std::memcpy(dst + static_cast<usz>(x) * bytes_per_pixel,
-				src + static_cast<usz>(source_x) * bytes_per_pixel, bytes_per_pixel);
+			std::memcpy(dst + static_cast<usz>(x) * bytes_per_pixel, src + static_cast<usz>(source_x) * bytes_per_pixel, bytes_per_pixel);
 		}
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

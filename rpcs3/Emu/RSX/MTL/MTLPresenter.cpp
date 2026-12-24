@@ -71,14 +71,17 @@ namespace mtl
 
 		// The window state is read on the main thread from here on.
 		metal_layer_request_state_refresh(m_view, m_layer);
-		m_target_rate.store(std::max<f64>(1.0, static_cast<f64>(g_cfg.video.vblank_rate.get())),
-			std::memory_order_release);
+		m_target_rate.store(std::max<f64>(1.0, static_cast<f64>(g_cfg.video.vblank_rate.get())), std::memory_order_release);
 
 		// The drawable fetch moves off the RSX thread before the first
 		// present, so no flip can wait on the display.  The display link drives
 		// acquisition on the display's cadence.
 		m_acquire_stop.store(false, std::memory_order_release);
-		m_acquire_thread = std::thread([this] { acquire_worker(); });
+		m_acquire_thread = std::thread(
+			[this]
+			{
+				acquire_worker();
+			});
 
 		return true;
 	}
@@ -250,7 +253,11 @@ namespace mtl
 				const f64 refresh_interval = metal_layer_refresh_interval(m_view);
 				const auto drawable_handover_timeout = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
 					std::chrono::duration<f64>(refresh_interval > 0.0 ? refresh_interval : 1.0 / 60.0));
-				m_acquire_cv.wait_for(lock, drawable_handover_timeout, [this] { return m_acquired != nullptr; });
+				m_acquire_cv.wait_for(lock, drawable_handover_timeout,
+					[this]
+					{
+						return m_acquired != nullptr;
+					});
 
 				candidate = static_cast<CA::MetalDrawable*>(m_acquired.release());
 				lock.unlock();
@@ -272,7 +279,8 @@ namespace mtl
 			MTL::Texture* probed = candidate->texture();
 			u32 published_width = 0;
 			u32 published_height = 0;
-			const bool stale_size = probed && metal_layer_published_size(m_layer, published_width, published_height) &&
+			const bool stale_size =
+				probed && metal_layer_published_size(m_layer, published_width, published_height) &&
 				(static_cast<u32>(probed->width()) != published_width || static_cast<u32>(probed->height()) != published_height);
 
 			if (stale_size)
@@ -380,13 +388,14 @@ namespace mtl
 			if (hold_duration > 0.0)
 			{
 				const std::shared_ptr<present_pacer> pacer = m_pacer;
-				drawable->addPresentedHandler([pacer](MTL::Drawable* presented)
-				{
-					if (presented)
+				drawable->addPresentedHandler(
+					[pacer](MTL::Drawable* presented)
 					{
-						pacer->observe_presented(presented->presentedTime());
-					}
-				});
+						if (presented)
+						{
+							pacer->observe_presented(presented->presentedTime());
+						}
+					});
 				drawable->presentAfterMinimumDuration(hold_duration);
 			}
 			else
@@ -404,6 +413,6 @@ namespace mtl
 			drawable.reset();
 		}
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

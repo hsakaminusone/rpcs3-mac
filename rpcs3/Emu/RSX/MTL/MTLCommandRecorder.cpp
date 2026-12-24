@@ -42,7 +42,10 @@ namespace mtl
 	{
 		if (purpose == wait_purpose::frame)
 		{
-			return [] { return Emu.IsStopped(); };
+			return []
+			{
+				return Emu.IsStopped();
+			};
 		}
 
 		return {};
@@ -50,14 +53,29 @@ namespace mtl
 
 	// The upload ring doubles under a heavy frame, and a 2x growth to
 	// the measured ~390 MB costs 16-64 ms of commit CPU when the new buffer is
-	// published.  A dev run can pre-size every slot's ring instead, which
-	// separates "growth is the stall" from the rest of the upload volume.  The
-	// setting is an environment variable because it is a measurement switch, not
-	// a shipping option; zero keeps the adaptive ring.
+	// published.  A developer can pre-size every slot's ring instead, which
+	// separates "growth is the stall" from the rest of the upload volume; zero
+	// keeps the adaptive ring.
 	static u64 upload_ring_presize()
 	{
+		const u32 mb = g_cfg.video.metal_upload_ring_presize_mb.get();
 
-		return 0;
+		if (!mb)
+		{
+			return 0;
+		}
+
+		return utils::align<u64>(static_cast<u64>(mb) * 0x100000, 0x1000);
+	}
+
+	// A configured cap overrides the tier-scaled default.  A pre-sized ring is
+	// never capped below its own size, so the two controls can be combined.
+	static u64 upload_ring_max_capacity(u32 tier, u64 presize)
+	{
+		const u32 configured_mb = g_cfg.video.metal_upload_ring_cap_mb.get();
+		const u64 configured = configured_mb ? utils::align<u64>(static_cast<u64>(configured_mb) * 0x100000, 0x1000) : 0;
+		const u64 adaptive = static_cast<u64>(64u << 20) * tier;
+		return std::max(configured ? configured : adaptive, presize);
 	}
 
 	// A queue fault is not one condition.  An ignored queue fails every
@@ -65,7 +83,17 @@ namespace mtl
 	// commit; a revoked/removed device or an allocation failure is final.  The
 	// top-level error code alone cannot tell a hang from an ignored queue: both
 	// arrive as a timeout, so the underlying error is read too.
-	enum class gpu_fault : u8 { none, other, wait_timeout, hang, ignored, access_revoked, removed, oom };
+	enum class gpu_fault : u8
+	{
+		none,
+		other,
+		wait_timeout,
+		hang,
+		ignored,
+		access_revoked,
+		removed,
+		oom
+	};
 
 	static gpu_fault classify_gpu_fault(NS::Error* error, std::string& detail)
 	{
@@ -76,9 +104,12 @@ namespace mtl
 
 		const auto top = static_cast<MTL4::CommandQueueError>(error->code());
 
-		if (top == MTL4::CommandQueueErrorAccessRevoked) return gpu_fault::access_revoked;
-		if (top == MTL4::CommandQueueErrorDeviceRemoved) return gpu_fault::removed;
-		if (top == MTL4::CommandQueueErrorOutOfMemory) return gpu_fault::oom;
+		if (top == MTL4::CommandQueueErrorAccessRevoked)
+			return gpu_fault::access_revoked;
+		if (top == MTL4::CommandQueueErrorDeviceRemoved)
+			return gpu_fault::removed;
+		if (top == MTL4::CommandQueueErrorOutOfMemory)
+			return gpu_fault::oom;
 
 		if (NS::Dictionary* info = error->userInfo())
 		{
@@ -194,7 +225,8 @@ namespace mtl
 			}
 		}
 
-		m_label_staging = resources.new_buffer(static_cast<u64>(frame_slot_count) * label_staging_bytes, MTL::StorageModeShared, mem_class::transient);
+		m_label_staging =
+			resources.new_buffer(static_cast<u64>(frame_slot_count) * label_staging_bytes, MTL::StorageModeShared, mem_class::transient);
 		if (!m_label_staging)
 		{
 			rsx_log.error("Metal 4: the label staging buffer could not be allocated");
@@ -203,7 +235,8 @@ namespace mtl
 
 		// Optional.  A frame that cannot allocate the region falls back to a
 		// fresh buffer per resolve, which is correct, just slower.
-		m_resolve_params = resources.new_buffer(static_cast<u64>(frame_slot_count) * resolve_params_bytes, MTL::StorageModeShared, mem_class::transient);
+		m_resolve_params =
+			resources.new_buffer(static_cast<u64>(frame_slot_count) * resolve_params_bytes, MTL::StorageModeShared, mem_class::transient);
 		if (!m_resolve_params)
 		{
 			rsx_log.warning("Metal 4: the resolve parameter region could not be allocated");
@@ -262,7 +295,9 @@ namespace mtl
 
 			if (!state)
 			{
-				const char* message = (pipeline_error && pipeline_error->localizedDescription()) ? pipeline_error->localizedDescription()->utf8String() : "unknown";
+				const char* message = (pipeline_error && pipeline_error->localizedDescription()) ?
+				                          pipeline_error->localizedDescription()->utf8String() :
+				                          "unknown";
 				rsx_log.error("Metal: byte-swap pipeline creation failed for %s: %s", name, message);
 			}
 
@@ -294,8 +329,8 @@ namespace mtl
 		return (op == typeless_shuffle::bswap32 || op == typeless_shuffle::swap_16) ? 4u : 2u;
 	}
 
-	void command_recorder::dispatch_shuffle(MTL4::ComputeCommandEncoder* encoder, typeless_shuffle op,
-		MTL::Buffer* buffer, u64 offset, u64 size)
+	void command_recorder::dispatch_shuffle(
+		MTL4::ComputeCommandEncoder* encoder, typeless_shuffle op, MTL::Buffer* buffer, u64 offset, u64 size)
 	{
 		MTL::ComputePipelineState* state = shuffle_pipeline(op);
 		const u32 element_size = shuffle_element_size(op);
@@ -312,9 +347,8 @@ namespace mtl
 		encoder->dispatchThreads(MTL::Size::Make(elements, 1, 1), MTL::Size::Make(64, 1, 1));
 	}
 
-	bool command_recorder::apply_typeless_shuffle(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer,
-		u64 offset, u64 size, typeless_shuffle first, typeless_shuffle second,
-		MTL::Stages producer, MTL::Stages consumer)
+	bool command_recorder::apply_typeless_shuffle(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer, u64 offset, u64 size,
+		typeless_shuffle first, typeless_shuffle second, MTL::Stages producer, MTL::Stages consumer)
 	{
 		if (!encoder || !buffer || !size)
 		{
@@ -366,8 +400,7 @@ namespace mtl
 		return emit_barrier(encoder, barrier_spec{MTL::StageDispatch, consumer, MTL4::VisibilityOptionDevice, false});
 	}
 
-	bool command_recorder::swap_batch_valid(u64 buffer_length, bool has_bswap16, bool has_bswap32,
-		std::span<const swap_range> ranges)
+	bool command_recorder::swap_batch_valid(u64 buffer_length, bool has_bswap16, bool has_bswap32, std::span<const swap_range> ranges)
 	{
 		for (const swap_range& range : ranges)
 		{
@@ -405,14 +438,12 @@ namespace mtl
 			return false;
 		}
 
-		return swap_batch_valid(buffer->length(),
-			shuffle_pipeline(typeless_shuffle::bswap16) != nullptr,
-			shuffle_pipeline(typeless_shuffle::bswap32) != nullptr,
-			ranges);
+		return swap_batch_valid(buffer->length(), shuffle_pipeline(typeless_shuffle::bswap16) != nullptr,
+			shuffle_pipeline(typeless_shuffle::bswap32) != nullptr, ranges);
 	}
 
-	void command_recorder::encode_swap_bytes_batch(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer,
-		std::span<const swap_range> ranges)
+	void command_recorder::encode_swap_bytes_batch(
+		MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer, std::span<const swap_range> ranges)
 	{
 		// Adjacent ranges of the same element size are one dispatch.  The
 		// uploader carves the staging block level by level, so the common upload is
@@ -452,12 +483,11 @@ namespace mtl
 		// encoder, which the barrier emitter always accepts; the results are
 		// not reported because the dispatches between them are already
 		// encoded and there is no failure left to act on.
-		static_cast<void>(emit_barrier(encoder, barrier_spec{ MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false }));
+		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false}));
 
 		for (const swap_range& range : merged)
 		{
-			const typeless_shuffle op =
-				(range.element_size == 2) ? typeless_shuffle::bswap16 : typeless_shuffle::bswap32;
+			const typeless_shuffle op = (range.element_size == 2) ? typeless_shuffle::bswap16 : typeless_shuffle::bswap32;
 			dispatch_shuffle(encoder, op, buffer, range.offset, range.size);
 		}
 
@@ -468,11 +498,10 @@ namespace mtl
 			note_copy_write(buffer, range.offset, range.size, MTL::StageDispatch);
 		}
 
-		static_cast<void>(emit_barrier(encoder, barrier_spec{ MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false }));
+		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 	}
 
-	bool command_recorder::swap_bytes_batch(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer,
-		std::span<const swap_range> ranges)
+	bool command_recorder::swap_bytes_batch(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer, std::span<const swap_range> ranges)
 	{
 		if (!encoder || !buffer)
 		{
@@ -513,8 +542,7 @@ namespace mtl
 		}
 
 		const typeless_shuffle op = (element_size == 2) ? typeless_shuffle::bswap16 : typeless_shuffle::bswap32;
-		return apply_typeless_shuffle(encoder, buffer, offset, size, op, typeless_shuffle::none,
-			MTL::StageBlit, MTL::StageBlit);
+		return apply_typeless_shuffle(encoder, buffer, offset, size, op, typeless_shuffle::none, MTL::StageBlit, MTL::StageBlit);
 	}
 
 	namespace
@@ -532,7 +560,7 @@ namespace mtl
 			u32 reserved1;
 			u32 reserved2;
 		};
-	}
+	} // namespace
 
 	bool command_recorder::convert_indices(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* dst, const index_conversion& request)
 	{
@@ -541,8 +569,7 @@ namespace mtl
 			return false;
 		}
 
-		if ((request.src_stride != 2 && request.src_stride != 4) ||
-			(request.dst_stride != 2 && request.dst_stride != 4) ||
+		if ((request.src_stride != 2 && request.src_stride != 4) || (request.dst_stride != 2 && request.dst_stride != 4) ||
 			request.dst_stride < request.src_stride)
 		{
 			return false;
@@ -800,7 +827,9 @@ kernel void rsx_pack_to_depth(device const uchar* packed [[buffer(0)]],
 
 			if (!state)
 			{
-				const char* message = (pipeline_error && pipeline_error->localizedDescription()) ? pipeline_error->localizedDescription()->utf8String() : "unknown";
+				const char* message = (pipeline_error && pipeline_error->localizedDescription()) ?
+				                          pipeline_error->localizedDescription()->utf8String() :
+				                          "unknown";
 				rsx_log.error("Metal: depth conversion pipeline creation failed for %s: %s", name, message);
 			}
 
@@ -1057,7 +1086,9 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			if (!state)
 			{
-				const char* message = (pipeline_error && pipeline_error->localizedDescription()) ? pipeline_error->localizedDescription()->utf8String() : "unknown";
+				const char* message = (pipeline_error && pipeline_error->localizedDescription()) ?
+				                          pipeline_error->localizedDescription()->utf8String() :
+				                          "unknown";
 				rsx_log.error("Metal: MSAA resolve pipeline creation failed for %s: %s", name, message);
 			}
 
@@ -1072,8 +1103,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		depth_stencil_state state;
 		state.depth_compare = rsx::comparison_function::always;
 		state.depth_write = true;
-		state.front = {rsx::comparison_function::always, rsx::stencil_op::keep, rsx::stencil_op::keep,
-			rsx::stencil_op::replace, 0xff, 0xff};
+		state.front = {
+			rsx::comparison_function::always, rsx::stencil_op::keep, rsx::stencil_op::keep, rsx::stencil_op::replace, 0xff, 0xff};
 		state.back = state.front;
 		m_resolve_depth_state = create_depth_stencil_state(m_device, state);
 
@@ -1093,21 +1124,17 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			MTL::PixelFormat::PixelFormatDepth32Float,
 		};
 
-		for (const u8 samples : { u8(2), u8(4) })
+		for (const u8 samples : {u8(2), u8(4)})
 		{
 			for (const MTL::PixelFormat format : colour_formats)
 			{
 				resolve_render_pipeline(resolve_kind::unresolve_color, format, samples);
 			}
 
-			resolve_render_pipeline(resolve_kind::resolve_depth,
-				MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, 1);
-			resolve_render_pipeline(resolve_kind::resolve_depth_stencil,
-				MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, 1);
-			resolve_render_pipeline(resolve_kind::unresolve_depth,
-				MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, samples);
-			resolve_render_pipeline(resolve_kind::unresolve_depth_stencil,
-				MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, samples);
+			resolve_render_pipeline(resolve_kind::resolve_depth, MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, 1);
+			resolve_render_pipeline(resolve_kind::resolve_depth_stencil, MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, 1);
+			resolve_render_pipeline(resolve_kind::unresolve_depth, MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, samples);
+			resolve_render_pipeline(resolve_kind::unresolve_depth_stencil, MTL::PixelFormat::PixelFormatDepth32Float_Stencil8, samples);
 		}
 
 		for (const MTL::PixelFormat format : depth_formats)
@@ -1137,12 +1164,9 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 	{
 		switch (kind)
 		{
-		case resolve_kind::resolve_color:
-			return m_resolve_color_state;
-		case resolve_kind::present_average:
-			return m_present_average_state;
-		default:
-			return nullptr;
+		case resolve_kind::resolve_color: return m_resolve_color_state;
+		case resolve_kind::present_average: return m_present_average_state;
+		default: return nullptr;
 		}
 	}
 
@@ -1159,26 +1183,13 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		switch (kind)
 		{
-		case resolve_kind::resolve_color_render:
-			fragment_name = "rsx_resolve_color_render";
-			break;
-		case resolve_kind::unresolve_color:
-			fragment_name = "rsx_unresolve_color";
-			break;
-		case resolve_kind::resolve_depth:
-			fragment_name = "rsx_resolve_depth";
-			break;
-		case resolve_kind::resolve_depth_stencil:
-			fragment_name = "rsx_resolve_depth_stencil";
-			break;
-		case resolve_kind::unresolve_depth:
-			fragment_name = "rsx_unresolve_depth";
-			break;
-		case resolve_kind::unresolve_depth_stencil:
-			fragment_name = "rsx_unresolve_depth_stencil";
-			break;
-		default:
-			return nullptr;
+		case resolve_kind::resolve_color_render: fragment_name = "rsx_resolve_color_render"; break;
+		case resolve_kind::unresolve_color: fragment_name = "rsx_unresolve_color"; break;
+		case resolve_kind::resolve_depth: fragment_name = "rsx_resolve_depth"; break;
+		case resolve_kind::resolve_depth_stencil: fragment_name = "rsx_resolve_depth_stencil"; break;
+		case resolve_kind::unresolve_depth: fragment_name = "rsx_unresolve_depth"; break;
+		case resolve_kind::unresolve_depth_stencil: fragment_name = "rsx_unresolve_depth_stencil"; break;
+		default: return nullptr;
 		}
 
 		MTL4::LibraryFunctionDescriptor* vertex_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
@@ -1263,14 +1274,14 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// is dispatched with an unbounded region count.
 		const u32 mosaic_width = static_cast<u32>(mosaic->width());
 		const u32 mosaic_height = static_cast<u32>(mosaic->height());
-		const compute::region_grid grid = compute::region_grid_for(mosaic_width, mosaic_height,
-			static_cast<u32>(multisampled->width()), static_cast<u32>(multisampled->height()));
+		const compute::region_grid grid = compute::region_grid_for(
+			mosaic_width, mosaic_height, static_cast<u32>(multisampled->width()), static_cast<u32>(multisampled->height()));
 
 		if (!grid.valid)
 		{
 			rsx_log.error("Metal 4: the MSAA colour resolve grid for %ux%u over %lux%lu exceeds the bounded dispatch contract",
-				mosaic_width, mosaic_height,
-				static_cast<unsigned long>(multisampled->width()), static_cast<unsigned long>(multisampled->height()));
+				mosaic_width, mosaic_height, static_cast<unsigned long>(multisampled->width()),
+				static_cast<unsigned long>(multisampled->height()));
 			return false;
 		}
 
@@ -1280,8 +1291,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// same per-sample mapping through the colour attachment.
 		if (get_packed_word_layout(mosaic->pixelFormat()) != packed_word_layout::none)
 		{
-			MTL::RenderPipelineState* state = resolve_render_pipeline(
-				resolve_kind::resolve_color_render, mosaic->pixelFormat(), 1);
+			MTL::RenderPipelineState* state = resolve_render_pipeline(resolve_kind::resolve_color_render, mosaic->pixelFormat(), 1);
 
 			if (!state)
 			{
@@ -1351,8 +1361,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		blit_table()->setTexture(mosaic->gpuResourceID(), 1);
 		encoder->setComputePipelineState(m_resolve_color_state);
 		encoder->setArgumentTable(blit_table());
-		encoder->dispatchThreads(
-			MTL::Size::Make(static_cast<NS::UInteger>(mosaic_width), static_cast<NS::UInteger>(mosaic_height), 1),
+		encoder->dispatchThreads(MTL::Size::Make(static_cast<NS::UInteger>(mosaic_width), static_cast<NS::UInteger>(mosaic_height), 1),
 			MTL::Size::Make(8, 8, 1));
 
 		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
@@ -1373,9 +1382,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// rather than dispatch an unbounded loop.
 		const u32 output_width = static_cast<u32>(output->width());
 		const u32 output_height = static_cast<u32>(output->height());
-		const compute::region_grid grid = compute::region_grid_for(
-			static_cast<u32>(mosaic->width()), static_cast<u32>(mosaic->height()),
-			output_width, output_height);
+		const compute::region_grid grid =
+			compute::region_grid_for(static_cast<u32>(mosaic->width()), static_cast<u32>(mosaic->height()), output_width, output_height);
 
 		if (!grid.valid)
 		{
@@ -1384,9 +1392,9 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			if (!reported)
 			{
 				reported = true;
-				rsx_log.error("Metal 4: the packed present mosaic is %lux%lu over %ux%u, past the bounded average grid; presenting it as stored",
-					static_cast<unsigned long>(mosaic->width()), static_cast<unsigned long>(mosaic->height()),
-					output_width, output_height);
+				rsx_log.error(
+					"Metal 4: the packed present mosaic is %lux%lu over %ux%u, past the bounded average grid; presenting it as stored",
+					static_cast<unsigned long>(mosaic->width()), static_cast<unsigned long>(mosaic->height()), output_width, output_height);
 			}
 
 			return false;
@@ -1404,16 +1412,15 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		blit_table()->setTexture(output->gpuResourceID(), 1);
 		encoder->setComputePipelineState(m_present_average_state);
 		encoder->setArgumentTable(blit_table());
-		encoder->dispatchThreads(
-			MTL::Size::Make(static_cast<NS::UInteger>(output_width), static_cast<NS::UInteger>(output_height), 1),
+		encoder->dispatchThreads(MTL::Size::Make(static_cast<NS::UInteger>(output_width), static_cast<NS::UInteger>(output_height), 1),
 			MTL::Size::Make(8, 8, 1));
 
 		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 		return true;
 	}
 
-	bool command_recorder::resolve_depth_stencil(MTL::Texture* multisampled, MTL::Texture* mosaic,
-		MTL::Texture* multisampled_stencil, u8 grid_x, u8 grid_y, bool combined)
+	bool command_recorder::resolve_depth_stencil(
+		MTL::Texture* multisampled, MTL::Texture* mosaic, MTL::Texture* multisampled_stencil, u8 grid_x, u8 grid_y, bool combined)
 	{
 		if (!multisampled || !mosaic || (combined && !multisampled_stencil))
 		{
@@ -1484,12 +1491,10 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, 0, 3);
 		}
 
-
 		return true;
 	}
 
-	bool command_recorder::unresolve_color(MTL::Texture* multisampled, MTL::Texture* mosaic,
-		u8 host_samples, u8 grid_x, u8 grid_y)
+	bool command_recorder::unresolve_color(MTL::Texture* multisampled, MTL::Texture* mosaic, u8 host_samples, u8 grid_x, u8 grid_y)
 	{
 		if (!multisampled || !mosaic)
 		{
@@ -1544,12 +1549,11 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, 0, 3);
 		}
 
-
 		return true;
 	}
 
-	bool command_recorder::unresolve_depth_stencil(MTL::Texture* multisampled, MTL::Texture* mosaic,
-		MTL::Texture* mosaic_stencil, u8 host_samples, u8 grid_x, u8 grid_y, bool combined)
+	bool command_recorder::unresolve_depth_stencil(MTL::Texture* multisampled, MTL::Texture* mosaic, MTL::Texture* mosaic_stencil,
+		u8 host_samples, u8 grid_x, u8 grid_y, bool combined)
 	{
 		if (!multisampled || !mosaic || (combined && !mosaic_stencil))
 		{
@@ -1620,7 +1624,6 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, 0, 3);
 		}
 
-
 		return true;
 	}
 
@@ -1639,7 +1642,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			default: return UINT32_MAX;
 			}
 		}
-	}
+	} // namespace
 
 	bool command_recorder::can_copy_typeless(const typeless_region& src, const typeless_region& dst) const
 	{
@@ -1679,8 +1682,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			// texel width.  A 4-byte source viewed as a 2-byte texture is half as
 			// wide, which is still a copy.
 			if (!src_texel || !dst_texel || src_h != dst_h ||
-				static_cast<u64>(static_cast<u32>(src_w)) * src_texel !=
-					static_cast<u64>(static_cast<u32>(dst_w)) * dst_texel)
+				static_cast<u64>(static_cast<u32>(src_w)) * src_texel != static_cast<u64>(static_cast<u32>(dst_w)) * dst_texel)
 			{
 				return false;
 			}
@@ -1719,8 +1721,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		const s32 colour_w = colour_side.rect.x2 - colour_side.rect.x1;
 		const s32 colour_h = colour_side.rect.y2 - colour_side.rect.y1;
 
-		if (!colour_texel || depth_w <= 0 || depth_h <= 0 || colour_w <= 0 || colour_h <= 0 ||
-			depth_h != colour_h ||
+		if (!colour_texel || depth_w <= 0 || depth_h <= 0 || colour_w <= 0 || colour_h <= 0 || depth_h != colour_h ||
 			static_cast<u64>(colour_w) * colour_texel != static_cast<u64>(depth_w) * guest_texel)
 		{
 			return false;
@@ -1757,7 +1758,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			// One line per (source, destination, reason) keeps a broken scene's log
 			// readable where a per-copy line would flood it.
 			const u64 key = (static_cast<u64>(src.image ? src.image->pixelFormat() : MTL::PixelFormat::PixelFormatInvalid) << 32) |
-				static_cast<u32>(dst.image ? dst.image->pixelFormat() : MTL::PixelFormat::PixelFormatInvalid);
+			                static_cast<u32>(dst.image ? dst.image->pixelFormat() : MTL::PixelFormat::PixelFormatInvalid);
 			if (m_typeless_refusals.insert(key).second)
 			{
 				rsx_log.error("Metal 4: typeless copy between formats %u and %u has no bit-preserving route",
@@ -1789,8 +1790,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		if (src_format == dst_format)
 		{
-			encoder->copyFromTexture(src.image, src.slice, src.level, src_origin, extent,
-				dst.image, dst.slice, dst.level, dst_origin);
+			encoder->copyFromTexture(src.image, src.slice, src.level, src_origin, extent, dst.image, dst.slice, dst.level, dst_origin);
 			return true;
 		}
 
@@ -1821,13 +1821,13 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				return false;
 			}
 
-			encoder->copyFromTexture(src.image, src.slice, src.level, src_origin, extent,
-				staging.buffer, staging.offset, row_bytes, image_bytes);
+			encoder->copyFromTexture(
+				src.image, src.slice, src.level, src_origin, extent, staging.buffer, staging.offset, row_bytes, image_bytes);
 
 			// The staging row is in the source host layout; convert it to the
 			// destination host layout before the second copy.
-			if (!apply_typeless_shuffle(encoder, staging.buffer, staging.offset, image_bytes, first, second,
-				MTL::StageBlit, MTL::StageBlit))
+			if (!apply_typeless_shuffle(
+					encoder, staging.buffer, staging.offset, image_bytes, first, second, MTL::StageBlit, MTL::StageBlit))
 			{
 				rsx_log.error("Metal 4: a typeless colour copy shuffle was refused");
 				return false;
@@ -1835,9 +1835,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			// The row holds the same guest byte count on both sides, so the
 			// destination extent reads its own texel width out of it at this pitch.
-			encoder->copyFromBuffer(staging.buffer, staging.offset, row_bytes, image_bytes,
-				MTL::Size::Make(dst_w, dst_h, 1),
-				dst.image, dst.slice, dst.level, dst_origin);
+			encoder->copyFromBuffer(staging.buffer, staging.offset, row_bytes, image_bytes, MTL::Size::Make(dst_w, dst_h, 1), dst.image,
+				dst.slice, dst.level, dst_origin);
 
 			return true;
 		}
@@ -1867,15 +1866,14 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		const u32 depth_row = utils::align(width * depth_texel, 256u);
 		const u32 pack_row = utils::align(width * guest_texel, 256u);
 		const bool stencil = rsx::is_depth_stencil_format(depth_side.depth_format) &&
-			depth_side.image->pixelFormat() == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
+		                     depth_side.image->pixelFormat() == MTL::PixelFormat::PixelFormatDepth32Float_Stencil8;
 		const u32 stencil_row = utils::align(width, 256u);
 
 		const u64 depth_bytes = static_cast<u64>(depth_row) * height;
 		const u64 pack_bytes = static_cast<u64>(pack_row) * height;
 		const u64 stencil_bytes = stencil ? static_cast<u64>(stencil_row) * height : 0;
 
-		if (!compute::valid_plane(width, height, depth_row, depth_texel) ||
-			!compute::valid_plane(width, height, pack_row, guest_texel) ||
+		if (!compute::valid_plane(width, height, depth_row, depth_texel) || !compute::valid_plane(width, height, pack_row, guest_texel) ||
 			(stencil && !compute::valid_plane(width, height, stencil_row, 1u)))
 		{
 			rsx_log.error("Metal 4: a typeless copy extent %ux%u exceeds the bounded compute plane", width, height);
@@ -1923,8 +1921,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		if (src_is_depth)
 		{
-			encoder->copyFromTexture(depth_side.image, depth_side.slice, depth_side.level, src_origin, depth_extent,
-				depth_block.buffer, depth_block.offset, depth_row, depth_bytes, depth_option);
+			encoder->copyFromTexture(depth_side.image, depth_side.slice, depth_side.level, src_origin, depth_extent, depth_block.buffer,
+				depth_block.offset, depth_row, depth_bytes, depth_option);
 
 			if (stencil)
 			{
@@ -1941,7 +1939,9 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false}));
 
 			blit_table()->setAddress(depth_block.buffer->gpuAddress() + depth_block.offset, 0);
-			blit_table()->setAddress(stencil_block.buffer ? stencil_block.buffer->gpuAddress() + stencil_block.offset : depth_block.buffer->gpuAddress() + depth_block.offset, 1);
+			blit_table()->setAddress(stencil_block.buffer ? stencil_block.buffer->gpuAddress() + stencil_block.offset :
+															depth_block.buffer->gpuAddress() + depth_block.offset,
+				1);
 			blit_table()->setAddress(pack_block.buffer->gpuAddress() + pack_block.offset, 2);
 			blit_table()->setAddress(params_block.buffer->gpuAddress() + params_block.offset, 3);
 			encoder->setComputePipelineState(pipeline);
@@ -1950,25 +1950,25 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			// The pack kernel wrote guest words; the colour texture wants the
 			// host packed word.
-			if (!apply_typeless_shuffle(encoder, pack_block.buffer, pack_block.offset, pack_bytes, packed_to_host,
-				typeless_shuffle::none, MTL::StageDispatch, MTL::StageBlit))
+			if (!apply_typeless_shuffle(encoder, pack_block.buffer, pack_block.offset, pack_bytes, packed_to_host, typeless_shuffle::none,
+					MTL::StageDispatch, MTL::StageBlit))
 			{
 				rsx_log.error("Metal 4: a depth conversion packed-word shuffle was refused");
 				return false;
 			}
 
-			encoder->copyFromBuffer(pack_block.buffer, pack_block.offset, pack_row, pack_bytes, colour_extent,
-				dst.image, dst.slice, dst.level, dst_origin);
+			encoder->copyFromBuffer(
+				pack_block.buffer, pack_block.offset, pack_row, pack_bytes, colour_extent, dst.image, dst.slice, dst.level, dst_origin);
 		}
 		else
 		{
-			encoder->copyFromTexture(colour_side.image, colour_side.slice, colour_side.level, src_origin, colour_extent,
-				pack_block.buffer, pack_block.offset, pack_row, pack_bytes);
+			encoder->copyFromTexture(colour_side.image, colour_side.slice, colour_side.level, src_origin, colour_extent, pack_block.buffer,
+				pack_block.offset, pack_row, pack_bytes);
 
 			// The colour texture gave the host packed word; the pack kernel
 			// wants the guest word.
-			if (!apply_typeless_shuffle(encoder, pack_block.buffer, pack_block.offset, pack_bytes, packed_to_guest,
-				typeless_shuffle::none, MTL::StageBlit, MTL::StageDispatch))
+			if (!apply_typeless_shuffle(encoder, pack_block.buffer, pack_block.offset, pack_bytes, packed_to_guest, typeless_shuffle::none,
+					MTL::StageBlit, MTL::StageDispatch))
 			{
 				rsx_log.error("Metal 4: a depth conversion packed-word shuffle was refused");
 				return false;
@@ -1976,7 +1976,9 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			blit_table()->setAddress(pack_block.buffer->gpuAddress() + pack_block.offset, 0);
 			blit_table()->setAddress(depth_block.buffer->gpuAddress() + depth_block.offset, 1);
-			blit_table()->setAddress(stencil_block.buffer ? stencil_block.buffer->gpuAddress() + stencil_block.offset : depth_block.buffer->gpuAddress() + depth_block.offset, 2);
+			blit_table()->setAddress(stencil_block.buffer ? stencil_block.buffer->gpuAddress() + stencil_block.offset :
+															depth_block.buffer->gpuAddress() + depth_block.offset,
+				2);
 			blit_table()->setAddress(params_block.buffer->gpuAddress() + params_block.offset, 3);
 			encoder->setComputePipelineState(pipeline);
 			encoder->setArgumentTable(blit_table());
@@ -1984,8 +1986,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageDispatch, MTL::StageBlit, MTL4::VisibilityOptionDevice, false}));
 
-			encoder->copyFromBuffer(depth_block.buffer, depth_block.offset, depth_row, depth_bytes, depth_extent,
-				dst.image, dst.slice, dst.level, dst_origin, depth_option);
+			encoder->copyFromBuffer(depth_block.buffer, depth_block.offset, depth_row, depth_bytes, depth_extent, dst.image, dst.slice,
+				dst.level, dst_origin, depth_option);
 
 			if (stencil)
 			{
@@ -1995,19 +1997,17 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 					return false;
 				}
 
-				encoder->copyFromBuffer(stencil_block.buffer, stencil_block.offset, stencil_row, stencil_bytes, depth_extent,
-					dst.image, dst.slice, dst.level, dst_origin, stencil_option);
+				encoder->copyFromBuffer(stencil_block.buffer, stencil_block.offset, stencil_row, stencil_bytes, depth_extent, dst.image,
+					dst.slice, dst.level, dst_origin, stencil_option);
 			}
 		}
 
 		return true;
 	}
 
-	bool command_recorder::decode_depth_upload(MTL4::ComputeCommandEncoder* encoder,
-		MTL::Buffer* packed, u64 packed_offset, u32 pack_stride,
-		MTL::Buffer* depth_plane, u64 depth_offset, u32 depth_stride,
-		MTL::Buffer* stencil_plane, u64 stencil_offset, u32 stencil_stride,
-		u32 width, u32 height, rsx::surface_depth_format2 format)
+	bool command_recorder::decode_depth_upload(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* packed, u64 packed_offset,
+		u32 pack_stride, MTL::Buffer* depth_plane, u64 depth_offset, u32 depth_stride, MTL::Buffer* stencil_plane, u64 stencil_offset,
+		u32 stencil_stride, u32 width, u32 height, rsx::surface_depth_format2 format)
 	{
 		const u32 mode = depth_conversion_mode(format);
 
@@ -2021,8 +2021,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		const u64 pack_bytes = static_cast<u64>(pack_stride) * height;
 		const u64 stencil_bytes = stencil_plane ? static_cast<u64>(stencil_stride) * height : 0;
 
-		if (!compute::valid_plane(width, height, depth_stride, 4u) ||
-			!compute::valid_plane(width, height, pack_stride, guest_texel) ||
+		if (!compute::valid_plane(width, height, depth_stride, 4u) || !compute::valid_plane(width, height, pack_stride, guest_texel) ||
 			(stencil_plane && !compute::valid_plane(width, height, stencil_stride, 1u)) ||
 			!compute::span_fits(packed->length(), packed_offset, pack_bytes) ||
 			!compute::span_fits(depth_plane->length(), depth_offset, depth_bytes) ||
@@ -2056,7 +2055,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		blit_table()->setAddress(packed->gpuAddress() + packed_offset, 0);
 		blit_table()->setAddress(depth_plane->gpuAddress() + depth_offset, 1);
-		blit_table()->setAddress(stencil_plane ? stencil_plane->gpuAddress() + stencil_offset : depth_plane->gpuAddress() + depth_offset, 2);
+		blit_table()->setAddress(
+			stencil_plane ? stencil_plane->gpuAddress() + stencil_offset : depth_plane->gpuAddress() + depth_offset, 2);
 		blit_table()->setAddress(params_block.buffer->gpuAddress() + params_block.offset, 3);
 		encoder->setComputePipelineState(m_pack_to_depth);
 		encoder->setArgumentTable(blit_table());
@@ -2066,11 +2066,9 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		return true;
 	}
 
-	bool command_recorder::encode_depth_readback(MTL4::ComputeCommandEncoder* encoder,
-		MTL::Buffer* depth_plane, u64 depth_offset, u32 depth_stride,
-		MTL::Buffer* stencil_plane, u64 stencil_offset, u32 stencil_stride,
-		MTL::Buffer* packed, u64 packed_offset, u32 pack_stride,
-		u32 width, u32 height, rsx::surface_depth_format2 format)
+	bool command_recorder::encode_depth_readback(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* depth_plane, u64 depth_offset,
+		u32 depth_stride, MTL::Buffer* stencil_plane, u64 stencil_offset, u32 stencil_stride, MTL::Buffer* packed, u64 packed_offset,
+		u32 pack_stride, u32 width, u32 height, rsx::surface_depth_format2 format)
 	{
 		const u32 mode = depth_conversion_mode(format);
 
@@ -2084,8 +2082,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		const u64 pack_bytes = static_cast<u64>(pack_stride) * height;
 		const u64 stencil_bytes = stencil_plane ? static_cast<u64>(stencil_stride) * height : 0;
 
-		if (!compute::valid_plane(width, height, depth_stride, 4u) ||
-			!compute::valid_plane(width, height, pack_stride, guest_texel) ||
+		if (!compute::valid_plane(width, height, depth_stride, 4u) || !compute::valid_plane(width, height, pack_stride, guest_texel) ||
 			(stencil_plane && !compute::valid_plane(width, height, stencil_stride, 1u)) ||
 			!compute::span_fits(depth_plane->length(), depth_offset, depth_bytes) ||
 			!compute::span_fits(packed->length(), packed_offset, pack_bytes) ||
@@ -2117,7 +2114,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		static_cast<void>(emit_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice, false}));
 
 		blit_table()->setAddress(depth_plane->gpuAddress() + depth_offset, 0);
-		blit_table()->setAddress(stencil_plane ? stencil_plane->gpuAddress() + stencil_offset : depth_plane->gpuAddress() + depth_offset, 1);
+		blit_table()->setAddress(
+			stencil_plane ? stencil_plane->gpuAddress() + stencil_offset : depth_plane->gpuAddress() + depth_offset, 1);
 		blit_table()->setAddress(packed->gpuAddress() + packed_offset, 2);
 		blit_table()->setAddress(params_block.buffer->gpuAddress() + params_block.offset, 3);
 		encoder->setComputePipelineState(m_depth_to_pack);
@@ -2250,8 +2248,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		descriptor->release();
 
-		if (!slot.allocator || !slot.vertex_table || !slot.fragment_table ||
-			!slot.interpreter_vertex_table || !slot.interpreter_fragment_table || !slot.blit_table)
+		if (!slot.allocator || !slot.vertex_table || !slot.fragment_table || !slot.interpreter_vertex_table ||
+			!slot.interpreter_fragment_table || !slot.blit_table)
 		{
 			// Hand the partial slot back so on_shutdown releases exactly what was
 			// created.  The caller turns this into a failed init.
@@ -2264,8 +2262,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 	bool command_recorder::slot_idle(const frame_slot& slot) const
 	{
-		return !slot.completion_value || !m_completion_event ||
-			slot.completion_value <= m_completion_event->signaledValue();
+		return !slot.completion_value || !m_completion_event || slot.completion_value <= m_completion_event->signaledValue();
 	}
 
 	command_recorder::commit_record& command_recorder::open_record()
@@ -2275,7 +2272,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		if (m_commit_records.empty() || m_commit_records.back().completion != completion)
 		{
 			prune_records();
-			m_commit_records.push_back(commit_record{ completion, {}, {} });
+			m_commit_records.push_back(commit_record{completion, {}, {}});
 		}
 
 		return m_commit_records.back();
@@ -2309,7 +2306,10 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		else
 		{
 			const auto found = std::find_if(m_commit_records.begin(), m_commit_records.end(),
-				[&](const commit_record& record) { return record.completion == completion; });
+				[&](const commit_record& record)
+				{
+					return record.completion == completion;
+				});
 
 			if (found != m_commit_records.end())
 			{
@@ -2425,8 +2425,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			if (now >= deadline)
 			{
-				rsx_log.error("Metal 4: %s never saw the feedback for completion %llu; the result is not trusted",
-					what, static_cast<unsigned long long>(value));
+				rsx_log.error("Metal 4: %s never saw the feedback for completion %llu; the result is not trusted", what,
+					static_cast<unsigned long long>(value));
 				return false;
 			}
 
@@ -2492,9 +2492,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		switch (classify_drop(m_commit_records, m_record_horizon, completion))
 		{
-		case drop_effect::full_invalidation:
-			m_full_invalidation_owed = true;
-			break;
+		case drop_effect::full_invalidation: m_full_invalidation_owed = true; break;
 		case drop_effect::pin:
 		{
 			const auto at = std::lower_bound(m_unconsumed_drops.begin(), m_unconsumed_drops.end(), completion);
@@ -2506,8 +2504,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			break;
 		}
-		case drop_effect::none:
-			break;
+		case drop_effect::none: break;
 		}
 
 		m_drop_history.push_back(completion);
@@ -2527,15 +2524,17 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 	void command_recorder::replay_dropped_labels(u64 completion)
 	{
 		const auto found = std::find_if(m_commit_records.begin(), m_commit_records.end(),
-			[&](const commit_record& record) { return record.completion == completion; });
+			[&](const commit_record& record)
+			{
+				return record.completion == completion;
+			});
 
 		if (found == m_commit_records.end() || found->labels.empty())
 		{
 			return;
 		}
 
-		const auto replay = labels_to_replay(m_commit_records, completion,
-			std::span<const u32>(m_pending_labels.begin(), m_pending_count));
+		const auto replay = labels_to_replay(m_commit_records, completion, std::span<const u32>(m_pending_labels.begin(), m_pending_count));
 
 		for (const auto& [address, word] : replay)
 		{
@@ -2558,8 +2557,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		if (!replay.empty())
 		{
-			rsx_log.error("Metal 4: replayed %u label write(s) of the dropped commit %llu on the CPU",
-				static_cast<u32>(replay.size()), static_cast<unsigned long long>(completion));
+			rsx_log.error("Metal 4: replayed %u label write(s) of the dropped commit %llu on the CPU", static_cast<u32>(replay.size()),
+				static_cast<unsigned long long>(completion));
 		}
 	}
 
@@ -2571,7 +2570,10 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 	bool command_recorder::any_dropped_in(u64 first, u64 last) const
 	{
 		return std::any_of(m_drop_history.begin(), m_drop_history.end(),
-			[&](u64 value) { return value >= first && value <= last; });
+			[&](u64 value)
+			{
+				return value >= first && value <= last;
+			});
 	}
 
 	bool command_recorder::await_value(u64 value, const char* what, u32 timeout_seconds, u32 max_timeouts, wait_purpose purpose)
@@ -2589,7 +2591,10 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return v;
 		};
 #else
-		const auto observe_signaled = [](u64 v) { return v; };
+		const auto observe_signaled = [](u64 v)
+		{
+			return v;
+		};
 #endif
 
 		if (!value || !m_completion_event || observe_signaled(static_cast<u64>(m_completion_event->signaledValue())) >= value)
@@ -2617,23 +2622,37 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		std::function<bool()> stopped = stop_predicate_for(purpose);
 
-		const wait_backend backend
-		{
-			[this, &observe_signaled] { return observe_signaled(static_cast<u64>(m_completion_event->signaledValue())); },
-			[this](u64 target, u64 timeout_ms) { m_completion_event->waitUntilSignaledValue(target, timeout_ms); },
-			[this] { return m_lost && m_lost->load(std::memory_order_acquire); },
+		const wait_backend backend{
+			[this, &observe_signaled]
+			{
+				return observe_signaled(static_cast<u64>(m_completion_event->signaledValue()));
+			},
+			[this](u64 target, u64 timeout_ms)
+			{
+				m_completion_event->waitUntilSignaledValue(target, timeout_ms);
+			},
+			[this]
+			{
+				return m_lost && m_lost->load(std::memory_order_acquire);
+			},
 			std::move(stopped),
-			[] { return std::chrono::steady_clock::now(); },
+			[]
+			{
+				return std::chrono::steady_clock::now();
+			},
 			// A fault that arrives while this thread waits is processed here,
-			// between the two-millisecond slices, so the loss it latches ends the
-			// wait instead of the timeout doing it.
-			[this] { drain_feedback(); },
+		    // between the two-millisecond slices, so the loss it latches ends the
+		    // wait instead of the timeout doing it.
+			[this]
+			{
+				drain_feedback();
+			},
 		};
 
 		// A timeout is a late commit, not a dead device.  Keep waiting, report
 		// it as a long wait, and escalate the warning at 10, 30 and 60 seconds.
 		// Only a lost device or a stopping emulator ends the wait.
-		constexpr u32 escalation_seconds[] = { 10, 30, 60 };
+		constexpr u32 escalation_seconds[] = {10, 30, 60};
 		u32 escalations = 0;
 		u32 timeouts = 0;
 
@@ -2647,8 +2666,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			switch (wait_for_value(backend, value, timeout_seconds))
 			{
-			case wait_status::signaled:
-				break;
+			case wait_status::signaled: break;
 			case wait_status::lost:
 			{
 				// The present queue or the driver can declare the loss while this
@@ -2656,9 +2674,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				// never signal, so stop the doomed wait.  This is production behaviour,
 				// not diagnostics: a release build must not wait the full timeout for a
 				// value that can never arrive.
-				rsx_log.error("Metal 4: %s wait stopped at value %llu (event %llu): the device is lost",
-					what, static_cast<unsigned long long>(value),
-					static_cast<unsigned long long>(m_completion_event->signaledValue()));
+				rsx_log.error("Metal 4: %s wait stopped at value %llu (event %llu): the device is lost", what,
+					static_cast<unsigned long long>(value), static_cast<unsigned long long>(m_completion_event->signaledValue()));
 				return false;
 			}
 			case wait_status::stopped:
@@ -2677,8 +2694,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 				while (escalations < std::size(escalation_seconds) && limit >= escalation_seconds[escalations])
 				{
-					rsx_log.warning("Metal 4: %s has waited %u s for completion value %llu (event %llu); still waiting",
-						what, escalation_seconds[escalations], static_cast<unsigned long long>(value),
+					rsx_log.warning("Metal 4: %s has waited %u s for completion value %llu (event %llu); still waiting", what,
+						escalation_seconds[escalations], static_cast<unsigned long long>(value),
 						static_cast<unsigned long long>(m_completion_event->signaledValue()));
 					++escalations;
 				}
@@ -2691,8 +2708,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 				if (max_timeouts && timeouts >= max_timeouts)
 				{
-					rsx_log.error("Metal 4: %s waited %u s for completion value %llu, the event is at %llu",
-						what, std::max<u32>(timeout_seconds, 1u) * timeouts, value, m_completion_event->signaledValue());
+					rsx_log.error("Metal 4: %s waited %u s for completion value %llu, the event is at %llu", what,
+						std::max<u32>(timeout_seconds, 1u) * timeouts, value, m_completion_event->signaledValue());
 					return false;
 				}
 
@@ -2703,8 +2720,9 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			break;
 		}
 
-		counters.wait_microseconds.fetch_add(static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
-			std::chrono::steady_clock::now() - wait_start).count()), std::memory_order_relaxed);
+		counters.wait_microseconds.fetch_add(
+			static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - wait_start).count()),
+			std::memory_order_relaxed);
 		return true;
 	}
 
@@ -2776,7 +2794,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				in_flight += slot_idle(slot) ? 0u : 1u;
 			}
 
-			rsx_log.error("Metal 4: the frame ring did not drain in %u s, %u slot(s) still in flight; their objects are leaked rather than released",
+			rsx_log.error(
+				"Metal 4: the frame ring did not drain in %u s, %u slot(s) still in flight; their objects are leaked rather than released",
 				drain_seconds, in_flight);
 		}
 
@@ -2842,7 +2861,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			m_bswap32 = nullptr;
 		}
 
-		for (MTL::ComputePipelineState** state : { &m_swap_16, &m_index_convert })
+		for (MTL::ComputePipelineState** state : {&m_swap_16, &m_index_convert})
 		{
 			if (*state)
 			{
@@ -3106,13 +3125,27 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			if (last)
 			{
-				const wait_backend backend
-				{
-					[this] { return static_cast<u64>(m_completion_event->signaledValue()); },
-					[this](u64 target, u64 timeout_ms) { m_completion_event->waitUntilSignaledValue(target, timeout_ms); },
-					[this] { return device_lost(); },
-					[] { return Emu.IsStopped(); },
-					[] { return std::chrono::steady_clock::now(); },
+				const wait_backend backend{
+					[this]
+					{
+						return static_cast<u64>(m_completion_event->signaledValue());
+					},
+					[this](u64 target, u64 timeout_ms)
+					{
+						m_completion_event->waitUntilSignaledValue(target, timeout_ms);
+					},
+					[this]
+					{
+						return device_lost();
+					},
+					[]
+					{
+						return Emu.IsStopped();
+					},
+					[]
+					{
+						return std::chrono::steady_clock::now();
+					},
 					{},
 				};
 
@@ -3162,8 +3195,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				// them a second time.  spill_total deliberately stays: the
 				// chunks are still held, so this slot's spill cap must keep
 				// counting them until the slot recycles.
-				m_graveyard_buffers.insert(m_graveyard_buffers.end(),
-					slot.transient_uploads.begin(), slot.transient_uploads.end());
+				m_graveyard_buffers.insert(m_graveyard_buffers.end(), slot.transient_uploads.begin(), slot.transient_uploads.end());
 				slot.transient_uploads.clear();
 
 				if (slot.spill_buffer)
@@ -3174,13 +3206,13 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 					slot.spill_offset = 0;
 				}
 
-				m_graveyard_retained.insert(m_graveyard_retained.end(),
-					slot.retained_pipelines.begin(), slot.retained_pipelines.end());
+				m_graveyard_retained.insert(m_graveyard_retained.end(), slot.retained_pipelines.begin(), slot.retained_pipelines.end());
 				slot.retained_pipelines.clear();
 				slot.last_retained = nullptr;
 
 				rsx_log.warning("Metal 4: %s queue replaced before its last commit signalled; "
-					"slot transients retired to the graveyard until shutdown", m_debug_name);
+								"slot transients retired to the graveyard until shutdown",
+					m_debug_name);
 			}
 
 			// The failed commit never ran and every older one is on the dead queue.
@@ -3231,8 +3263,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			// entry: walking from it yields the ring in submission order.
 			const u32 cursor = m_recent_submit_cursor.load(std::memory_order_acquire);
 			const u64 signaled_now = m_completion_event ? m_completion_event->signaledValue() : 0;
-			const u64 now_ns = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-				std::chrono::steady_clock::now().time_since_epoch()).count());
+			const u64 now_ns = static_cast<u64>(
+				std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 
 
 			for (u32 i = 0; i < recent_submit_count; ++i)
@@ -3250,12 +3282,9 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				const f64 age_ms = (submitted && now_ns >= submitted) ? static_cast<f64>(now_ns - submitted) * 1e-6 : 0.0;
 
 				rsx_log.error("Metal 4: submit %llu (%s) %s age %.1f ms, slot %u, buffer %u, stamps %u, labels %u, upload %llu of %llu",
-					static_cast<unsigned long long>(value), what ? what : "?",
-					value <= signaled_now ? "done" : "PENDING", age_ms,
-					recent.index.load(std::memory_order_relaxed),
-					recent.buffer.load(std::memory_order_relaxed),
-					recent.stamps.load(std::memory_order_relaxed),
-					recent.labels.load(std::memory_order_relaxed),
+					static_cast<unsigned long long>(value), what ? what : "?", value <= signaled_now ? "done" : "PENDING", age_ms,
+					recent.index.load(std::memory_order_relaxed), recent.buffer.load(std::memory_order_relaxed),
+					recent.stamps.load(std::memory_order_relaxed), recent.labels.load(std::memory_order_relaxed),
 					static_cast<unsigned long long>(recent.upload.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(recent.capacity.load(std::memory_order_relaxed)));
 			}
@@ -3634,9 +3663,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			entry.store_unknown = attachment->storeAction() == MTL::StoreActionUnknown;
 			entry.resolves = attachment->resolveTexture() != nullptr;
 			entry.transient = texture->storageMode() == MTL::StorageModeMemoryless;
-			entry.bytes = static_cast<u64>(width) * height *
-				static_cast<u64>(std::max<NS::UInteger>(texture->sampleCount(), 1)) *
-				pass_graph::texel_size(static_cast<u64>(texture->pixelFormat()));
+			entry.bytes = static_cast<u64>(width) * height * static_cast<u64>(std::max<NS::UInteger>(texture->sampleCount(), 1)) *
+			              pass_graph::texel_size(static_cast<u64>(texture->pixelFormat()));
 		}
 
 		MTL::RenderPassDepthAttachmentDescriptor* depth = descriptor->depthAttachment();
@@ -3656,9 +3684,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			use.depth.store_unknown = depth->storeAction() == MTL::StoreActionUnknown;
 			use.depth.resolves = depth->resolveTexture() != nullptr;
 			use.depth.transient = depth_texture->storageMode() == MTL::StorageModeMemoryless;
-			use.depth.bytes = static_cast<u64>(width) * height *
-				static_cast<u64>(std::max<NS::UInteger>(depth_texture->sampleCount(), 1)) *
-				pass_graph::texel_size(static_cast<u64>(depth_texture->pixelFormat()));
+			use.depth.bytes = static_cast<u64>(width) * height * static_cast<u64>(std::max<NS::UInteger>(depth_texture->sampleCount(), 1)) *
+			                  pass_graph::texel_size(static_cast<u64>(depth_texture->pixelFormat()));
 		}
 
 		MTL::RenderPassStencilAttachmentDescriptor* stencil = descriptor->stencilAttachment();
@@ -3678,14 +3705,15 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			use.stencil.store_unknown = stencil->storeAction() == MTL::StoreActionUnknown;
 			use.stencil.resolves = stencil->resolveTexture() != nullptr;
 			use.stencil.transient = stencil_texture->storageMode() == MTL::StorageModeMemoryless;
-			use.stencil.bytes = static_cast<u64>(width) * height *
-				static_cast<u64>(std::max<NS::UInteger>(stencil_texture->sampleCount(), 1));
+			use.stencil.bytes =
+				static_cast<u64>(width) * height * static_cast<u64>(std::max<NS::UInteger>(stencil_texture->sampleCount(), 1));
 		}
 
 		return use;
 	}
 
-	MTL4::RenderCommandEncoder* command_recorder::open_pass(const MTL4::RenderPassDescriptor* descriptor, MTL4::RenderEncoderOptions options)
+	MTL4::RenderCommandEncoder* command_recorder::open_pass(
+		const MTL4::RenderPassDescriptor* descriptor, MTL4::RenderEncoderOptions options)
 	{
 
 		// The pass boundary is the natural place for a label batch: no open pass is
@@ -3716,7 +3744,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return nullptr;
 		}
 
-		MTL4::RenderCommandEncoder* encoder = m_slots[m_slot].buffers[m_slots[m_slot].buffer_index - 1]->renderCommandEncoder(descriptor, options);
+		MTL4::RenderCommandEncoder* encoder =
+			m_slots[m_slot].buffers[m_slots[m_slot].buffer_index - 1]->renderCommandEncoder(descriptor, options);
 		m_encoder = encoder;
 		++m_encoder_generation;
 		++m_pass_serial;
@@ -3730,7 +3759,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			m_pass_graph.begin_pass(next);
 		}
 
-		if (encoder && g_cfg.video.metal_diagnostics)
+		if (encoder && diagnostics_enabled())
 		{
 			// A constant CFString, so this needs no autorelease pool on the RSX
 			// thread and owns nothing to release.
@@ -3764,8 +3793,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		return open_copy_encoder(root_texture_resource(target), 0, ~0ull);
 	}
 
-	MTL4::ComputeCommandEncoder* command_recorder::open_compute(const MTL::Texture* target, u64 offset, u64 size,
-		const MTL::Texture* read)
+	MTL4::ComputeCommandEncoder* command_recorder::open_compute(const MTL::Texture* target, u64 offset, u64 size, const MTL::Texture* read)
 	{
 
 		ensure(target && read, "Metal 4: a copy with a declared read must name both textures");
@@ -3841,7 +3869,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return;
 		}
 
-		m_copy_writes[m_copy_write_count++] = { resource, offset, size, stages };
+		m_copy_writes[m_copy_write_count++] = {resource, offset, size, stages};
 	}
 
 	MTL::Stages command_recorder::copy_write_stages(const void* resource, u64 offset, u64 size) const
@@ -3932,11 +3960,10 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return;
 		}
 
-		m_copy_reads[m_copy_read_count++] = { resource, offset, size };
+		m_copy_reads[m_copy_read_count++] = {resource, offset, size};
 	}
 
-	MTL4::ComputeCommandEncoder* command_recorder::open_copy_encoder(const void* target, u64 offset, u64 size,
-		const void* read)
+	MTL4::ComputeCommandEncoder* command_recorder::open_copy_encoder(const void* target, u64 offset, u64 size, const void* read)
 	{
 		// A compute encoder is reused for consecutive copies, so a texture upload
 		// of N units costs one encoder rather than N.
@@ -3956,8 +3983,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			// when an earlier command wrote that resource, because a read must never
 			// be reordered ahead of the write it depends on (a resolve chain that
 			// copies A->B then B->C).
-			const bool write_hit = !target || copy_writes_overlap(target, offset, size) ||
-				copy_reads_overlap(target, offset, size);
+			const bool write_hit = !target || copy_writes_overlap(target, offset, size) || copy_reads_overlap(target, offset, size);
 			const bool read_hit = read && copy_writes_overlap(read, 0, ~0ull);
 
 			if (write_hit || read_hit)
@@ -3982,10 +4008,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 					producers = MTL::StageBlit | MTL::StageDispatch;
 				}
 
-				m_compute_encoder->barrierAfterEncoderStages(
-					producers,
-					MTL::StageBlit | MTL::StageDispatch,
-					MTL4::VisibilityOptionDevice);
+				m_compute_encoder->barrierAfterEncoderStages(producers, MTL::StageBlit | MTL::StageDispatch, MTL4::VisibilityOptionDevice);
 
 				// The edge orders every earlier access, so both sets restart at this
 				// command.
@@ -4055,7 +4078,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// rather than paying a heap search per upload.
 		static constexpr u64 initial_capacity = 1u << 20;
 		const u32 tier = m_resources ? m_resources->memory_tier_multiplier() : 1;
-		const u64 max_capacity = (64u << 20) * tier;
+		const u64 max_capacity = upload_ring_max_capacity(tier, upload_ring_presize());
 		static constexpr u64 spill_chunk = 16u << 20;
 		// Per-slot spill budget: three slots at 128 MB worst case is acceptable
 		// on an 8 GB machine; unbounded chunks are not.  Larger memory tiers
@@ -4075,8 +4098,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			upload_allocation spilled{};
 			u64 spill_offset = utils::align<u64>(slot.spill_offset, align);
 
-			if (!slot.spill_buffer || spill_offset + needed < spill_offset ||
-				spill_offset + needed > slot.spill_capacity)
+			if (!slot.spill_buffer || spill_offset + needed < spill_offset || spill_offset + needed > slot.spill_capacity)
 			{
 				const u64 capacity = utils::align<u64>(std::max<u64>(spill_chunk, needed), 0x1000);
 
@@ -4088,7 +4110,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				{
 					if (slot.spill_refusals++ == 0)
 					{
-						rsx_log.error("Metal 4: upload spill refused: %llu bytes needs a %llu byte chunk past the %llu byte per-slot spill budget (further refusals this cycle are counted, not logged)",
+						rsx_log.error("Metal 4: upload spill refused: %llu bytes needs a %llu byte chunk past the %llu byte per-slot spill "
+						              "budget (further refusals this cycle are counted, not logged)",
 							static_cast<unsigned long long>(needed), static_cast<unsigned long long>(capacity),
 							static_cast<unsigned long long>(max_spill_per_slot));
 					}
@@ -4099,8 +4122,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 				if (!buffer)
 				{
-					rsx_log.error("Metal 4: the %llu byte upload spill buffer could not be created",
-						static_cast<unsigned long long>(capacity));
+					rsx_log.error(
+						"Metal 4: the %llu byte upload spill buffer could not be created", static_cast<unsigned long long>(capacity));
 					return spilled;
 				}
 
@@ -4145,15 +4168,14 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				return spill_alloc(size);
 			}
 
-			u64 capacity = std::max<u64>({ size + align, initial_capacity, slot.upload_capacity * 2 });
+			u64 capacity = std::max<u64>({size + align, initial_capacity, slot.upload_capacity * 2});
 			capacity = utils::align<u64>(std::min<u64>(capacity, max_capacity), 0x1000);
 
 			MTL::Buffer* buffer = m_resources->new_buffer(capacity, MTL::StorageModeShared, mem_class::upload_ring);
 
 			if (!buffer)
 			{
-				rsx_log.error("Metal 4: the %llu byte upload ring could not be created",
-					static_cast<unsigned long long>(capacity));
+				rsx_log.error("Metal 4: the %llu byte upload ring could not be created", static_cast<unsigned long long>(capacity));
 				return result;
 			}
 
@@ -4236,8 +4258,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			if (m_pending_labels[i] == address)
 			{
 				const u32 first = slot.label_staging_offset - m_pending_count * sizeof(u32);
-				std::memcpy(static_cast<u8*>(m_label_staging->contents()) +
-					m_slot * label_staging_bytes + first + i * sizeof(u32), &value, sizeof(u32));
+				std::memcpy(static_cast<u8*>(m_label_staging->contents()) + m_slot * label_staging_bytes + first + i * sizeof(u32), &value,
+					sizeof(u32));
 				return true;
 			}
 		}
@@ -4344,8 +4366,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			// been committed yet, so that slot keeps it.
 			if (index == m_slot)
 			{
-				const u32 committed = std::min<u32>(slot.committed_label_count,
-					static_cast<u32>(slot.labels.size()));
+				const u32 committed = std::min<u32>(slot.committed_label_count, static_cast<u32>(slot.labels.size()));
 				slot.labels.erase(slot.labels.begin(), slot.labels.begin() + committed);
 			}
 			else
@@ -4396,7 +4417,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		// A label is a release, so the write must not run before the work encoded
 		// ahead of it.  One queue-scope barrier covers the whole batch.
-		emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
+		emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
 
 		for (u32 i = 0; i < m_pending_count; ++i)
 		{
@@ -4409,8 +4430,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			MTL::Buffer* dst = resolve_label_target(m_pending_labels[i], dst_offset);
 
 			u32 word = 0;
-			std::memcpy(&word, static_cast<const u8*>(m_label_staging->contents()) +
-				m_slot * label_staging_bytes + first + i * sizeof(u32), sizeof(u32));
+			std::memcpy(&word, static_cast<const u8*>(m_label_staging->contents()) + m_slot * label_staging_bytes + first + i * sizeof(u32),
+				sizeof(u32));
 			open_record().labels.emplace_back(m_pending_labels[i], word);
 
 			if (!dst)
@@ -4420,13 +4441,12 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				// The recorded word still lets a drop replay it; losing it on a
 				// commit that runs would leave the guest waiting for ever, so say
 				// so instead of skipping silently.
-				rsx_log.error("Metal 4: the staged label at 0x%x can no longer be resolved; the guest word may not be written",
-					m_pending_labels[i]);
+				rsx_log.error(
+					"Metal 4: the staged label at 0x%x can no longer be resolved; the guest word may not be written", m_pending_labels[i]);
 				continue;
 			}
 
-			encoder->copyFromBuffer(m_label_staging, m_slot * label_staging_bytes + first + i * sizeof(u32),
-				dst, dst_offset, sizeof(u32));
+			encoder->copyFromBuffer(m_label_staging, m_slot * label_staging_bytes + first + i * sizeof(u32), dst, dst_offset, sizeof(u32));
 		}
 
 
@@ -4438,8 +4458,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 	// written; every true entry keeps the descriptor's Store (and any resolve it
 	// carries).  Called before endEncoding(), the last point Metal 4 accepts a
 	// store action.
-	void command_recorder::apply_store_plan(MTL4::RenderCommandEncoder* encoder, const pass_graph::store_plan& plan,
-		const pass_graph::pass_use& pass)
+	void command_recorder::apply_store_plan(
+		MTL4::RenderCommandEncoder* encoder, const pass_graph::store_plan& plan, const pass_graph::pass_use& pass)
 	{
 		if (!encoder)
 		{
@@ -4489,12 +4509,13 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		if (pass.has_stencil && pass.stencil.stores && pass.stencil.store_unknown)
 		{
-			encoder->setStencilStoreAction(action_for(plan.stencil_store && !pass.stencil.transient, pass.stencil.resolves, pass.stencil.transient));
+			encoder->setStencilStoreAction(
+				action_for(plan.stencil_store && !pass.stencil.transient, pass.stencil.resolves, pass.stencil.transient));
 		}
 	}
 
-	bool command_recorder::encode_spatial_scaler(MTL4FX::SpatialScaler* scaler, MTL::Texture* source,
-		MTL::Texture* output, u32 input_content_width, u32 input_content_height)
+	bool command_recorder::encode_spatial_scaler(
+		MTL4FX::SpatialScaler* scaler, MTL::Texture* source, MTL::Texture* output, u32 input_content_width, u32 input_content_height)
 	{
 		if (device_lost() || !scaler || !source || !output)
 		{
@@ -4521,7 +4542,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				return false;
 			}
 
-			emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageAll, MTL4::VisibilityOptionDevice, true });
+			emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageAll, MTL4::VisibilityOptionDevice, true});
 			close_encoder();
 		}
 
@@ -4550,7 +4571,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				return false;
 			}
 
-			emit_queue_barrier(encoder, barrier_spec{ MTL::StageAll, all_write_stages, MTL4::VisibilityOptionDevice, true });
+			emit_queue_barrier(encoder, barrier_spec{MTL::StageAll, all_write_stages, MTL4::VisibilityOptionDevice, true});
 			close_encoder();
 		}
 
@@ -4601,23 +4622,20 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			// and the render pass in the next command buffer or frame would then have
 			// no edge at all.  Unknown therefore takes the full backstop; a known
 			// render pass takes vertex, fragment and the tile load/store stage.
-			const MTL::Stages consumer_stages = next_is_render_pass
-				? (MTL::StageVertex | MTL::StageFragment | MTL::StageTile)
-				: MTL::StageAll;
+			const MTL::Stages consumer_stages =
+				next_is_render_pass ? (MTL::StageVertex | MTL::StageFragment | MTL::StageTile) : MTL::StageAll;
 			// Metal drops a barrier for a consumer stage with no work.  If this
 			// encoder recorded no draw or copy, carry its producer set (and anything
 			// already carried) to the next boundary.  The next consumer then sees an
 			// edge even when this encoder was an empty pass between two dispatches.
 			const MTL::Stages producers = m_encoder_writes | m_carried_producers;
-			emit_producer_barrier(m_encoder,
-				barrier_spec{ producers, consumer_stages, MTL4::VisibilityOptionDevice, true });
+			emit_producer_barrier(m_encoder, barrier_spec{producers, consumer_stages, MTL4::VisibilityOptionDevice, true});
 
 			// The next pass may be empty, and Metal drops a barrier into an empty pass,
 			// so its close must re-emit this encoder's writes.  An inherited producer
 			// is ordered only if this encoder ran the same stage, so the stage mask
 			// travels, not a bool: a blit encoder does not order what a draw wrote.
-			m_carried_producers = carried_producers_after_close(m_encoder_writes, m_carried_producers,
-				m_encoder_used, next_is_render_pass);
+			m_carried_producers = carried_producers_after_close(m_encoder_writes, m_carried_producers, m_encoder_used, next_is_render_pass);
 			m_encoder_used = 0;
 
 			if (m_debug_group_open)
@@ -4669,8 +4687,10 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			recent.upload.store(slot.upload_offset, std::memory_order_relaxed);
 			recent.capacity.store(slot.upload_capacity, std::memory_order_relaxed);
-			recent.submitted_ns.store(static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-				std::chrono::steady_clock::now().time_since_epoch()).count()), std::memory_order_relaxed);
+			recent.submitted_ns.store(
+				static_cast<u64>(
+					std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()),
+				std::memory_order_relaxed);
 			recent.index.store(index, std::memory_order_relaxed);
 			recent.buffer.store(slot.buffer_index, std::memory_order_relaxed);
 			recent.labels.store(static_cast<u32>(slot.labels.size()), std::memory_order_relaxed);
@@ -4695,7 +4715,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			if (owner)
 			{
 				owner->in_flight.fetch_add(1, std::memory_order_acq_rel);
-				options->addFeedbackHandler([owner, index, what, completion, epoch = m_queue_epoch.load(std::memory_order_relaxed)](MTL4::CommitFeedback* feedback)
+				options->addFeedbackHandler(
+					[owner, index, what, completion, epoch = m_queue_epoch.load(std::memory_order_relaxed)](MTL4::CommitFeedback* feedback)
 					{
 						{
 							std::lock_guard lock(owner->lock);
@@ -4752,8 +4773,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 	void command_recorder::overflow_note_fault(overflow_record& overflow, u32 fault, u32 index, u32 epoch, u64 completion, s64 code)
 	{
 		const bool replace = !overflow.present ||
-			gpu_fault_severity(static_cast<gpu_fault>(fault)) >
-				gpu_fault_severity(static_cast<gpu_fault>(overflow.fault));
+		                     gpu_fault_severity(static_cast<gpu_fault>(fault)) > gpu_fault_severity(static_cast<gpu_fault>(overflow.fault));
 
 		// The fault that is not kept as the worst still lost its commit.
 		const u64 demoted = replace ? (overflow.present ? overflow.completion : 0) : completion;
@@ -4776,7 +4796,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			{
 				if (overflow.faulted_count < overflow_record::max_faults)
 				{
-					overflow.faulted[overflow.faulted_count++] = { demoted, demoted_epoch };
+					overflow.faulted[overflow.faulted_count++] = {demoted, demoted_epoch};
 				}
 				else
 				{
@@ -4866,8 +4886,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 			if (NS::String* const description = error->localizedDescription())
 			{
-				std::snprintf(record.message, sizeof(record.message), "%s",
-					description->utf8String() ? description->utf8String() : "no description");
+				std::snprintf(
+					record.message, sizeof(record.message), "%s", description->utf8String() ? description->utf8String() : "no description");
 			}
 			else
 			{
@@ -4957,11 +4977,10 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			confirm_record(lost.completion);
 		}
 
-		if (dropped_src.faulted_overflow &&
-			feedback_from_current_epoch(dropped_src.faulted_overflow_epoch, current_epoch))
+		if (dropped_src.faulted_overflow && feedback_from_current_epoch(dropped_src.faulted_overflow_epoch, current_epoch))
 		{
-			rsx_log.error("Metal 4: %s recorder dropped more than %u fault records in one overflow; forcing recovery",
-				m_debug_name, overflow_record::max_faults);
+			rsx_log.error("Metal 4: %s recorder dropped more than %u fault records in one overflow; forcing recovery", m_debug_name,
+				overflow_record::max_faults);
 			m_queue_fault.store(queue_fault::ignored, std::memory_order_release);
 		}
 
@@ -4975,8 +4994,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		if (const u32 dropped = m_overflow_reports.exchange(0, std::memory_order_relaxed))
 		{
-			rsx_log.error("Metal 4: %s recorder feedback ring overflowed; %u commit feedback record(s) dropped",
-				m_debug_name, dropped);
+			rsx_log.error("Metal 4: %s recorder feedback ring overflowed; %u commit feedback record(s) dropped", m_debug_name, dropped);
 		}
 	}
 
@@ -5030,7 +5048,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 					// per-commit event.
 					if (count == 1)
 					{
-						rsx_log.error("Metal 4: a cross-queue wait was abandoned after %.1f s (waiting for %llu, event at %llu); the dependent commit ran unsynchronised",
+						rsx_log.error("Metal 4: a cross-queue wait was abandoned after %.1f s (waiting for %llu, event at %llu); the "
+						              "dependent commit ran unsynchronised",
 							start - submitted, static_cast<unsigned long long>(wait),
 							static_cast<unsigned long long>(event->signaledValue()));
 					}
@@ -5091,14 +5110,14 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 					if (count == 1)
 					{
-						rsx_log.error("Metal 4: a cross-queue wait timed out (waiting for %llu, event at %llu); the dependent commit is unsynchronised, not hung",
-							static_cast<unsigned long long>(wait),
-							static_cast<unsigned long long>(waited->signaledValue()));
+						rsx_log.error("Metal 4: a cross-queue wait timed out (waiting for %llu, event at %llu); the dependent commit is "
+						              "unsynchronised, not hung",
+							static_cast<unsigned long long>(wait), static_cast<unsigned long long>(waited->signaledValue()));
 					}
 				}
 			}
 
-			static constexpr const char* fault_names[] = { "none", "other", "wait-timeout", "hang", "ignored", "revoked", "removed", "oom" };
+			static constexpr const char* fault_names[] = {"none", "other", "wait-timeout", "hang", "ignored", "revoked", "removed", "oom"};
 			const char* fault_name = fault_names[static_cast<u32>(fault)];
 
 			// A GPU error is not a completed commit.  The completion event is
@@ -5156,8 +5175,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			{
 			case gpu_fault::hang:
 			{
-				const u64 now_ns = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-					std::chrono::steady_clock::now().time_since_epoch()).count());
+				const u64 now_ns = static_cast<u64>(
+					std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 				const u64 previous = m_last_hang_ns.exchange(now_ns, std::memory_order_acq_rel);
 				constexpr u64 repeat_window_ns = 5'000'000'000ull;
 				const bool repeated = hang_is_a_repeat(previous, now_ns, repeat_window_ns);
@@ -5229,6 +5248,6 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 		return true;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

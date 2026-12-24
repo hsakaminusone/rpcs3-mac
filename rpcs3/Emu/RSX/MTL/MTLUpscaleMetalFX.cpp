@@ -26,13 +26,11 @@ namespace mtl
 			case MTL::PixelFormat::PixelFormatBGRA8Unorm:
 			case MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB:
 			case MTL::PixelFormat::PixelFormatRGBA8Unorm:
-			case MTL::PixelFormat::PixelFormatRGBA8Unorm_sRGB:
-				return true;
-			default:
-				return false;
+			case MTL::PixelFormat::PixelFormatRGBA8Unorm_sRGB: return true;
+			default: return false;
 			}
 		}
-	}
+	} // namespace
 
 	bool metalfx_spatial_pass::init(const device& dev, resource_manager& resources)
 	{
@@ -46,8 +44,8 @@ namespace mtl
 			return false;
 		}
 
-		m_supported = MTLFX::SpatialScalerDescriptor::supportsDevice(m_device) &&
-			MTLFX::SpatialScalerDescriptor::supportsMetal4FX(m_device);
+		m_supported =
+			MTLFX::SpatialScalerDescriptor::supportsDevice(m_device) && MTLFX::SpatialScalerDescriptor::supportsMetal4FX(m_device);
 		return m_supported;
 	}
 
@@ -141,11 +139,10 @@ namespace mtl
 		}
 	}
 
-	MTL4FX::SpatialScaler* metalfx_spatial_pass::acquire_scaler(u32 format,
-		u32 input_width, u32 input_height, u32 output_width, u32 output_height)
+	MTL4FX::SpatialScaler* metalfx_spatial_pass::acquire_scaler(
+		u32 format, u32 input_width, u32 input_height, u32 output_width, u32 output_height)
 	{
-		const metalfx::scaler_key key = metalfx::make_scaler_key(
-			input_width, input_height, output_width, output_height, format, format);
+		const metalfx::scaler_key key = metalfx::make_scaler_key(input_width, input_height, output_width, output_height, format, format);
 
 		for (scaler_entry& entry : m_scalers)
 		{
@@ -159,14 +156,17 @@ namespace mtl
 		if (m_scalers.size() >= metalfx::max_cached_scalers)
 		{
 			auto victim = std::min_element(m_scalers.begin(), m_scalers.end(),
-				[](const scaler_entry& lhs, const scaler_entry& rhs) { return lhs.last_used < rhs.last_used; });
+				[](const scaler_entry& lhs, const scaler_entry& rhs)
+				{
+					return lhs.last_used < rhs.last_used;
+				});
 
 			if (victim != m_scalers.end())
 			{
 				// The scaler may still be named by a commit in the present ring.
 				// Retiring it for a few uses keeps those commits valid while the
 				// bounded cache keeps replacing least-recently-used entries.
-				m_retired.push_back({ victim->scaler, victim->fence, m_use_serial + frame_slot_count + 2 });
+				m_retired.push_back({victim->scaler, victim->fence, m_use_serial + frame_slot_count + 2});
 				m_scalers.erase(victim);
 			}
 		}
@@ -202,14 +202,14 @@ namespace mtl
 		// Metal 4 command buffers do not track resources; the scaler's fence is
 		// the application-side ordering aid for its internal passes.
 		scaler->setFence(fence);
-		m_scalers.push_back({ key, scaler, fence, m_use_serial });
+		m_scalers.push_back({key, scaler, fence, m_use_serial});
 		return scaler;
 	}
 
 	MTL::Texture* metalfx_spatial_pass::ensure_output(u32 format, u32 width, u32 height, u64 required_usage)
 	{
-		if (m_output && m_output_format == format && m_output_width == width &&
-			m_output_height == height && m_output_usage == required_usage)
+		if (m_output && m_output_format == format && m_output_width == width && m_output_height == height &&
+			m_output_usage == required_usage)
 		{
 			return m_output;
 		}
@@ -243,8 +243,8 @@ namespace mtl
 		return m_output;
 	}
 
-	MTL::Texture* metalfx_spatial_pass::run(command_recorder& recorder, MTL::Texture* source,
-		u32 input_content_width, u32 input_content_height, u32 width, u32 height)
+	MTL::Texture* metalfx_spatial_pass::run(
+		command_recorder& recorder, MTL::Texture* source, u32 input_content_width, u32 input_content_height, u32 width, u32 height)
 	{
 		if (!m_supported || !source)
 		{
@@ -266,8 +266,7 @@ namespace mtl
 		const u32 input_height = static_cast<u32>(source->height());
 
 		if (!metalfx::is_enlargement(input_width, input_height, width, height) ||
-			!metalfx::can_upscale(true, true, input_width, input_height,
-				input_content_width, input_content_height, width, height))
+			!metalfx::can_upscale(true, true, input_width, input_height, input_content_width, input_content_height, width, height))
 		{
 			return nullptr;
 		}
@@ -275,8 +274,7 @@ namespace mtl
 		++m_use_serial;
 		collect_retired();
 
-		MTL4FX::SpatialScaler* scaler = acquire_scaler(static_cast<u32>(pixel_format),
-			input_width, input_height, width, height);
+		MTL4FX::SpatialScaler* scaler = acquire_scaler(static_cast<u32>(pixel_format), input_width, input_height, width, height);
 
 		if (!scaler)
 		{
@@ -290,16 +288,14 @@ namespace mtl
 		}
 
 		const MTL::TextureUsage output_usage = scaler->outputTextureUsage();
-		MTL::Texture* output = ensure_output(static_cast<u32>(pixel_format), width, height,
-			static_cast<u64>(output_usage));
+		MTL::Texture* output = ensure_output(static_cast<u32>(pixel_format), width, height, static_cast<u64>(output_usage));
 
 		if (!output)
 		{
 			return nullptr;
 		}
 
-		const bool encoded = recorder.encode_spatial_scaler(scaler, source, output,
-			input_content_width, input_content_height);
+		const bool encoded = recorder.encode_spatial_scaler(scaler, source, output, input_content_width, input_content_height);
 
 		// The scaler's texture properties retain their assignments.  The backend
 		// owns these images through its completion timelines, so clear the
@@ -310,6 +306,6 @@ namespace mtl
 
 		return encoded ? output : nullptr;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

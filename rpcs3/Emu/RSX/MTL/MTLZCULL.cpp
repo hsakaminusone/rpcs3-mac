@@ -18,7 +18,7 @@ namespace mtl
 	{
 		// One visibility counter is a uint64_t sample count.
 		constexpr u32 counter_stride = sizeof(u64);
-	}
+	} // namespace
 
 	zcull::query_counter* zcull::counter(rsx::reports::occlusion_query_info* query)
 	{
@@ -400,8 +400,7 @@ namespace mtl
 		// record arrives, and the drop that matters here is only known from that
 		// record.  Confirm first, so a counter from a dropped commit is never
 		// reported as a real count.
-		if (entry->counted && m_recorder &&
-			!m_recorder->await_confirmation(entry->end_value, "ZPASS readback"))
+		if (entry->counted && m_recorder && !m_recorder->await_confirmation(entry->end_value, "ZPASS readback"))
 		{
 			rsx_log.error("Metal 4: the ZPASS readback never saw its commit's feedback; reporting the unknown sentinel");
 			query->result = -1;
@@ -412,8 +411,7 @@ namespace mtl
 		// A commit inside the query's span was dropped, so the counter misses its
 		// draws.  "Unknown" makes the guest run the block; zero would skip
 		// visible work.
-		if (entry->counted && m_recorder &&
-			m_recorder->any_dropped_in(entry->begin_value, entry->end_value))
+		if (entry->counted && m_recorder && m_recorder->any_dropped_in(entry->begin_value, entry->end_value))
 		{
 			query->result = -1;
 			release_counter(*entry);
@@ -496,6 +494,6 @@ namespace mtl
 		ensure(m_deferred_count < counter_capacity);
 		m_deferred[m_deferred_count++] = pending;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

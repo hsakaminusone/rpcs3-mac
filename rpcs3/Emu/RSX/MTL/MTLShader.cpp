@@ -3,6 +3,7 @@
 #ifdef RSX_ENABLE_METAL4
 
 #include "MTLArgumentBinds.h"
+#include "MTLWorkarounds.h"
 
 #include "Emu/system_config.h"
 
@@ -36,17 +37,12 @@ namespace mtl
 {
 	MTL::MathMode msl_math_mode()
 	{
-		if (g_cfg.video.disable_msl_fast_math.get())
-		{
-			return MTL::MathModeSafe;
-		}
-
 		switch (g_cfg.video.metal_math_mode.get())
 		{
 		case metal_math_mode::fast: return MTL::MathModeFast;
 		case metal_math_mode::safe: return MTL::MathModeSafe;
 		case metal_math_mode::relaxed:
-		default: return MTL::MathModeRelaxed;
+		default: return workaround_enabled(workaround::relaxed_math) ? MTL::MathModeRelaxed : MTL::MathModeSafe;
 		}
 	}
 	namespace
@@ -69,12 +65,12 @@ namespace mtl
 		void remap_resource_binding(spirv_cross::CompilerMSL& compiler, spirv_cross::ExecutionModel stage,
 			const spirv_cross::Resource& resource, sampler_coupling coupling)
 		{
-			const u32 set = compiler.has_decoration(resource.id, spv::DecorationDescriptorSet)
-				? compiler.get_decoration(resource.id, spv::DecorationDescriptorSet)
-				: 0;
-			const u32 binding = compiler.has_decoration(resource.id, spv::DecorationBinding)
-				? compiler.get_decoration(resource.id, spv::DecorationBinding)
-				: 0;
+			const u32 set = compiler.has_decoration(resource.id, spv::DecorationDescriptorSet) ?
+			                    compiler.get_decoration(resource.id, spv::DecorationDescriptorSet) :
+			                    0;
+			const u32 binding = compiler.has_decoration(resource.id, spv::DecorationBinding) ?
+			                        compiler.get_decoration(resource.id, spv::DecorationBinding) :
+			                        0;
 
 			spirv_cross::MSLResourceBinding msl_binding{};
 			msl_binding.stage = stage;
@@ -96,16 +92,13 @@ namespace mtl
 				// with "cannot reserve 'sampler' resource location at index 0".
 				msl_binding.msl_sampler = slot_has_sampler(binding) ? texture_sampler_index(binding) : binding;
 				break;
-			case sampler_coupling::separate_sampler:
-				msl_binding.msl_sampler = binding;
-				break;
-			case sampler_coupling::none:
-				break;
+			case sampler_coupling::separate_sampler: msl_binding.msl_sampler = binding; break;
+			case sampler_coupling::none: break;
 			}
 
 			compiler.add_msl_resource_binding(msl_binding);
 		}
-	}
+	} // namespace
 
 	// The cross-compiler body.  It is separate from spv_to_msl so the one file can
 	// be compiled with exceptions (Emu/CMakeLists.txt): SPIRV-Cross reports an
@@ -135,9 +128,7 @@ namespace mtl
 		options.use_framebuffer_fetch_subpasses = true;
 		compiler.set_msl_options(options);
 
-		const spirv_cross::ExecutionModel stage = is_vertex
-			? spirv_cross::ExecutionModelVertex
-			: spirv_cross::ExecutionModelFragment;
+		const spirv_cross::ExecutionModel stage = is_vertex ? spirv_cross::ExecutionModelVertex : spirv_cross::ExecutionModelFragment;
 
 		const spirv_cross::ShaderResources resources = compiler.get_shader_resources();
 		// A combined image sampler is the only resource kind that reaches a sampler
@@ -147,16 +138,15 @@ namespace mtl
 		{
 			const spirv_cross::SmallVector<spirv_cross::Resource>* list;
 			sampler_coupling coupling;
-		} lists[] =
-		{
-			{ &resources.uniform_buffers, sampler_coupling::none },
-			{ &resources.storage_buffers, sampler_coupling::none },
-			{ &resources.storage_images, sampler_coupling::none },
-			{ &resources.sampled_images, sampler_coupling::unit },
-			{ &resources.separate_images, sampler_coupling::none },
-			{ &resources.separate_samplers, sampler_coupling::separate_sampler },
-			{ &resources.atomic_counters, sampler_coupling::none },
-			{ &resources.subpass_inputs, sampler_coupling::none },
+		} lists[] = {
+			{&resources.uniform_buffers, sampler_coupling::none},
+			{&resources.storage_buffers, sampler_coupling::none},
+			{&resources.storage_images, sampler_coupling::none},
+			{&resources.sampled_images, sampler_coupling::unit},
+			{&resources.separate_images, sampler_coupling::none},
+			{&resources.separate_samplers, sampler_coupling::separate_sampler},
+			{&resources.atomic_counters, sampler_coupling::none},
+			{&resources.subpass_inputs, sampler_coupling::none},
 		};
 
 		for (const auto& entry : lists)
@@ -176,9 +166,7 @@ namespace mtl
 			msl_binding.stage = stage;
 			msl_binding.desc_set = spirv_cross::kPushConstDescSet;
 			msl_binding.binding = spirv_cross::kPushConstBinding;
-			msl_binding.msl_buffer = (push_slot == rsx_push_slot)
-				? (is_vertex ? vertex_draw_params_slot : fragment_blend_slot)
-				: push_slot;
+			msl_binding.msl_buffer = (push_slot == rsx_push_slot) ? (is_vertex ? vertex_draw_params_slot : fragment_blend_slot) : push_slot;
 			compiler.add_msl_resource_binding(msl_binding);
 		}
 
@@ -250,7 +238,7 @@ namespace mtl
 		};
 
 		thread_local retained_compile_error t_retained_compile_error;
-	}
+	} // namespace
 
 	MTL::Library* compile_msl(MTL4::Compiler* compiler, const std::string& msl, NS::Error** error)
 	{
@@ -272,7 +260,8 @@ namespace mtl
 
 		// Relaxed is the default: it keeps the fast reciprocal and rsqrt paths but
 		// does not let the compiler assume finiteness, which Fast may do.  The
-		// GUI setting selects the enum, and the legacy checkbox still forces Safe.
+		// GUI setting selects the enum; disabling the relaxed-math workaround
+		// forces Safe for a developer A/B.
 		MTL::CompileOptions* options = MTL::CompileOptions::alloc()->init();
 		options->setMathMode(msl_math_mode());
 		// Keep the shared-edge vertex position identical to the value another draw
@@ -298,8 +287,8 @@ namespace mtl
 		return library;
 	}
 
-	MTL4::CompilerTask* compile_msl_async(MTL4::Compiler* compiler, const std::string& msl,
-		MTL::NewLibraryCompletionHandlerFunction handler)
+	MTL4::CompilerTask* compile_msl_async(
+		MTL4::Compiler* compiler, const std::string& msl, MTL::NewLibraryCompletionHandlerFunction handler)
 	{
 		if (!compiler || msl.empty())
 		{
@@ -342,8 +331,7 @@ namespace mtl
 		owner->descriptor->setOptions(owner->options);
 		owner->handler = std::move(handler);
 
-		MTL::NewLibraryCompletionHandlerFunction completion =
-			[owner](MTL::Library* library, NS::Error* error)
+		MTL::NewLibraryCompletionHandlerFunction completion = [owner](MTL::Library* library, NS::Error* error)
 		{
 			NS::AutoreleasePool* completion_pool = NS::AutoreleasePool::alloc()->init();
 			owner->handler(library, error);
@@ -354,6 +342,6 @@ namespace mtl
 		pool->release();
 		return task;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -10,8 +10,7 @@
 
 namespace mtl
 {
-	encoder_state capture_encoder_state(const rsx::context& ctx, bool emulate_depth_range,
-		const rsx::surface_scaling_config_t* scaling)
+	encoder_state capture_encoder_state(const rsx::context& ctx, bool emulate_depth_range, const rsx::surface_scaling_config_t* scaling)
 	{
 		// One latch per cluster; the helpers consume it instead of re-reading the
 		// register file.
@@ -69,27 +68,16 @@ namespace mtl
 
 	bool operator==(const encoder_state& a, const encoder_state& b)
 	{
-		return a.cull_mode == b.cull_mode &&
-			a.winding == b.winding &&
-			a.fill_mode == b.fill_mode &&
-			a.depth_clip_mode == b.depth_clip_mode &&
-			a.depth_bias == b.depth_bias &&
-			a.depth_slope_scale == b.depth_slope_scale &&
-			a.depth_bounds_min == b.depth_bounds_min &&
-			a.depth_bounds_max == b.depth_bounds_max &&
-			a.stencil_front == b.stencil_front &&
-			a.stencil_back == b.stencil_back &&
-			a.blend_color == b.blend_color &&
-			a.clip_width == b.clip_width &&
-			a.clip_height == b.clip_height &&
-			a.raster_width == b.raster_width &&
-			a.raster_height == b.raster_height &&
-			a.depth_stencil == b.depth_stencil;
+		return a.cull_mode == b.cull_mode && a.winding == b.winding && a.fill_mode == b.fill_mode &&
+		       a.depth_clip_mode == b.depth_clip_mode && a.depth_bias == b.depth_bias && a.depth_slope_scale == b.depth_slope_scale &&
+		       a.depth_bounds_min == b.depth_bounds_min && a.depth_bounds_max == b.depth_bounds_max && a.stencil_front == b.stencil_front &&
+		       a.stencil_back == b.stencil_back && a.blend_color == b.blend_color && a.clip_width == b.clip_width &&
+		       a.clip_height == b.clip_height && a.raster_width == b.raster_width && a.raster_height == b.raster_height &&
+		       a.depth_stencil == b.depth_stencil;
 	}
 
-	void apply_encoder_state(MTL4::RenderCommandEncoder* encoder, const encoder_state& state, const MTL::ScissorRect& scissor, depth_stencil_cache& depth_cache,
-		bool native_depth_bounds,
-		const encoder_state* previous, const MTL::ScissorRect* previous_scissor)
+	void apply_encoder_state(MTL4::RenderCommandEncoder* encoder, const encoder_state& state, const MTL::ScissorRect& scissor,
+		depth_stencil_cache& depth_cache, bool native_depth_bounds, const encoder_state* previous, const MTL::ScissorRect* previous_scissor)
 	{
 		if (encoder == nullptr)
 		{
@@ -100,7 +88,10 @@ namespace mtl
 		// the fields that changed are re-applied.  A fresh encoder passes null and
 		// gets every field.
 		const bool full = previous == nullptr;
-		const auto changed = [&](auto member) { return full || (state.*member) != (previous->*member); };
+		const auto changed = [&](auto member)
+		{
+			return full || (state.*member) != (previous->*member);
+		};
 
 		// A release counter for the per-draw state cost, whether the state
 		// was applied in full or diffed against the previous draw.
@@ -138,8 +129,7 @@ namespace mtl
 		// this is probed and not assumed.  On Apple9 the bounds are still the
 		// fragment-shader emulation fed by the depth mirror.
 		if (native_depth_bounds &&
-			(full || state.depth_bounds_min != previous->depth_bounds_min ||
-				state.depth_bounds_max != previous->depth_bounds_max))
+			(full || state.depth_bounds_min != previous->depth_bounds_min || state.depth_bounds_max != previous->depth_bounds_max))
 		{
 			encoder->setDepthTestBounds(state.depth_bounds_min, state.depth_bounds_max);
 		}
@@ -152,8 +142,7 @@ namespace mtl
 		// already the same dimensionless factor in both APIs.  (VK and GL have to
 		// halve the constant because D24 gives R = 2^23 - 1 on their drivers;
 		// Depth32Float does not.)
-		if (full || state.depth_bias != previous->depth_bias ||
-			state.depth_slope_scale != previous->depth_slope_scale)
+		if (full || state.depth_bias != previous->depth_bias || state.depth_slope_scale != previous->depth_slope_scale)
 		{
 			encoder->setDepthBias(state.depth_bias, state.depth_slope_scale, 0.0f);
 		}
@@ -183,13 +172,12 @@ namespace mtl
 			encoder->setViewport(build_viewport(state.raster_width, state.raster_height, znear, zfar));
 		}
 
-		if (full || previous_scissor == nullptr ||
-			scissor.x != previous_scissor->x || scissor.y != previous_scissor->y ||
+		if (full || previous_scissor == nullptr || scissor.x != previous_scissor->x || scissor.y != previous_scissor->y ||
 			scissor.width != previous_scissor->width || scissor.height != previous_scissor->height)
 		{
 			encoder->setScissorRect(scissor);
 		}
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

@@ -154,6 +154,6 @@ namespace mtl
 		MTL::VisibilityResultMode m_applied_mode = MTL::VisibilityResultModeDisabled;
 		u32 m_applied_offset = 0;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

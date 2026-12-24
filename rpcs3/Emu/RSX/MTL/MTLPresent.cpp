@@ -90,8 +90,8 @@ namespace mtl
 		m_captures = {};
 	}
 
-	present_source frame_output::upscale_source(command_recorder& recorder, constants_heap& constants,
-		const present_source& source, const areau& aspect)
+	present_source frame_output::upscale_source(
+		command_recorder& recorder, constants_heap& constants, const present_source& source, const areau& aspect)
 	{
 
 		const output_scaling_mode mode = g_cfg.video.output_scaling.get();
@@ -100,9 +100,8 @@ namespace mtl
 		// first eye, a source rectangle and a destination to enlarge into.  A
 		// stereo frame keeps the plain filter: the two eyes share one pass in the
 		// other backends too.
-		if ((mode != output_scaling_mode::fsr && mode != output_scaling_mode::metalfx) ||
-			!source.image || source.image2 || !source.width || !source.height ||
-			!aspect.width() || !aspect.height())
+		if ((mode != output_scaling_mode::fsr && mode != output_scaling_mode::metalfx) || !source.image || source.image2 || !source.width ||
+			!source.height || !aspect.width() || !aspect.height())
 		{
 			return source;
 		}
@@ -113,9 +112,9 @@ namespace mtl
 		// Both upscalers are enlargement filters.  When the frame is already at
 		// or above the output size the pass declines and the compose's own filter
 		// runs, which is the fallback the Vulkan pass takes for the same input.
-		const bool enlargement = mode == output_scaling_mode::metalfx
-			? metalfx::is_enlargement(source.width, source.height, output_width, output_height)
-			: fsr::is_enlargement(source.width, source.height, output_width, output_height);
+		const bool enlargement = mode == output_scaling_mode::metalfx ?
+		                             metalfx::is_enlargement(source.width, source.height, output_width, output_height) :
+		                             fsr::is_enlargement(source.width, source.height, output_width, output_height);
 
 		if (!enlargement)
 		{
@@ -172,8 +171,8 @@ namespace mtl
 	}
 
 	void frame_output::compose(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, MTL::Texture* target,
-		const present_source& source, const areau& aspect, const areau& display_area,
-		f32 gamma, bool limited_range, bool stereo, const overlay_list& overlays)
+		const present_source& source, const areau& aspect, const areau& display_area, f32 gamma, bool limited_range, bool stereo,
+		const overlay_list& overlays)
 	{
 		if (!encoder)
 		{
@@ -223,8 +222,7 @@ namespace mtl
 				// and bilinear differ in the filter only, and the calibration path
 				// above samples with the calibration pass in both backends, so the
 				// selection lives here.
-				present_scale_pass& scaler =
-					(g_cfg.video.output_scaling == output_scaling_mode::nearest) ? m_nearest : m_scale;
+				present_scale_pass& scaler = (g_cfg.video.output_scaling == output_scaling_mode::nearest) ? m_nearest : m_scale;
 
 				scaler.run(encoder, constants, aspect, target, source.image);
 			}
@@ -267,9 +265,8 @@ namespace mtl
 		}
 	}
 
-	void frame_output::request_capture(command_recorder& recorder, constants_heap& constants,
-		const present_source& source, bool screenshot, bool with_overlays,
-		const overlay_list& overlays)
+	void frame_output::request_capture(command_recorder& recorder, constants_heap& constants, const present_source& source, bool screenshot,
+		bool with_overlays, const overlay_list& overlays)
 	{
 		const u32 slot = recorder.slot();
 
@@ -280,8 +277,10 @@ namespace mtl
 			return;
 		}
 
-		const u32 width = source.width ? std::min<u32>(source.width, static_cast<u32>(source.image->width())) : static_cast<u32>(source.image->width());
-		const u32 height = source.height ? std::min<u32>(source.height, static_cast<u32>(source.image->height())) : static_cast<u32>(source.image->height());
+		const u32 width =
+			source.width ? std::min<u32>(source.width, static_cast<u32>(source.image->width())) : static_cast<u32>(source.image->width());
+		const u32 height = source.height ? std::min<u32>(source.height, static_cast<u32>(source.image->height())) :
+		                                   static_cast<u32>(source.image->height());
 
 		if (!width || !height)
 		{
@@ -351,7 +350,7 @@ namespace mtl
 			// Without it the capture can observe the frame's tiles before they are
 			// flushed, and a photographed frame shows content the final image does
 			// not.
-			emit_queue_barrier(pass_encoder, barrier_spec{ all_write_stages, MTL::StageFragment, MTL4::VisibilityOptionDevice, true });
+			emit_queue_barrier(pass_encoder, barrier_spec{all_write_stages, MTL::StageFragment, MTL4::VisibilityOptionDevice, true});
 
 			m_scale.run(pass_encoder, constants, full, m_capture_target, image);
 
@@ -397,10 +396,10 @@ namespace mtl
 
 		// The source is written by the frame's own encoders, so the read needs the
 		// queue form of the edge.
-		emit_queue_barrier(encoder, barrier_spec{ all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true });
+		emit_queue_barrier(encoder, barrier_spec{all_write_stages, MTL::StageBlit, MTL4::VisibilityOptionDevice, true});
 
-		encoder->copyFromTexture(image, 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(width, height, 1),
-			buffer, 0, row_pitch, row_pitch * height);
+		encoder->copyFromTexture(
+			image, 0, 0, MTL::Origin::Make(0, 0, 0), MTL::Size::Make(width, height, 1), buffer, 0, row_pitch, row_pitch * height);
 
 		recorder.close_encoder();
 
@@ -468,6 +467,6 @@ namespace mtl
 
 		return true;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

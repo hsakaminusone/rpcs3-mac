@@ -34,7 +34,7 @@ namespace mtl
 			descriptor->release();
 			return view;
 		}
-	}
+	} // namespace
 
 	void stream_ring::init(resource_manager& resources, u64 capacity)
 	{
@@ -338,9 +338,9 @@ namespace mtl
 	{
 
 
-	}
+	} // namespace
 
 
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

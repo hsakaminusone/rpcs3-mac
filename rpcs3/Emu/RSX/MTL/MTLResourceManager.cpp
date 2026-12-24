@@ -302,7 +302,7 @@ namespace mtl
 					// add an entry the scan then had to skip.
 					if (remaining > 0)
 					{
-						entry.free_spans.insert(span + 1, { aligned + size, remaining });
+						entry.free_spans.insert(span + 1, {aligned + size, remaining});
 					}
 				}
 				else if (remaining > 0)
@@ -315,11 +315,10 @@ namespace mtl
 					entry.free_spans.erase(span);
 				}
 
-									offset = aligned;
+				offset = aligned;
 				block_index = static_cast<u32>(index);
 				entry.empty_since = 0;
 				restore_purgeable(entry.heap, entry.purgeable);
-
 
 				// The best span may have shrunk.  Recompute the block's
 				// maximum so the skip above stays exact.
@@ -367,7 +366,7 @@ namespace mtl
 		// reintroducing a zero-length span.
 		if (m_block_size > size)
 		{
-			entry.free_spans.push_back({ size, m_block_size - size });
+			entry.free_spans.push_back({size, m_block_size - size});
 			entry.largest_free = m_block_size - size;
 		}
 
@@ -394,9 +393,12 @@ namespace mtl
 
 		std::vector<std::pair<u64, u64>>& spans = entry.free_spans;
 		const auto at = std::lower_bound(spans.begin(), spans.end(), offset,
-			[](const std::pair<u64, u64>& span, u64 value) { return span.first < value; });
+			[](const std::pair<u64, u64>& span, u64 value)
+			{
+				return span.first < value;
+			});
 
-		auto span = spans.insert(at, { offset, size });
+		auto span = spans.insert(at, {offset, size});
 
 		// Join the next span, then the previous one.
 		if (span + 1 != spans.end() && span->first + span->second == (span + 1)->first)
@@ -478,7 +480,7 @@ namespace mtl
 			descriptor->release();
 			return set;
 		}
-	}
+	} // namespace
 
 	void residency_manager::init(MTL::Device* device, MTL4::CommandQueue* queue)
 	{
@@ -671,7 +673,8 @@ namespace mtl
 		const u32 tier = dev.memory_tier_multiplier();
 		m_shared.init(m_device, MTL::StorageModeShared, present_profile ? present_block_size : shared_block_size * tier, &dev);
 		constexpr u64 max_private_block = 256ull << 20;
-		m_private.init(m_device, MTL::StorageModePrivate, present_profile ? present_block_size : std::min<u64>(private_block_size * tier, max_private_block), &dev);
+		m_private.init(m_device, MTL::StorageModePrivate,
+			present_profile ? present_block_size : std::min<u64>(private_block_size * tier, max_private_block), &dev);
 		m_residency.init(m_device, queue ? queue : dev.queue());
 
 		// Every heap the pools create is published to the persistent set, so heap
@@ -679,7 +682,10 @@ namespace mtl
 		m_shared.set_residency(&m_residency);
 		m_private.set_residency(&m_residency);
 
-		const auto note_refused = [this] { m_allocation_refused.store(true, std::memory_order_release); };
+		const auto note_refused = [this]
+		{
+			m_allocation_refused.store(true, std::memory_order_release);
+		};
 		m_shared.set_refusal_callback(note_refused);
 		m_private.set_refusal_callback(note_refused);
 
@@ -860,8 +866,7 @@ namespace mtl
 
 		utils::memory_protect(vm::g_sudo_addr + base, page_size, utils::protection::rw);
 
-		MTL::Buffer* buffer = m_device->newBuffer(vm::g_sudo_addr + base, page_size,
-			MTL::ResourceStorageModeShared, nullptr);
+		MTL::Buffer* buffer = m_device->newBuffer(vm::g_sudo_addr + base, page_size, MTL::ResourceStorageModeShared, nullptr);
 		if (!buffer)
 		{
 			rsx_log.error("Metal 4: the label import at 0x%x could not be created", base);
@@ -870,7 +875,7 @@ namespace mtl
 
 		m_residency.make_persistent(buffer);
 		memory_ledger::get().charge(mem_class::guest_import, page_size);
-		m_label_pages.push_back({ base, page_size, buffer });
+		m_label_pages.push_back({base, page_size, buffer});
 		offset = address - base;
 		return buffer;
 	}
@@ -907,7 +912,7 @@ namespace mtl
 			}
 		}
 
-		m_pending_mappings.push_back({ address, length, true });
+		m_pending_mappings.push_back({address, length, true});
 	}
 
 	void resource_manager::process_pending_mappings()
@@ -990,7 +995,11 @@ namespace mtl
 				}
 
 				m_guest_blocks.erase(std::remove_if(m_guest_blocks.begin(), m_guest_blocks.end(),
-					[](const guest_block& block) { return block.buffer == nullptr; }), m_guest_blocks.end());
+										 [](const guest_block& block)
+										 {
+											 return block.buffer == nullptr;
+										 }),
+					m_guest_blocks.end());
 				rebuild_guest_pages();
 			}
 			else if (find_guest_block(base, length))
@@ -1006,8 +1015,7 @@ namespace mtl
 			// local memory alone.
 			utils::memory_protect(vm::g_sudo_addr + base, length, utils::protection::rw);
 
-			MTL::Buffer* buffer = m_device->newBuffer(vm::g_sudo_addr + base, length,
-				MTL::ResourceStorageModeShared, nullptr);
+			MTL::Buffer* buffer = m_device->newBuffer(vm::g_sudo_addr + base, length, MTL::ResourceStorageModeShared, nullptr);
 
 			if (!buffer)
 			{
@@ -1019,7 +1027,7 @@ namespace mtl
 
 			m_residency.make_persistent(buffer);
 			memory_ledger::get().charge(mem_class::guest_import, length);
-			m_guest_blocks.push_back({ base, length, buffer, nullptr, ++m_guest_use_clock });
+			m_guest_blocks.push_back({base, length, buffer, nullptr, ++m_guest_use_clock});
 			index_guest_block(static_cast<u32>(m_guest_blocks.size() - 1));
 
 			// A guest can map a very large number of small blocks, and every one
@@ -1034,7 +1042,10 @@ namespace mtl
 			while (m_guest_blocks.size() > max_guest_imports)
 			{
 				const auto victim = std::min_element(m_guest_blocks.begin(), m_guest_blocks.end(),
-					[](const guest_block& a, const guest_block& b) { return a.last_used < b.last_used; });
+					[](const guest_block& a, const guest_block& b)
+					{
+						return a.last_used < b.last_used;
+					});
 
 				// Same lifetime rule as the replacement above: the evicted import
 				// may still be referenced by this frame's state.
@@ -1118,8 +1129,7 @@ namespace mtl
 		{
 			const guest_window& window = m_owner_device->window();
 
-			if (window.valid() && address >= window.base &&
-				static_cast<u64>(address - window.base) + length <= window.length)
+			if (window.valid() && address >= window.base && static_cast<u64>(address - window.base) + length <= window.length)
 			{
 				offset = address - window.base;
 				return m_guest;
@@ -1133,7 +1143,7 @@ namespace mtl
 		// its CPU fallback.
 		{
 			std::lock_guard lock(m_mapping_lock);
-			m_pending_mappings.push_back({ address, static_cast<u32>(std::min<u64>(length, guest_address_space - address)), false });
+			m_pending_mappings.push_back({address, static_cast<u32>(std::min<u64>(length, guest_address_space - address)), false});
 		}
 
 		process_pending_mappings();
@@ -1170,15 +1180,14 @@ namespace mtl
 			descriptor->release();
 			return view;
 		}
-	}
+	} // namespace
 
 	MTL::Texture* resource_manager::guest_texture_for(u32 address, u64 length, u32& view_base, u32& offset)
 	{
 		// The shader's descriptor carries the starting offset in 29 bits, so an
 		// import larger than that could not address its own tail.  The margin
 		// leaves room for the attribute offset inside one interleaved block.
-		const u64 view_limit = std::min<u64>(m_owner_device ? m_owner_device->f().max_texture_buffer_length : 0,
-			(1ull << 29) - 256);
+		const u64 view_limit = std::min<u64>(m_owner_device ? m_owner_device->f().max_texture_buffer_length : 0, (1ull << 29) - 256);
 
 		if (!view_limit || !length)
 		{
@@ -1419,14 +1428,14 @@ namespace mtl
 		if (!reported)
 		{
 			reported = true;
-			rsx_log.error("Metal 4: heap %p is not in the persistent residency set, so its allocations read zeros",
-				static_cast<const void*>(heap));
+			rsx_log.error(
+				"Metal 4: heap %p is not in the persistent residency set, so its allocations read zeros", static_cast<const void*>(heap));
 		}
 	}
 
 	void resource_manager::track(MTL::Allocation* allocation, heap_pool& pool, u32 block, u64 offset, u64 size, mem_class type)
 	{
-		m_spans.emplace(allocation, allocation_span{ &pool, block, offset, size, type });
+		m_spans.emplace(allocation, allocation_span{&pool, block, offset, size, type});
 	}
 
 	void resource_manager::release_idle(MTL::Allocation* allocation)
@@ -1451,7 +1460,7 @@ namespace mtl
 		// first safe moment (one queue, monotone values).
 		if (m_open_commit_value)
 		{
-			m_pending_releases.push_back({ m_open_commit_value, allocation, event, event_value, 0 });
+			m_pending_releases.push_back({m_open_commit_value, allocation, event, event_value, 0});
 			return;
 		}
 
@@ -1465,7 +1474,7 @@ namespace mtl
 	{
 		std::lock_guard lock(m_external_lock);
 		const u64 ticket = ++m_next_external_ticket;
-		m_external_tickets.push_back({ ticket, false, nullptr, 0 });
+		m_external_tickets.push_back({ticket, false, nullptr, 0});
 		return ticket;
 	}
 
@@ -1548,7 +1557,7 @@ namespace mtl
 			return;
 		}
 
-		m_pending_releases.push_back({ m_open_commit_value, allocation, nullptr, 0, ticket });
+		m_pending_releases.push_back({m_open_commit_value, allocation, nullptr, 0, ticket});
 	}
 
 	void resource_manager::collect_releases(u64 signaled_value)
@@ -1574,9 +1583,8 @@ namespace mtl
 			pending_release& entry = m_pending_releases[index];
 
 			const bool rsx_done = entry.value <= signaled_value;
-			const bool present_done = entry.ticket
-				? external_ticket_complete(entry.ticket)
-				: (!entry.event || entry.event->signaledValue() >= entry.event_value);
+			const bool present_done =
+				entry.ticket ? external_ticket_complete(entry.ticket) : (!entry.event || entry.event->signaledValue() >= entry.event_value);
 
 			if (rsx_done && present_done)
 			{
@@ -1631,6 +1639,6 @@ namespace mtl
 		m_residency.remove(allocation);
 		allocation->release();
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

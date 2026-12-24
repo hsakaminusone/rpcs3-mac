@@ -38,15 +38,14 @@ namespace mtl
 		// carries inside the image, which FSR needs separately from the image's own
 		// size (dynamic resolution).  The returned image belongs to this pass and
 		// stays valid until the next call with a different size.
-		MTL::Texture* run(command_recorder& recorder, constants_heap& constants, MTL::Texture* source,
-			u32 input_width, u32 input_height, u32 width, u32 height);
+		MTL::Texture* run(command_recorder& recorder, constants_heap& constants, MTL::Texture* source, u32 input_width, u32 input_height,
+			u32 width, u32 height);
 
 	private:
 		MTL::ComputePipelineState* build_pipeline(const char* name);
 		MTL::Texture* ensure_image(MTL::Texture*& image, u32 width, u32 height);
-		void dispatch(MTL4::ComputeCommandEncoder* encoder, MTL::ComputePipelineState* state,
-			MTL4::ArgumentTable* table, MTL::Texture* source, MTL::Texture* destination,
-			MTL::GPUAddress constants, u32 width, u32 height);
+		void dispatch(MTL4::ComputeCommandEncoder* encoder, MTL::ComputePipelineState* state, MTL4::ArgumentTable* table,
+			MTL::Texture* source, MTL::Texture* destination, MTL::GPUAddress constants, u32 width, u32 height);
 
 		MTL::Device* m_device = nullptr;
 		MTL4::Compiler* m_compiler = nullptr;
@@ -73,6 +72,6 @@ namespace mtl
 		MTL::Texture* m_intermediate = nullptr;
 		MTL::Texture* m_output = nullptr;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

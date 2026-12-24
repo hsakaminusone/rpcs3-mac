@@ -62,6 +62,6 @@ namespace mtl
 		std::string& m_shader;
 		glsl::shader_properties m_shader_props{};
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

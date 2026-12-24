@@ -38,36 +38,17 @@ namespace mtl
 	{
 		constexpr u32 texture_type_count = 4;
 
-		const char* const sampler_type_names[texture_type_count] =
-		{
-			"sampler1D",
-			"sampler2D",
-			"samplerCube",
-			"sampler3D"
-		};
+		const char* const sampler_type_names[texture_type_count] = {"sampler1D", "sampler2D", "samplerCube", "sampler3D"};
 
-		const char* const sampler_macro_names[texture_type_count] =
-		{
-			"SAMPLER1D",
-			"SAMPLER2D",
-			"SAMPLERCUBE",
-			"SAMPLER3D"
-		};
+		const char* const sampler_macro_names[texture_type_count] = {"SAMPLER1D", "SAMPLER2D", "SAMPLERCUBE", "SAMPLER3D"};
 
-		const char* const sampler_no_macro_names[texture_type_count] =
-		{
-			"MTL_NO_TEX1D",
-			"MTL_NO_TEX2D",
-			"MTL_NO_TEXCUBE",
-			"MTL_NO_TEX3D"
-		};
+		const char* const sampler_no_macro_names[texture_type_count] = {"MTL_NO_TEX1D", "MTL_NO_TEX2D", "MTL_NO_TEXCUBE", "MTL_NO_TEX3D"};
 
 		bool same_mapping(const interpreter_texture_mapping& a, const interpreter_texture_mapping& b)
 		{
-			return a.referenced_mask == b.referenced_mask && a.dimensions == b.dimensions &&
-				a.unit_type == b.unit_type && a.unit_index == b.unit_index &&
-				a.array_size == b.array_size && a.array_base == b.array_base &&
-				a.total == b.total && a.single_type == b.single_type;
+			return a.referenced_mask == b.referenced_mask && a.dimensions == b.dimensions && a.unit_type == b.unit_type &&
+			       a.unit_index == b.unit_index && a.array_size == b.array_size && a.array_base == b.array_base && a.total == b.total &&
+			       a.single_type == b.single_type;
 		}
 
 		std::string build_vertex_glsl(u64 options)
@@ -105,23 +86,21 @@ namespace mtl
 			// is location 16.
 			out << "layout(location=16) out flat uvec4 draw_params_payload;\n\n";
 
-			out <<
-				"#define xform_constants_offset get_draw_params().xform_constants_offset\n"
-				"#define scale_offset_mat get_vertex_context().scale_offset_mat\n"
-				"#define transform_branch_bits get_vertex_context().transform_branch_bits\n"
-				"#define point_size get_vertex_context().point_size\n"
-				"#define z_near get_vertex_context().z_near\n"
-				"#define z_far get_vertex_context().z_far\n\n";
+			out << "#define xform_constants_offset get_draw_params().xform_constants_offset\n"
+				   "#define scale_offset_mat get_vertex_context().scale_offset_mat\n"
+				   "#define transform_branch_bits get_vertex_context().transform_branch_bits\n"
+				   "#define point_size get_vertex_context().point_size\n"
+				   "#define z_near get_vertex_context().z_near\n"
+				   "#define z_far get_vertex_context().z_far\n\n";
 
-			out <<
-				"layout(std430, set=0, binding=12) readonly restrict buffer VertexInstructionBlock\n"
-				"{\n"
-				"	uint base_address;\n"
-				"	uint entry;\n"
-				"	uint output_mask;\n"
-				"	uint control;\n"
-				"	uvec4 vp_instructions[];\n"
-				"};\n\n";
+			out << "layout(std430, set=0, binding=12) readonly restrict buffer VertexInstructionBlock\n"
+				   "{\n"
+				   "	uint base_address;\n"
+				   "	uint entry;\n"
+				   "	uint output_mask;\n"
+				   "	uint control;\n"
+				   "	uvec4 vp_instructions[];\n"
+				   "};\n\n";
 
 			if (options & COMPILER_OPT_ENABLE_INSTANCING)
 			{
@@ -130,20 +109,22 @@ namespace mtl
 
 			if (options & interpreter_vertex_clip_distance)
 			{
-				out <<
-					"layout(location=" << interpreter_clip_distance_location_0 << ") out vec4 mtl_clip_distance0;\n"
-					"layout(location=" << interpreter_clip_distance_location_1 << ") out vec2 mtl_clip_distance1;\n"
-					"#define MTL_CLIP_DISTANCE 1\n"
-					"#define write_clip_distance(plane, mask_bit, test, value) do { \\\n"
-					"	const bool mtl_clip_enabled = (test) && attribute_enabled(1 << (mask_bit)); \\\n"
-					"	const float mtl_clip_value = mtl_clip_enabled ? (value) : 0.5f; \\\n"
-					"	if ((plane) == 0) mtl_clip_distance0.x = mtl_clip_value; \\\n"
-					"	else if ((plane) == 1) mtl_clip_distance0.y = mtl_clip_value; \\\n"
-					"	else if ((plane) == 2) mtl_clip_distance0.z = mtl_clip_value; \\\n"
-					"	else if ((plane) == 3) mtl_clip_distance0.w = mtl_clip_value; \\\n"
-					"	else if ((plane) == 4) mtl_clip_distance1.x = mtl_clip_value; \\\n"
-					"	else mtl_clip_distance1.y = mtl_clip_value; \\\n"
-					"} while (false)\n\n";
+				out << "layout(location=" << interpreter_clip_distance_location_0
+					<< ") out vec4 mtl_clip_distance0;\n"
+					   "layout(location="
+					<< interpreter_clip_distance_location_1
+					<< ") out vec2 mtl_clip_distance1;\n"
+					   "#define MTL_CLIP_DISTANCE 1\n"
+					   "#define write_clip_distance(plane, mask_bit, test, value) do { \\\n"
+					   "	const bool mtl_clip_enabled = (test) && attribute_enabled(1 << (mask_bit)); \\\n"
+					   "	const float mtl_clip_value = mtl_clip_enabled ? (value) : 0.5f; \\\n"
+					   "	if ((plane) == 0) mtl_clip_distance0.x = mtl_clip_value; \\\n"
+					   "	else if ((plane) == 1) mtl_clip_distance0.y = mtl_clip_value; \\\n"
+					   "	else if ((plane) == 2) mtl_clip_distance0.z = mtl_clip_value; \\\n"
+					   "	else if ((plane) == 3) mtl_clip_distance0.w = mtl_clip_value; \\\n"
+					   "	else if ((plane) == 4) mtl_clip_distance1.x = mtl_clip_value; \\\n"
+					   "	else mtl_clip_distance1.y = mtl_clip_value; \\\n"
+					   "} while (false)\n\n";
 			}
 
 			// The shared body selects its VULKAN paths through #ifdef VULKAN, which
@@ -205,19 +186,20 @@ namespace mtl
 
 			if (key.controls & interpreter_clip_distance)
 			{
-				out << "layout(location=" << interpreter_clip_distance_location_0 << ") in vec4 mtl_clip_distance0;\n"
-					"layout(location=" << interpreter_clip_distance_location_1 << ") in vec2 mtl_clip_distance1;\n\n";
+				out << "layout(location=" << interpreter_clip_distance_location_0
+					<< ") in vec4 mtl_clip_distance0;\n"
+					   "layout(location="
+					<< interpreter_clip_distance_location_1 << ") in vec2 mtl_clip_distance1;\n\n";
 			}
 
 			// Same accessors the Vulkan interpreter defines by hand.  They replace the
 			// prologue's fetch_fog_value()/get_wpos(), which reference the named
 			// varying inputs the interpreter never declares.
-			out <<
-				"#define fog_param0 fs_contexts[_fs_context_offset].fog_param0\n"
-				"#define fog_param1 fs_contexts[_fs_context_offset].fog_param1\n"
-				"#define fog_mode fs_contexts[_fs_context_offset].fog_mode\n"
-				"#define wpos_scale fs_contexts[_fs_context_offset].wpos_scale\n"
-				"#define wpos_bias fs_contexts[_fs_context_offset].wpos_bias\n\n";
+			out << "#define fog_param0 fs_contexts[_fs_context_offset].fog_param0\n"
+				   "#define fog_param1 fs_contexts[_fs_context_offset].fog_param1\n"
+				   "#define fog_mode fs_contexts[_fs_context_offset].fog_mode\n"
+				   "#define wpos_scale fs_contexts[_fs_context_offset].wpos_scale\n"
+				   "#define wpos_bias fs_contexts[_fs_context_offset].wpos_bias\n\n";
 
 			const interpreter_texture_mapping& mapping = key.mapping;
 			const bool textures = !!(key.options & COMPILER_OPT_ENABLE_TEXTURES) && !mapping.empty();
@@ -227,8 +209,8 @@ namespace mtl
 				if (mapping.is_single())
 				{
 					const u32 type = mapping.single_type;
-					out << "layout(set=1, binding=12) uniform " << sampler_type_names[type] << " "
-						<< sampler_type_names[type] << "_array[16];\n\n";
+					out << "layout(set=1, binding=12) uniform " << sampler_type_names[type] << " " << sampler_type_names[type]
+						<< "_array[16];\n\n";
 				}
 				else
 				{
@@ -239,9 +221,8 @@ namespace mtl
 							continue;
 						}
 
-						out << "layout(set=1, binding=" << (12u + mapping.array_base[type]) << ") uniform "
-							<< sampler_type_names[type] << " " << sampler_type_names[type] << "_array["
-							<< static_cast<u32>(mapping.array_size[type]) << "];\n";
+						out << "layout(set=1, binding=" << (12u + mapping.array_base[type]) << ") uniform " << sampler_type_names[type]
+							<< " " << sampler_type_names[type] << "_array[" << static_cast<u32>(mapping.array_size[type]) << "];\n";
 					}
 
 					out << "\n";
@@ -251,18 +232,17 @@ namespace mtl
 			// The instruction block lives in the buffer space at 12.  Its descriptor
 			// set is 0 so it cannot collide with the set=1 sampler arrays in the
 			// GLSL/SPIR-V descriptor space; MSL uses the binding alone.
-			out <<
-				"layout(std430, set=0, binding=12) readonly restrict buffer FragmentInstructionBlock\n"
-				"{\n"
-				"	uint shader_control;\n"
-				"	uint texture_control;\n"
-				"	uint textures_resident;\n"
-				"	uint instruction_count;\n"
-				"	uvec4 fp_instructions[];\n"
-				"};\n\n";
+			out << "layout(std430, set=0, binding=12) readonly restrict buffer FragmentInstructionBlock\n"
+				   "{\n"
+				   "	uint shader_control;\n"
+				   "	uint texture_control;\n"
+				   "	uint textures_resident;\n"
+				   "	uint instruction_count;\n"
+				   "	uvec4 fp_instructions[];\n"
+				   "};\n\n";
 
 			out << "uint rop_control = fs_contexts[_fs_context_offset].rop_control;\n"
-				"float alpha_ref = fs_contexts[_fs_context_offset].alpha_ref;\n\n";
+				   "float alpha_ref = fs_contexts[_fs_context_offset].alpha_ref;\n\n";
 
 			if (textures)
 			{
@@ -270,8 +250,8 @@ namespace mtl
 
 				if (mapping.is_single())
 				{
-					out << "#define " << sampler_macro_names[mapping.single_type] << "(index) "
-						<< sampler_type_names[mapping.single_type] << "_array[index]\n";
+					out << "#define " << sampler_macro_names[mapping.single_type] << "(index) " << sampler_type_names[mapping.single_type]
+						<< "_array[index]\n";
 				}
 				else
 				{
@@ -282,10 +262,11 @@ namespace mtl
 							continue;
 						}
 
-						out << "int mtl_sampler_" << type << "(uint unit)\n"
-							"{\n"
-							"	switch (unit)\n"
-							"	{\n";
+						out << "int mtl_sampler_" << type
+							<< "(uint unit)\n"
+							   "{\n"
+							   "	switch (unit)\n"
+							   "	{\n";
 
 						for (u32 unit = 0; unit < 16; ++unit)
 						{
@@ -296,11 +277,11 @@ namespace mtl
 						}
 
 						out << "	default: return 0;\n"
-							"	}\n"
-							"}\n\n";
+							   "	}\n"
+							   "}\n\n";
 
-						out << "#define " << sampler_macro_names[type] << "(index) "
-							<< sampler_type_names[type] << "_array[mtl_sampler_" << type << "(index)]\n";
+						out << "#define " << sampler_macro_names[type] << "(index) " << sampler_type_names[type] << "_array[mtl_sampler_"
+							<< type << "(index)]\n";
 					}
 				}
 
@@ -333,7 +314,7 @@ namespace mtl
 			// The interpreter loop budget.  The shared body defaults to
 			// 4096; the fragment stage names it here so the budget the shader uses
 			// is visible next to the other per-program switches.
-			out << "#define MTL_INTERPRETER_MAX_STEPS 4096u\n";
+			out << "#define MTL_INTERPRETER_MAX_STEPS " << (key.max_steps ? key.max_steps : 4096u) << "u\n";
 
 			if (key.options & COMPILER_OPT_ENABLE_PACKING)
 			{
@@ -358,7 +339,8 @@ namespace mtl
 			if (key.controls & (interpreter_depth_bounds | interpreter_sample_mask))
 			{
 				out << "#define MTL_RASTERISER_STATE\n"
-					"#define MTL_RASTERISER_STATE_BLOCK " << stipple_pattern_block_count << "u\n\n";
+					   "#define MTL_RASTERISER_STATE_BLOCK "
+					<< stipple_pattern_block_count << "u\n\n";
 			}
 
 			if (key.controls & interpreter_sample_mask)
@@ -375,7 +357,8 @@ namespace mtl
 				// and this shader fetches it.  The mirror is single-sample because
 				// the interpreter refuses a multisampled ROP.
 				out << "#extension GL_EXT_samplerless_texture_functions: require\n"
-					"layout(set=0, binding=" << fragment_depth_input_slot << ") uniform texture2D frag_depth;\n";
+					   "layout(set=0, binding="
+					<< fragment_depth_input_slot << ") uniform texture2D frag_depth;\n";
 			}
 
 			if (key.controls & interpreter_depth_bounds)
@@ -393,16 +376,25 @@ namespace mtl
 				out << "#define MTL_CLIP_DISTANCE\n\n";
 			}
 
-			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_GE) out << "#define ALPHA_TEST_GEQUAL\n";
-			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_G) out << "#define ALPHA_TEST_GREATER\n";
-			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_LE) out << "#define ALPHA_TEST_LEQUAL\n";
-			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_L) out << "#define ALPHA_TEST_LESS\n";
-			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_EQ) out << "#define ALPHA_TEST_EQUAL\n";
-			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_NE) out << "#define ALPHA_TEST_NEQUAL\n";
+			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_GE)
+				out << "#define ALPHA_TEST_GEQUAL\n";
+			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_G)
+				out << "#define ALPHA_TEST_GREATER\n";
+			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_LE)
+				out << "#define ALPHA_TEST_LEQUAL\n";
+			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_L)
+				out << "#define ALPHA_TEST_LESS\n";
+			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_EQ)
+				out << "#define ALPHA_TEST_EQUAL\n";
+			if (key.options & COMPILER_OPT_ENABLE_ALPHA_TEST_NE)
+				out << "#define ALPHA_TEST_NEQUAL\n";
 
-			if (key.output_count < 2) out << "#define MTL_NO_OCOL1\n";
-			if (key.output_count < 3) out << "#define MTL_NO_OCOL2\n";
-			if (key.output_count < 4) out << "#define MTL_NO_OCOL3\n";
+			if (key.output_count < 2)
+				out << "#define MTL_NO_OCOL1\n";
+			if (key.output_count < 3)
+				out << "#define MTL_NO_OCOL2\n";
+			if (key.output_count < 4)
+				out << "#define MTL_NO_OCOL3\n";
 
 			// VULKAN is supplied by glslang for the Vulkan rule set (see the vertex
 			// builder); the shared body's #ifdef VULKAN paths take the Vulkan route.
@@ -412,13 +404,13 @@ namespace mtl
 			// The base decompiler's TEX_PARAM names the per-unit aliases of a real
 			// program.  The interpreter indexes the whole per-unit array dynamically.
 			out << "#undef TEX_PARAM\n"
-				"#define TEX_PARAM(index) texture_parameters[index + texture_base_index]\n"
-				"#define IS_TEXTURE_RESIDENT(index) ((textures_resident & (1u << (index))) != 0)\n\n";
+				   "#define TEX_PARAM(index) texture_parameters[index + texture_base_index]\n"
+				   "#define IS_TEXTURE_RESIDENT(index) ((textures_resident & (1u << (index))) != 0)\n\n";
 
 			out << program_common::interpreter::get_fragment_interpreter();
 			return out.str();
 		}
-	}
+	} // namespace
 
 	std::string interpreter_cache::build_vertex_source(u64 options)
 	{
@@ -534,6 +526,7 @@ namespace mtl
 		usz seed = rpcs3::hash_base<u64>(key.options);
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.output_count));
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.controls));
+		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.max_steps));
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.mapping.referenced_mask));
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.mapping.dimensions));
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.mapping.total));
@@ -655,10 +648,11 @@ namespace mtl
 		if (m_state.load(std::memory_order_acquire) == interpreter_library_state::compiling)
 		{
 			std::unique_lock lock(m_mutex);
-			m_cv.wait_for(lock, timeout, [this]
-			{
-				return m_state.load(std::memory_order_acquire) != interpreter_library_state::compiling;
-			});
+			m_cv.wait_for(lock, timeout,
+				[this]
+				{
+					return m_state.load(std::memory_order_acquire) != interpreter_library_state::compiling;
+				});
 		}
 
 		release_task();
@@ -673,8 +667,8 @@ namespace mtl
 		}
 	}
 
-	void interpreter_cache::init(MTL4::Compiler* compiler, MTL4::CompilerTaskOptions* options, pipeline_jobs* jobs,
-		const std::atomic<bool>* device_lost)
+	void interpreter_cache::init(
+		MTL4::Compiler* compiler, MTL4::CompilerTaskOptions* options, pipeline_jobs* jobs, const std::atomic<bool>* device_lost)
 	{
 		m_compiler = compiler;
 		m_options = options;
@@ -691,14 +685,13 @@ namespace mtl
 		// The reasons the interpreter stood aside, once per run.  The
 		// counters are always kept, so this line exists without a probe level.
 		{
-			static constexpr const char* names[refusal_count] =
-				{
-					"vertex textures",
-					"fragment control",
-					"texture state",
-					"no output",
-					"alpha never",
-				};
+			static constexpr const char* names[refusal_count] = {
+				"vertex textures",
+				"fragment control",
+				"texture state",
+				"no output",
+				"alpha never",
+			};
 
 			std::string summary;
 			for (usz i = 0; i < refusal_count; ++i)
@@ -774,14 +767,12 @@ namespace mtl
 		return counts;
 	}
 
-	bool interpreter_cache::build_request(const rsx::context& ctx,
-		const RSXVertexProgram& vertex,
-		const RSXFragmentProgram& fragment,
+	bool interpreter_cache::build_request(const rsx::context& ctx, const RSXVertexProgram& vertex, const RSXFragmentProgram& fragment,
 		const program_hash_util::vertex_program_utils::vertex_program_metadata& vertex_metadata,
-		const program_hash_util::fragment_program_utils::fragment_program_metadata& fragment_metadata,
-		interpreter_request& request)
+		const program_hash_util::fragment_program_utils::fragment_program_metadata& fragment_metadata, interpreter_request& request)
 	{
 		request = {};
+		request.max_steps = g_cfg.video.metal_interpreter_step_limit.get();
 
 		// The shared body cannot fetch vertex textures at all.
 		if (vertex_metadata.referenced_textures_mask)
@@ -800,18 +791,12 @@ namespace mtl
 		// conversion bits (sign-extension, BX2 expand, gamma, per-format feature
 		// flags) still need the compiled texture path.
 		constexpr u32 interpreter_format_control =
-			(1u << rsx::texture_control_bits::ALPHAKILL) |
-			(1u << rsx::texture_control_bits::RENORMALIZE) |
-			(1u << rsx::texture_control_bits::CLAMP_TEXCOORDS_BIT) |
-			(1u << rsx::texture_control_bits::WRAP_S) |
-			(1u << rsx::texture_control_bits::WRAP_T) |
-			(1u << rsx::texture_control_bits::WRAP_R) |
-			(1u << rsx::texture_control_bits::FILTERED_MAG) |
-			(1u << rsx::texture_control_bits::FILTERED_MIN) |
-			(1u << rsx::texture_control_bits::UNNORMALIZED_COORDS) |
-			(1u << rsx::texture_control_bits::BORDER_S) |
-			(1u << rsx::texture_control_bits::BORDER_T) |
-			(1u << rsx::texture_control_bits::BORDER_R);
+			(1u << rsx::texture_control_bits::ALPHAKILL) | (1u << rsx::texture_control_bits::RENORMALIZE) |
+			(1u << rsx::texture_control_bits::CLAMP_TEXCOORDS_BIT) | (1u << rsx::texture_control_bits::WRAP_S) |
+			(1u << rsx::texture_control_bits::WRAP_T) | (1u << rsx::texture_control_bits::WRAP_R) |
+			(1u << rsx::texture_control_bits::FILTERED_MAG) | (1u << rsx::texture_control_bits::FILTERED_MIN) |
+			(1u << rsx::texture_control_bits::UNNORMALIZED_COORDS) | (1u << rsx::texture_control_bits::BORDER_S) |
+			(1u << rsx::texture_control_bits::BORDER_T) | (1u << rsx::texture_control_bits::BORDER_R);
 
 		bool needs_compiled_conversion = false;
 
@@ -839,10 +824,8 @@ namespace mtl
 		// samplerless mirror the draw supplies at fragment_depth_input_slot; the
 		// mask is a [[sample_mask]] write.  The remaining control bits still need
 		// the compiled path.
-		if (needs_compiled_conversion ||
-			(fragment.ctrl & (RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE |
-			RSX_SHADER_CONTROL_PROGRAMMABLE_BLENDING |
-			RSX_SHADER_CONTROL_LOGIC_OP)))
+		if (needs_compiled_conversion || (fragment.ctrl & (RSX_SHADER_CONTROL_EMULATE_DEPTH_RANGE |
+															  RSX_SHADER_CONTROL_PROGRAMMABLE_BLENDING | RSX_SHADER_CONTROL_LOGIC_OP)))
 		{
 			note_refusal(interpreter_refusal::fragment_control);
 
@@ -871,10 +854,8 @@ namespace mtl
 			request.controls |= interpreter_clip_distance;
 		}
 
-		if (fragment.texture_state.shadow_textures ||
-			fragment.texture_state.redirected_textures ||
-			fragment.texture_state.multisampled_textures ||
-			(fragment.ctrl & RSX_SHADER_CONTROL_ROP_MULTISAMPLED))
+		if (fragment.texture_state.shadow_textures || fragment.texture_state.redirected_textures ||
+			fragment.texture_state.multisampled_textures || (fragment.ctrl & RSX_SHADER_CONTROL_ROP_MULTISAMPLED))
 		{
 			note_refusal(interpreter_refusal::texture_state);
 
@@ -896,56 +877,50 @@ namespace mtl
 		{
 			switch (ctx.draw_state.fragment_env.alpha_func)
 			{
-			case rsx::comparison_function::always:
-				break;
+			case rsx::comparison_function::always: break;
 			case rsx::comparison_function::never:
 				note_refusal(interpreter_refusal::alpha_never);
 
 				return false;
-			case rsx::comparison_function::greater_or_equal:
-				options |= COMPILER_OPT_ENABLE_ALPHA_TEST_GE;
-				break;
-			case rsx::comparison_function::greater:
-				options |= COMPILER_OPT_ENABLE_ALPHA_TEST_G;
-				break;
-			case rsx::comparison_function::less_or_equal:
-				options |= COMPILER_OPT_ENABLE_ALPHA_TEST_LE;
-				break;
-			case rsx::comparison_function::less:
-				options |= COMPILER_OPT_ENABLE_ALPHA_TEST_L;
-				break;
-			case rsx::comparison_function::equal:
-				options |= COMPILER_OPT_ENABLE_ALPHA_TEST_EQ;
-				break;
-			case rsx::comparison_function::not_equal:
-				options |= COMPILER_OPT_ENABLE_ALPHA_TEST_NE;
-				break;
+			case rsx::comparison_function::greater_or_equal: options |= COMPILER_OPT_ENABLE_ALPHA_TEST_GE; break;
+			case rsx::comparison_function::greater: options |= COMPILER_OPT_ENABLE_ALPHA_TEST_G; break;
+			case rsx::comparison_function::less_or_equal: options |= COMPILER_OPT_ENABLE_ALPHA_TEST_LE; break;
+			case rsx::comparison_function::less: options |= COMPILER_OPT_ENABLE_ALPHA_TEST_L; break;
+			case rsx::comparison_function::equal: options |= COMPILER_OPT_ENABLE_ALPHA_TEST_EQ; break;
+			case rsx::comparison_function::not_equal: options |= COMPILER_OPT_ENABLE_ALPHA_TEST_NE; break;
 			}
 		}
 
-		if (fragment.ctrl & CELL_GCM_SHADER_CONTROL_DEPTH_EXPORT) options |= COMPILER_OPT_ENABLE_DEPTH_EXPORT;
-		if (fragment.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS) options |= COMPILER_OPT_ENABLE_F32_EXPORT;
-		if (fragment.ctrl & RSX_SHADER_CONTROL_USES_KIL) options |= COMPILER_OPT_ENABLE_KIL;
-		if (fragment.ctrl & RSX_SHADER_CONTROL_ROP_OUTPUT_REMAP) options |= COMPILER_OPT_ENABLE_ROP_REMAP;
-		if (fragment_metadata.has_branch_instructions) options |= COMPILER_OPT_ENABLE_FLOW_CTRL;
-		if (fragment_metadata.has_pack_instructions) options |= COMPILER_OPT_ENABLE_PACKING;
+		if (fragment.ctrl & CELL_GCM_SHADER_CONTROL_DEPTH_EXPORT)
+			options |= COMPILER_OPT_ENABLE_DEPTH_EXPORT;
+		if (fragment.ctrl & CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS)
+			options |= COMPILER_OPT_ENABLE_F32_EXPORT;
+		if (fragment.ctrl & RSX_SHADER_CONTROL_USES_KIL)
+			options |= COMPILER_OPT_ENABLE_KIL;
+		if (fragment.ctrl & RSX_SHADER_CONTROL_ROP_OUTPUT_REMAP)
+			options |= COMPILER_OPT_ENABLE_ROP_REMAP;
+		if (fragment_metadata.has_branch_instructions)
+			options |= COMPILER_OPT_ENABLE_FLOW_CTRL;
+		if (fragment_metadata.has_pack_instructions)
+			options |= COMPILER_OPT_ENABLE_PACKING;
 		// The stipple gate is the shared program control bit, which the RSX engine
 		// sets only for a polygon-class draw.  The
 		// live register bit is also set for point and line draws, which must not
 		// be stippled.
-		if (fragment.ctrl & RSX_SHADER_CONTROL_POLYGON_STIPPLE) options |= COMPILER_OPT_ENABLE_STIPPLING;
-		if (vertex.ctrl & RSX_SHADER_CONTROL_INSTANCED_CONSTANTS) options |= COMPILER_OPT_ENABLE_INSTANCING;
+		if (fragment.ctrl & RSX_SHADER_CONTROL_POLYGON_STIPPLE)
+			options |= COMPILER_OPT_ENABLE_STIPPLING;
+		if (vertex.ctrl & RSX_SHADER_CONTROL_INSTANCED_CONSTANTS)
+			options |= COMPILER_OPT_ENABLE_INSTANCING;
 
-		interpreter_texture_mapping mapping = interpreter_texture_mapping::from_mask(
-			fragment_metadata.referenced_textures_mask, fragment.texture_state.texture_dimensions);
+		interpreter_texture_mapping mapping =
+			interpreter_texture_mapping::from_mask(fragment_metadata.referenced_textures_mask, fragment.texture_state.texture_dimensions);
 
 		if (!mapping.empty())
 		{
 			options |= COMPILER_OPT_ENABLE_TEXTURES;
 		}
 
-		request.vertex_options = (options & COMPILER_OPT_ALL_VS_MASK) |
-			(emulate_clip ? interpreter_vertex_clip_distance : 0);
+		request.vertex_options = (options & COMPILER_OPT_ALL_VS_MASK) | (emulate_clip ? interpreter_vertex_clip_distance : 0);
 		request.fragment_options = options & COMPILER_OPT_ALL_FS_MASK;
 		request.mapping = mapping;
 		return true;
@@ -1111,8 +1086,7 @@ namespace mtl
 			return;
 		}
 
-		MTL::NewLibraryCompletionHandlerFunction handler =
-			[shader](MTL::Library* library, NS::Error* error)
+		MTL::NewLibraryCompletionHandlerFunction handler = [shader](MTL::Library* library, NS::Error* error)
 		{
 			// The handler runs on a Metal compiler thread, where the library is
 			// autoreleased; retain it for the cache.
@@ -1152,6 +1126,7 @@ namespace mtl
 		interpreter_fragment_key fragment_key;
 		fragment_key.output_count = 1;
 		fragment_key.controls = clip_control;
+		fragment_key.max_steps = g_cfg.video.metal_interpreter_step_limit.get();
 		submit_fragment_shader(fragment_key);
 
 		fragment_key.options |= COMPILER_OPT_ENABLE_TEXTURES;
@@ -1174,12 +1149,12 @@ namespace mtl
 			interpreter_fragment_key control_key;
 			control_key.output_count = 1;
 			control_key.controls = controls | clip_control;
+			control_key.max_steps = g_cfg.video.metal_interpreter_step_limit.get();
 			submit_fragment_shader(control_key);
 		}
 	}
 
-	void interpreter_cache::link_pipeline(const std::shared_ptr<interpreter_pipeline>& pipeline,
-		const pipeline_properties& properties)
+	void interpreter_cache::link_pipeline(const std::shared_ptr<interpreter_pipeline>& pipeline, const pipeline_properties& properties)
 	{
 		const auto link = [pipeline, properties, compiler = m_compiler, options = m_options]()
 		{
@@ -1252,8 +1227,8 @@ namespace mtl
 		link();
 	}
 
-	interpreter_status interpreter_cache::try_get(const interpreter_request& request,
-		const pipeline_properties& properties, std::shared_ptr<const interpreter_pipeline>& out)
+	interpreter_status interpreter_cache::try_get(
+		const interpreter_request& request, const pipeline_properties& properties, std::shared_ptr<const interpreter_pipeline>& out)
 	{
 		out.reset();
 
@@ -1272,6 +1247,7 @@ namespace mtl
 		fragment_key.options = request.fragment_options;
 		fragment_key.output_count = request.output_count;
 		fragment_key.controls = request.controls;
+		fragment_key.max_steps = request.max_steps;
 		fragment_key.mapping = request.mapping;
 
 		// Classify the two library variants.  A null entry means the source
@@ -1288,8 +1264,7 @@ namespace mtl
 				return interpreter_status::refused;
 			}
 
-			return found->second->state() == interpreter_library_state::failed
-				? interpreter_status::failed : interpreter_status::pending;
+			return found->second->state() == interpreter_library_state::failed ? interpreter_status::failed : interpreter_status::pending;
 		}
 
 		const auto fragment_shader = try_fragment_shader(fragment_key);
@@ -1303,8 +1278,7 @@ namespace mtl
 				return interpreter_status::refused;
 			}
 
-			return found->second->state() == interpreter_library_state::failed
-				? interpreter_status::failed : interpreter_status::pending;
+			return found->second->state() == interpreter_library_state::failed ? interpreter_status::failed : interpreter_status::pending;
 		}
 
 		pipeline_key key;
@@ -1368,9 +1342,8 @@ namespace mtl
 		return interpreter_status::ready;
 	}
 
-	interpreter_status interpreter_cache::wait(const interpreter_request& request,
-		const pipeline_properties& properties, std::shared_ptr<const interpreter_pipeline>& out,
-		std::chrono::milliseconds timeout)
+	interpreter_status interpreter_cache::wait(const interpreter_request& request, const pipeline_properties& properties,
+		std::shared_ptr<const interpreter_pipeline>& out, std::chrono::milliseconds timeout)
 	{
 		using clock = std::chrono::steady_clock;
 
@@ -1398,8 +1371,7 @@ namespace mtl
 			const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
 			const auto vertex = m_vertex_shaders.find(request.vertex_options);
 
-			if (vertex != m_vertex_shaders.end() && vertex->second &&
-				vertex->second->state() == interpreter_library_state::compiling)
+			if (vertex != m_vertex_shaders.end() && vertex->second && vertex->second->state() == interpreter_library_state::compiling)
 			{
 				vertex->second->wait(left);
 			}
@@ -1409,6 +1381,7 @@ namespace mtl
 				fragment_key.options = request.fragment_options;
 				fragment_key.output_count = request.output_count;
 				fragment_key.controls = request.controls;
+				fragment_key.max_steps = request.max_steps;
 				fragment_key.mapping = request.mapping;
 
 				const auto fragment = m_fragment_shaders.find(fragment_key);
@@ -1418,8 +1391,7 @@ namespace mtl
 				{
 					fragment->second->wait(left);
 				}
-				else if (vertex != m_vertex_shaders.end() && vertex->second &&
-					fragment != m_fragment_shaders.end() && fragment->second)
+				else if (vertex != m_vertex_shaders.end() && vertex->second && fragment != m_fragment_shaders.end() && fragment->second)
 				{
 					pipeline_key key;
 					key.vertex = vertex->second.get();
@@ -1459,6 +1431,6 @@ namespace mtl
 
 		return status;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

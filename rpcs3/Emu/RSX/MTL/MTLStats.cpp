@@ -13,6 +13,6 @@
 
 namespace mtl
 {
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

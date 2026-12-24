@@ -37,6 +37,6 @@ namespace mtl
 	{
 		encoder->barrierAfterStages(spec.producer, spec.consumer, spec.visibility);
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

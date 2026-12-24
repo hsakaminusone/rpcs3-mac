@@ -78,6 +78,6 @@ namespace mtl
 	{
 		return primitive != rsx::primitive_type::points;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

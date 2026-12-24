@@ -10,7 +10,7 @@ namespace mtl
 		// block only a candidate filter, so a coarse block keeps the index small
 		// without ever turning a non-overlapping pair into an edge.
 		constexpr u32 hazard_block_shift = 16;
-	}
+	} // namespace
 
 	MTL::Stages access_stages(rsx::surface_access access, bool vertex_stage)
 	{
@@ -154,7 +154,7 @@ namespace mtl
 
 			satisfied |= stages;
 
-			m_pending.push_back(barrier_spec{ candidate->write_stages, missing, MTL4::VisibilityOptionDevice, !same_bucket });
+			m_pending.push_back(barrier_spec{candidate->write_stages, missing, MTL4::VisibilityOptionDevice, !same_bucket});
 		}
 
 		entry.read_stages |= stages;
@@ -190,7 +190,7 @@ namespace mtl
 
 			satisfied |= stages;
 
-			m_pending.push_back(barrier_spec{ candidate.read_stages, missing, MTL4::VisibilityOptionDevice, !same_bucket });
+			m_pending.push_back(barrier_spec{candidate.read_stages, missing, MTL4::VisibilityOptionDevice, !same_bucket});
 		};
 
 		// The same object is always a hazard, even when the two notes carry different
@@ -290,8 +290,9 @@ namespace mtl
 		// The surface's write stages are the fragment and tile stages of the pass
 		// that carried it, and the consumer is a sample, which is a vertex or a
 		// fragment read.
-		m_carried.push_back(barrier_spec{ MTL::StageFragment | MTL::StageTile, MTL::StageVertex | MTL::StageFragment, MTL4::VisibilityOptionDevice, true });
+		m_carried.push_back(
+			barrier_spec{MTL::StageFragment | MTL::StageTile, MTL::StageVertex | MTL::StageFragment, MTL4::VisibilityOptionDevice, true});
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

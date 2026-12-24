@@ -225,7 +225,13 @@ namespace mtl
 		// recreated.  Neither is a lost device.  The fault is raised from the
 		// feedback thread and consumed on the RSX thread, which owns the queue
 		// and the surface cache.
-		enum class queue_fault : u8 { none, hang, ignored, unsynchronised };
+		enum class queue_fault : u8
+		{
+			none,
+			hang,
+			ignored,
+			unsynchronised
+		};
 
 		queue_fault take_queue_fault()
 		{
@@ -303,7 +309,12 @@ namespace mtl
 
 		// What a dropped commit owes the ledger: nothing, a pin until recovery
 		// consumes it, or a full invalidation when its record was already pruned.
-		enum class drop_effect : u8 { none, pin, full_invalidation };
+		enum class drop_effect : u8
+		{
+			none,
+			pin,
+			full_invalidation
+		};
 
 		// Pure decision core of note_dropped: only a drop that lost surface
 		// writes has anything for recovery to undo.  A pruned record's writes
@@ -312,7 +323,10 @@ namespace mtl
 		static drop_effect classify_drop(const std::deque<commit_record>& records, u64 horizon, u64 completion)
 		{
 			const auto found = std::find_if(records.begin(), records.end(),
-				[&](const commit_record& record) { return record.completion == completion; });
+				[&](const commit_record& record)
+				{
+					return record.completion == completion;
+				});
 
 			if (found == records.end())
 			{
@@ -326,10 +340,8 @@ namespace mtl
 		// signalled value and below the pin.
 		static void prune_records_core(std::deque<commit_record>& records, u64& horizon, u64 signaled, u64 pin)
 		{
-			while (!records.empty() &&
-				records.front().confirmed &&
-				records.front().completion <= signaled &&
-				records.front().completion < pin)
+			while (
+				!records.empty() && records.front().confirmed && records.front().completion <= signaled && records.front().completion < pin)
 			{
 				horizon = records.front().completion + 1;
 				records.pop_front();
@@ -384,7 +396,10 @@ namespace mtl
 			std::vector<std::pair<u32, u32>> out;
 
 			const auto found = std::find_if(records.begin(), records.end(),
-				[&](const commit_record& record) { return record.completion == completion; });
+				[&](const commit_record& record)
+				{
+					return record.completion == completion;
+				});
 
 			if (found == records.end())
 			{
@@ -394,12 +409,15 @@ namespace mtl
 			for (const auto& [address, word] : found->labels)
 			{
 				const bool superseded = std::any_of(std::next(found), records.end(),
-					[&](const commit_record& later)
-					{
-						return std::any_of(later.labels.begin(), later.labels.end(),
-							[&](const auto& entry) { return entry.first == address; });
-					}) ||
-					std::find(pending.begin(), pending.end(), address) != pending.end();
+											[&](const commit_record& later)
+											{
+												return std::any_of(later.labels.begin(), later.labels.end(),
+													[&](const auto& entry)
+													{
+														return entry.first == address;
+													});
+											}) ||
+				                        std::find(pending.begin(), pending.end(), address) != pending.end();
 
 				if (!superseded)
 				{
@@ -437,32 +455,56 @@ namespace mtl
 		// `signaled_value` is what the GPU has actually reached.  A query encoded
 		// in the open buffer is final once the signalled value reaches the open
 		// value, which is one wait on the event rather than a feedback round trip.
-		u64 open_commit_value() const { return m_completion_sequence + 1; }
+		u64 open_commit_value() const
+		{
+			return m_completion_sequence + 1;
+		}
 
 		// Wait for one completion value without exposing the recorder's poll
 		// loop to a cached section.
-		bool await_readback_value(u64 value, const char* what) { return await_value(value, what); }
+		bool await_readback_value(u64 value, const char* what)
+		{
+			return await_value(value, what);
+		}
 
 		// A commit whose cross-queue wait the system abandoned.  The count
 		// is drained by the renderer, which then treats the sampled outputs as
 		// dirty.
-		u32 take_unsynchronised_commits() { return m_unsynchronised_commits.exchange(0, std::memory_order_acq_rel); }
-		u64 signaled_value() const { return (m_completion_event ? m_completion_event->signaledValue() : 0); }
+		u32 take_unsynchronised_commits()
+		{
+			return m_unsynchronised_commits.exchange(0, std::memory_order_acq_rel);
+		}
+		u64 signaled_value() const
+		{
+			return (m_completion_event ? m_completion_event->signaledValue() : 0);
+		}
 
 		// The timeline a consumer on another queue waits on.  The value is the
 		// last commit this recorder made, so a present on its own queue reaches the
 		// frame's writes before it reads the source or signals the drawable.
-		MTL::SharedEvent* completion_event() const { return m_completion_event; }
-		u64 last_committed_value() const { return m_completion_sequence; }
+		MTL::SharedEvent* completion_event() const
+		{
+			return m_completion_event;
+		}
+		u64 last_committed_value() const
+		{
+			return m_completion_sequence;
+		}
 
 		// The epoch of the queue the open buffer is recording against.
 		// Bumped when adopt_queue replaces the queue, so work recorded
 		// before a recovery can be told apart from work recorded after it.
-		u32 queue_epoch() const { return m_queue_epoch.load(std::memory_order_relaxed); }
+		u32 queue_epoch() const
+		{
+			return m_queue_epoch.load(std::memory_order_relaxed);
+		}
 
 		// The queue the open buffer records against.  Read by the owning
 		// thread when a replacement queue is adopted.
-		MTL4::CommandQueue* queue() const { return m_queue; }
+		MTL4::CommandQueue* queue() const
+		{
+			return m_queue;
+		}
 
 		// Queue a wait for `event` to reach `value` before this queue's later
 		// commits execute.  The present side calls it at the start of a composition;
@@ -498,12 +540,18 @@ namespace mtl
 
 		// True while a label write is recorded in a command buffer that has not been
 		// submitted: a guest that waits for it would wait for ever.
-		bool label_writes_pending() const { return m_pending_count != 0; }
+		bool label_writes_pending() const
+		{
+			return m_pending_count != 0;
+		}
 
 		// True while a commit is outstanding because a label write or a sync hint
 		// asked for one.  The boundary commit clears it, so the acquire path asks
 		// this to decide whether it must commit before re-reading its word.
-		bool commit_requested() const { return m_label_dependencies.pending(); }
+		bool commit_requested() const
+		{
+			return m_label_dependencies.pending();
+		}
 
 		// True when the local task must commit the open buffer now: an
 		// outstanding request has reached its deadline (or carries none, which
@@ -528,7 +576,10 @@ namespace mtl
 		// Submit the open buffer without waiting.  A label commit one is the
 		// common path; this entry is for a dependency the recorder does not own,
 		// such as a ZCULL report whose hint must not be dropped.
-		u64 commit_open_no_wait(const char* what) { return commit_open_buffer(what); }
+		u64 commit_open_no_wait(const char* what)
+		{
+			return commit_open_buffer(what);
+		}
 
 		// End the open buffer at a read-back copy and return the value that
 		// will signal it.  A Metal 4 completion covers a whole command buffer, so
@@ -548,7 +599,8 @@ namespace mtl
 		// The recorder reads the pass's attachment set back from the
 		// descriptor, so the graph has one source of truth and every render pass
 		// (framebuffer, resolve, conversion, present) is recorded the same way.
-		MTL4::RenderCommandEncoder* open_pass(const MTL4::RenderPassDescriptor* descriptor, MTL4::RenderEncoderOptions options = MTL4::RenderEncoderOptionNone);
+		MTL4::RenderCommandEncoder* open_pass(
+			const MTL4::RenderPassDescriptor* descriptor, MTL4::RenderEncoderOptions options = MTL4::RenderEncoderOptionNone);
 		MTL4::ComputeCommandEncoder* open_compute();
 
 		// The same encoder, for a copy that writes `target` and reads nothing the
@@ -565,8 +617,7 @@ namespace mtl
 		// the access identity and let a later overlapping command skip its edge.
 		// It keeps the edge when an earlier command in this encoder wrote either
 		// side, and when the new write overlaps an earlier read.
-		MTL4::ComputeCommandEncoder* open_compute(const MTL::Texture* target, u64 offset, u64 size,
-			const MTL::Texture* read);
+		MTL4::ComputeCommandEncoder* open_compute(const MTL::Texture* target, u64 offset, u64 size, const MTL::Texture* read);
 
 		// Carve `size` bytes of CPU-written staging from the slot's upload
 		// ring.  The block stays valid until the slot is recycled, so it may be
@@ -583,10 +634,10 @@ namespace mtl
 		// frame that moves 190 MB shows which of the four streams carried it.
 		enum class upload_tag : u8
 		{
-			texture,   // guest texture uploads and their depth planes
-			surface,   // surface background reloads (load_background)
-			clear,     // clear_texture staging fills
-			convert,   // typeless/depth/index conversion working buffers
+			texture, // guest texture uploads and their depth planes
+			surface, // surface background reloads (load_background)
+			clear,   // clear_texture staging fills
+			convert, // typeless/depth/index conversion working buffers
 			count
 		};
 		upload_allocation alloc_upload(u64 size, u64 alignment = 16, upload_tag tag = upload_tag::convert);
@@ -595,7 +646,10 @@ namespace mtl
 		// only wants to emit a producer barrier uses this instead of open_compute(),
 		// so a copy that already crossed an encoder boundary does not pay for an
 		// encoder that carries nothing but the barrier.
-		MTL4::ComputeCommandEncoder* current_compute() const { return m_compute_encoder; }
+		MTL4::ComputeCommandEncoder* current_compute() const
+		{
+			return m_compute_encoder;
+		}
 
 		// Byte-swap `size` bytes of `buffer` at `offset` in place, one guest element
 		// of `element_size` (2 or 4) at a time.  The copies around it are blits in
@@ -616,8 +670,7 @@ namespace mtl
 			u64 size = 0;
 			u32 element_size = 0;
 		};
-		bool swap_bytes_batch(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer,
-			std::span<const swap_range> ranges);
+		bool swap_bytes_batch(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer, std::span<const swap_range> ranges);
 
 		// Whether a batch exchange can run at all on this buffer: every
 		// non-empty range names a supported element size whose kernel exists
@@ -626,8 +679,7 @@ namespace mtl
 		// ask before choosing between the GPU exchange and its CPU fallback.
 		// The pipeline-presence flags are the caller's device facts, passed in
 		// so the range rules are testable without a device.
-		static bool swap_batch_valid(u64 buffer_length, bool has_bswap16, bool has_bswap32,
-			std::span<const swap_range> ranges);
+		static bool swap_batch_valid(u64 buffer_length, bool has_bswap16, bool has_bswap32, std::span<const swap_range> ranges);
 
 		// The buffer form of the question above, answered from this device.
 		bool can_swap_bytes_batch(MTL::Buffer* buffer, std::span<const swap_range> ranges) const;
@@ -638,8 +690,7 @@ namespace mtl
 		// report.  Reporting one anyway would send the caller down its CPU
 		// fallback and exchange the same bytes a second time, undoing the
 		// first exchange.
-		void encode_swap_bytes_batch(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer,
-			std::span<const swap_range> ranges);
+		void encode_swap_bytes_batch(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer, std::span<const swap_range> ranges);
 
 		// Whether swap_bytes can run at all on this device.  A caller that
 		// has not encoded its fill yet asks first, because encoding the GPU copy
@@ -648,7 +699,10 @@ namespace mtl
 		bool can_swap_bytes(u32 element_size) const;
 
 		// Whether the packed-to-depth kernel exists on this device.
-		bool can_decode_depth_upload() const { return m_pack_to_depth != nullptr; }
+		bool can_decode_depth_upload() const
+		{
+			return m_pack_to_depth != nullptr;
+		}
 
 		// Decode a host-order packed depth staging span into depth and
 		// stencil plane buffers with the conversion kernel, in the encoder
@@ -658,14 +712,15 @@ namespace mtl
 		// The caller copies the planes into the destination image.  False
 		// when the parameter allocation failed before anything was encoded,
 		// so the caller can still decode on the CPU.
-		bool decode_depth_upload(MTL4::ComputeCommandEncoder* encoder,
-			MTL::Buffer* packed, u64 packed_offset, u32 pack_stride,
-			MTL::Buffer* depth_plane, u64 depth_offset, u32 depth_stride,
-			MTL::Buffer* stencil_plane, u64 stencil_offset, u32 stencil_stride,
-			u32 width, u32 height, rsx::surface_depth_format2 format);
+		bool decode_depth_upload(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* packed, u64 packed_offset, u32 pack_stride,
+			MTL::Buffer* depth_plane, u64 depth_offset, u32 depth_stride, MTL::Buffer* stencil_plane, u64 stencil_offset,
+			u32 stencil_stride, u32 width, u32 height, rsx::surface_depth_format2 format);
 
 		// Whether the depth-to-pack kernel exists on this device.
-		bool can_encode_depth_readback() const { return m_depth_to_pack != nullptr; }
+		bool can_encode_depth_readback() const
+		{
+			return m_depth_to_pack != nullptr;
+		}
 
 		// Encode depth and stencil plane buffers into a host-order packed
 		// span with the conversion kernel, in the caller's encoder.  This
@@ -674,10 +729,8 @@ namespace mtl
 		// to its map).  A null stencil plane skips the stencil write.
 		// False when the parameter allocation failed before anything was
 		// encoded, so the caller can still encode on the CPU.
-		bool encode_depth_readback(MTL4::ComputeCommandEncoder* encoder,
-			MTL::Buffer* depth_plane, u64 depth_offset, u32 depth_stride,
-			MTL::Buffer* stencil_plane, u64 stencil_offset, u32 stencil_stride,
-			MTL::Buffer* packed, u64 packed_offset, u32 pack_stride,
+		bool encode_depth_readback(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* depth_plane, u64 depth_offset, u32 depth_stride,
+			MTL::Buffer* stencil_plane, u64 stencil_offset, u32 stencil_stride, MTL::Buffer* packed, u64 packed_offset, u32 pack_stride,
 			u32 width, u32 height, rsx::surface_depth_format2 format);
 
 		// One draw's guest index array as the conversion kernel reads it (the
@@ -689,7 +742,10 @@ namespace mtl
 		bool convert_indices(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* dst, const index_conversion& request);
 
 		// Whether the conversion kernel exists on this device.
-		bool can_convert_indices() const { return m_index_convert != nullptr; }
+		bool can_convert_indices() const
+		{
+			return m_index_convert != nullptr;
+		}
 
 		// Run the two-pass colour shuffle the planner chose over `size` bytes
 		// of `buffer`, with `producer` and
@@ -697,13 +753,11 @@ namespace mtl
 		// skipped when the plan is empty, so the call still emits the producer ->
 		// consumer edge the caller needs.  False when a pipeline is unavailable or
 		// a barrier is refused.
-		bool apply_typeless_shuffle(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer,
-			u64 offset, u64 size, typeless_shuffle first, typeless_shuffle second,
-			MTL::Stages producer, MTL::Stages consumer);
+		bool apply_typeless_shuffle(MTL4::ComputeCommandEncoder* encoder, MTL::Buffer* buffer, u64 offset, u64 size, typeless_shuffle first,
+			typeless_shuffle second, MTL::Stages producer, MTL::Stages consumer);
 		MTL::ComputePipelineState* shuffle_pipeline(typeless_shuffle op) const;
 		static u32 shuffle_element_size(typeless_shuffle op);
-		void dispatch_shuffle(MTL4::ComputeCommandEncoder* encoder, typeless_shuffle op,
-			MTL::Buffer* buffer, u64 offset, u64 size);
+		void dispatch_shuffle(MTL4::ComputeCommandEncoder* encoder, typeless_shuffle op, MTL::Buffer* buffer, u64 offset, u64 size);
 
 		// One side of a typeless copy.  `depth` names the guest depth encoding,
 		// because a D32F_S8 image cannot tell z24s8_uint from z24s8_float.
@@ -735,9 +789,14 @@ namespace mtl
 		// The built-in scaled copy the surface store uses for an inheritance whose
 		// formats or sizes differ.  The renderer binds it once; null declines
 		// the scaled route and the surface initialises instead.
-		void set_blitter(blitter* engine) { m_scaled_copy = engine; }
-		blitter* get_blitter() const { return m_scaled_copy; }
-
+		void set_blitter(blitter* engine)
+		{
+			m_scaled_copy = engine;
+		}
+		blitter* get_blitter() const
+		{
+			return m_scaled_copy;
+		}
 
 		// Resolve a multisampled colour image into the guest sample mosaic.
 		// The mosaic is width*samples_x by height*samples_y; the compute kernel
@@ -747,17 +806,16 @@ namespace mtl
 		// Resolve depth (and stencil, for a combined format) into the mosaic.  The
 		// multisampled stencil view is read as a uint texture; `combined` adds the
 		// stencil attachment and the [[stencil]] output.
-		bool resolve_depth_stencil(MTL::Texture* multisampled, MTL::Texture* mosaic,
-			MTL::Texture* multisampled_stencil, u8 grid_x, u8 grid_y, bool combined);
+		bool resolve_depth_stencil(
+			MTL::Texture* multisampled, MTL::Texture* mosaic, MTL::Texture* multisampled_stencil, u8 grid_x, u8 grid_y, bool combined);
 
 		// Scatter the mosaic back into the multisampled colour image.  A compute
 		// kernel cannot write a multisample texture, so this is a per-sample pass.
-		bool unresolve_color(MTL::Texture* multisampled, MTL::Texture* mosaic,
-			u8 host_samples, u8 grid_x, u8 grid_y);
+		bool unresolve_color(MTL::Texture* multisampled, MTL::Texture* mosaic, u8 host_samples, u8 grid_x, u8 grid_y);
 
 		// Scatter the mosaic depth (and stencil) back into the multisampled image.
-		bool unresolve_depth_stencil(MTL::Texture* multisampled, MTL::Texture* mosaic,
-			MTL::Texture* mosaic_stencil, u8 host_samples, u8 grid_x, u8 grid_y, bool combined);
+		bool unresolve_depth_stencil(MTL::Texture* multisampled, MTL::Texture* mosaic, MTL::Texture* mosaic_stencil, u8 host_samples,
+			u8 grid_x, u8 grid_y, bool combined);
 
 		// Average the mosaic over the guest grid into a pixel-sized image.  The
 		// present path uses it to keep the hardware-average look without a
@@ -768,8 +826,8 @@ namespace mtl
 		// encoder is closed first, and queue barriers are placed around the
 		// scaler because its internal passes run between the recorder's own
 		// encoders.  Returns false when the command buffer is unavailable.
-		bool encode_spatial_scaler(MTL4FX::SpatialScaler* scaler, MTL::Texture* source,
-			MTL::Texture* output, u32 input_content_width, u32 input_content_height);
+		bool encode_spatial_scaler(
+			MTL4FX::SpatialScaler* scaler, MTL::Texture* source, MTL::Texture* output, u32 input_content_width, u32 input_content_height);
 
 		// End the open encoder, if any.  Every encoder ends with a producer-scope
 		// ALL->ALL barrier: Metal 4 tracks no hazards, so the encoder boundary is
@@ -786,18 +844,27 @@ namespace mtl
 		// The encoder currently open on the recorder, or null.  A caller that keeps
 		// an encoder across draws must compare its own pointer with this: a copy,
 		// upload, readback or re-entered slot closes the encoder behind its back.
-		MTL4::CommandEncoder* current_encoder() const { return m_encoder; }
+		MTL4::CommandEncoder* current_encoder() const
+		{
+			return m_encoder;
+		}
 
 		// A monotonically increasing value bumped whenever the open encoder
 		// changes.  A recycled encoder pointer is not a fresh encoder, so state
 		// that a new encoder resets (visibility-result mode, for one) is keyed on
 		// this instead of the pointer.
-		u32 encoder_generation() const { return m_encoder_generation; }
+		u32 encoder_generation() const
+		{
+			return m_encoder_generation;
+		}
 
 		// A serial for render passes, bumped whenever a render encoder opens.
 		// The depth mirror is refreshed once per pass: a pass that writes depth and
 		// then needs the mirror again must not split itself on every draw.
-		u32 pass_serial() const { return m_pass_serial; }
+		u32 pass_serial() const
+		{
+			return m_pass_serial;
+		}
 
 
 		// The lifetime of the argument table objects.  A re-entered slot that had to
@@ -806,29 +873,56 @@ namespace mtl
 		// unbound and read null.  The generation changes only when a table is
 		// replaced, never on the ordinary slot rotation (which resets the writers
 		// at the frame boundary).
-		u32 table_generation() const { return m_table_generation; }
+		u32 table_generation() const
+		{
+			return m_table_generation;
+		}
 
 		// The render encoder received at least one draw.  The boundary
 		// barrier for an encoder with no work is dropped by Metal, so its producer
 		// stages must travel to the next consumer instead.
-		void note_render_work() { m_encoder_used |= MTL::StageVertex | MTL::StageFragment; }
+		void note_render_work()
+		{
+			m_encoder_used |= MTL::StageVertex | MTL::StageFragment;
+		}
 
 		// Keep a bound pipeline state alive until this slot's commits have
 		// completed.  The recorder owns the reference, so a cache eviction cannot
 		// free an object a recorded draw still names.
 		void retain_pipeline(NS::Object* pipeline);
 
-		MTL4::ArgumentTable* vertex_table() const { return m_slots[m_slot].vertex_table; }
-		MTL4::ArgumentTable* fragment_table() const { return m_slots[m_slot].fragment_table; }
-		MTL4::ArgumentTable* interpreter_vertex_table() const { return m_slots[m_slot].interpreter_vertex_table; }
-		MTL4::ArgumentTable* interpreter_fragment_table() const { return m_slots[m_slot].interpreter_fragment_table; }
-		MTL4::ArgumentTable* blit_table() const { return m_slots[m_slot].blit_table; }
+		MTL4::ArgumentTable* vertex_table() const
+		{
+			return m_slots[m_slot].vertex_table;
+		}
+		MTL4::ArgumentTable* fragment_table() const
+		{
+			return m_slots[m_slot].fragment_table;
+		}
+		MTL4::ArgumentTable* interpreter_vertex_table() const
+		{
+			return m_slots[m_slot].interpreter_vertex_table;
+		}
+		MTL4::ArgumentTable* interpreter_fragment_table() const
+		{
+			return m_slots[m_slot].interpreter_fragment_table;
+		}
+		MTL4::ArgumentTable* blit_table() const
+		{
+			return m_slots[m_slot].blit_table;
+		}
 
 		// The open slot, so the per-frame rings size and reset with it.
-		u32 slot() const { return m_slot; }
+		u32 slot() const
+		{
+			return m_slot;
+		}
 
 		// The segment's pass accounting, read by the diagnostics overlay.
-		const pass_graph& graph() const { return m_pass_graph; }
+		const pass_graph& graph() const
+		{
+			return m_pass_graph;
+		}
 
 		// The drawable this frame presents.  The recorder waits for it before
 		// it encodes and signals it after the commit, so a present stays on the one
@@ -837,7 +931,10 @@ namespace mtl
 
 
 		// The resource layer, for the traits that allocate a surface.
-		resource_manager& resources() const { return *m_resources; }
+		resource_manager& resources() const
+		{
+			return *m_resources;
+		}
 
 	private:
 		// A label batch is staged per frame slot; the GPU reads the staged words when
@@ -889,8 +986,8 @@ namespace mtl
 		// means wait until the value is signalled or the lifecycle reports a loss).
 		// Why the caller waits.  A teardown wait runs during the stop and must
 		// finish its drain, bounded only by its own deadline.
-		bool await_value(u64 value, const char* what, u32 timeout_seconds = 10, u32 max_timeouts = 0,
-			wait_purpose purpose = wait_purpose::frame);
+		bool await_value(
+			u64 value, const char* what, u32 timeout_seconds = 10, u32 max_timeouts = 0, wait_purpose purpose = wait_purpose::frame);
 		bool await_slot(const frame_slot& slot, const char* what);
 
 		// Begin the slot's next command buffer.  This normally never waits: the
@@ -922,8 +1019,7 @@ namespace mtl
 		// caller cannot name one (the barrier is then unconditional).  `read` is a
 		// resource the same command reads; it forces the edge when an earlier
 		// command in this encoder wrote it.
-		MTL4::ComputeCommandEncoder* open_copy_encoder(const void* target, u64 offset, u64 size,
-			const void* read = nullptr);
+		MTL4::ComputeCommandEncoder* open_copy_encoder(const void* target, u64 offset, u64 size, const void* read = nullptr);
 
 		// The writes the open compute encoder has issued, in command order.
 		// A resource is identified by its object pointer; a texture is one
@@ -943,8 +1039,7 @@ namespace mtl
 		};
 
 		bool copy_writes_overlap(const void* resource, u64 offset, u64 size) const;
-		void note_copy_write(const void* resource, u64 offset, u64 size,
-			MTL::Stages stages = MTL::StageBlit | MTL::StageDispatch);
+		void note_copy_write(const void* resource, u64 offset, u64 size, MTL::Stages stages = MTL::StageBlit | MTL::StageDispatch);
 
 		// The stages of the earlier writes that overlap this range.  The
 		// union is what a consumer has to wait for; a missing entry or an
@@ -1180,7 +1275,7 @@ namespace mtl
 		// Bumped by adopt_queue, so feedback from commits on the previous
 		// queue reads as stale instead of retriggering recovery.  Atomic
 		// because the feedback thread and the adopting thread can differ.
-		std::atomic<u32> m_queue_epoch{ 0 };
+		std::atomic<u32> m_queue_epoch{0};
 
 		// A record dropped because the ring was full is not lost silently: the
 		// overflow record keeps the most severe dropped fault and every other
@@ -1240,8 +1335,7 @@ namespace mtl
 		// to close_encoder() by open_pass(), not held here across calls.
 		pass_graph m_pass_graph;
 		MTL4::RenderCommandEncoder* m_pass_encoder = nullptr;
-		void apply_store_plan(MTL4::RenderCommandEncoder* encoder, const pass_graph::store_plan& plan,
-			const pass_graph::pass_use& pass);
+		void apply_store_plan(MTL4::RenderCommandEncoder* encoder, const pass_graph::store_plan& plan, const pass_graph::pass_use& pass);
 		// Read the attachment set back from a descriptor.  Internal passes
 		// (resolve, conversion, present) build their own descriptors, so this is
 		// what lets the graph record every render pass, not only the framebuffer's.
@@ -1285,6 +1379,6 @@ namespace mtl
 		std::shared_ptr<feedback_owner> m_feedback;
 		MTL::Drawable* m_drawable = nullptr;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

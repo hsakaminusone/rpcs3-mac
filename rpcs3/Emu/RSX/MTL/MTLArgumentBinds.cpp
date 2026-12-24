@@ -159,8 +159,8 @@ namespace mtl
 		return changed;
 	}
 
-	bool argument_binder::bind_interpreter(MTL4::ArgumentTable* table, bool vertex_stage,
-		const argument_binds& binds, const interpreter_bindings& interpreter)
+	bool argument_binder::bind_interpreter(
+		MTL4::ArgumentTable* table, bool vertex_stage, const argument_binds& binds, const interpreter_bindings& interpreter)
 	{
 		if (table == nullptr)
 		{
@@ -228,6 +228,6 @@ namespace mtl
 
 		return changed;
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

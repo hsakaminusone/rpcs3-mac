@@ -244,4 +244,4 @@ namespace mtl
 		std::atomic<u64> m_driver_total{0};
 		std::atomic<u64> m_recommended{0};
 	};
-}
+} // namespace mtl

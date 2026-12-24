@@ -1287,6 +1287,75 @@ bool game_list_actions::RemoveShaderCache(const std::string& serial, bool is_int
 	return success;
 }
 
+bool game_list_actions::RemoveMetalCache(const std::string& serial, bool is_interactive)
+{
+	const std::string base_dir = rpcs3::utils::get_cache_dir_by_serial(serial);
+
+	if (!ValidateRemoval(serial, base_dir, "Metal cache", is_interactive))
+		return true;
+
+	u32 items_removed = 0;
+	u32 items_total   = 0;
+
+	const QStringList filter{ QStringLiteral("shaders_cache") };
+	const QString q_base_dir = QString::fromStdString(base_dir);
+
+	QDirIterator dir_iter(q_base_dir, filter, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+
+	while (dir_iter.hasNext())
+	{
+		const QDir shaders_dir(dir_iter.next());
+
+		const QDir archive_dir(shaders_dir.filePath(QStringLiteral("metal")));
+		if (archive_dir.exists())
+		{
+			QDirIterator archive_iter(archive_dir.path(), QStringList{ QStringLiteral("archive-*") }, QDir::Files | QDir::NoDotAndDotDot);
+
+			while (archive_iter.hasNext())
+			{
+				const QString filepath = archive_iter.next();
+
+				if (QFile::remove(filepath))
+				{
+					++items_removed;
+					game_list_log.notice("Removed Metal pipeline archive: %s", filepath);
+				}
+				else
+				{
+					game_list_log.warning("Could not remove Metal pipeline archive: %s", filepath);
+				}
+
+				++items_total;
+			}
+		}
+
+		const QString pipeline_path = shaders_dir.filePath(QStringLiteral("pipelines/metal"));
+		if (QDir(pipeline_path).exists())
+		{
+			if (QDir(pipeline_path).removeRecursively())
+			{
+				++items_removed;
+				game_list_log.notice("Removed Metal shader cache directory: %s", pipeline_path);
+			}
+			else
+			{
+				game_list_log.warning("Could not completely remove Metal shader cache directory: %s", pipeline_path);
+			}
+
+			++items_total;
+		}
+	}
+
+	const bool success = items_total == items_removed;
+
+	if (success)
+		game_list_log.success("Removed Metal cache in %s", base_dir);
+	else
+		game_list_log.fatal("Only %d/%d Metal cache items could be removed in %s", items_removed, items_total, base_dir);
+
+	return success;
+}
+
 bool game_list_actions::RemovePPUCache(const std::string& serial, bool is_interactive)
 {
 	const std::string base_dir = rpcs3::utils::get_cache_dir_by_serial(serial);
@@ -1931,6 +2000,48 @@ void game_list_actions::BatchRemoveShaderCaches(const std::vector<game_info>& ga
 		[](u32 removed, u32 total)
 		{
 			game_list_log.notice("Shader Cache Batch Removal was canceled. %d/%d caches cleared", removed, total);
+		}, nullptr, false);
+}
+
+void game_list_actions::BatchRemoveMetalCaches(const std::vector<game_info>& games, bool is_interactive)
+{
+	if (!ValidateBatchRemoval("Metal cache", is_interactive))
+	{
+		return;
+	}
+
+	std::set<std::string> serials;
+
+	if (games.empty())
+	{
+		serials.emplace("vsh.self");
+	}
+
+	for (const auto& game : (games.empty() ? m_game_list_frame->GetGameInfo() : games))
+	{
+		serials.emplace(game->serial);
+	}
+
+	const u32 total = ::size32(serials);
+
+	if (total == 0)
+	{
+		QMessageBox::information(m_game_list_frame, tr("Metal Cache Batch Removal"), tr("No files found"), QMessageBox::Ok);
+		return;
+	}
+
+	progress_dialog* pdlg = new progress_dialog(tr("Metal Cache Batch Removal"), tr("Removing all Metal caches"), tr("Cancel"), 0, total, false, m_game_list_frame);
+	pdlg->setAutoClose(false);
+	pdlg->setAutoReset(false);
+	pdlg->open();
+
+	BatchActionBySerials(pdlg, serials, tr("%0/%1 Metal caches cleared"), [this](const std::string& serial)
+		{
+			return !serial.empty() && Emu.IsStopped(true) && RemoveMetalCache(serial);
+		},
+		[](u32 removed, u32 total)
+		{
+			game_list_log.notice("Metal Cache Batch Removal was canceled. %d/%d caches cleared", removed, total);
 		}, nullptr, false);
 }
 

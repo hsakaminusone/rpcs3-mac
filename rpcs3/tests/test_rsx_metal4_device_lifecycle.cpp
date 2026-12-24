@@ -10,6 +10,7 @@
 #include "Emu/RSX/MTL/MTLDevice.h"
 #include "Emu/RSX/MTL/MTLDeviceLifecycle.h"
 #include "Emu/RSX/MTL/MTLResourceManager.h"
+#include "Emu/RSX/MTL/MTLWorkarounds.h"
 
 #include <atomic>
 #include <thread>
@@ -21,6 +22,58 @@
 // reported once, the CPU-only drain starts from a running or lost device, the
 // replacement completes only a drain that started, and nothing moves backwards
 // except an explicit reset.
+
+TEST(MTLWorkarounds, TableCoversTheFamilyPredicate)
+{
+	u32 seen = 0;
+	u32 unaligned_feedback = 0;
+
+	for (const auto& entry : mtl::workaround_table)
+	{
+		const u32 bit = static_cast<u32>(entry.id);
+		EXPECT_EQ(bit & (bit - 1), 0u);
+		EXPECT_EQ(seen & bit, 0u);
+		EXPECT_NE(entry.name, nullptr);
+		EXPECT_TRUE(mtl::workaround_enabled(entry.id, 0));
+		EXPECT_FALSE(mtl::workaround_enabled(entry.id, bit));
+		seen |= bit;
+
+		if (entry.id == mtl::workaround::unaligned_index_copy)
+		{
+			unaligned_feedback = entry.feedback_number;
+		}
+	}
+
+	EXPECT_EQ(unaligned_feedback, 23291220u);
+
+	mtl::workaround_platform apple9;
+	apple9.family = mtl::gpu_family::apple9_or_earlier;
+	apple9.macos_major = 27;
+	EXPECT_TRUE(mtl::workaround_applies(mtl::workaround::depth_bounds_family_gate, apple9));
+	EXPECT_TRUE(mtl::workaround_applies(mtl::workaround::unaligned_index_copy, apple9));
+	EXPECT_TRUE(mtl::workaround_enabled(mtl::workaround::unaligned_index_copy, apple9, 0));
+	EXPECT_FALSE(mtl::workaround_enabled(mtl::workaround::unaligned_index_copy, apple9,
+		static_cast<u32>(mtl::workaround::unaligned_index_copy)));
+
+	mtl::workaround_platform apple10;
+	apple10.family = mtl::gpu_family::apple10_or_later;
+	apple10.macos_major = 27;
+	EXPECT_FALSE(mtl::workaround_applies(mtl::workaround::depth_bounds_family_gate, apple10));
+	EXPECT_TRUE(mtl::workaround_applies(mtl::workaround::unaligned_index_copy, apple10));
+	EXPECT_FALSE(mtl::workaround_enabled(mtl::workaround::depth_bounds_family_gate, apple10, 0));
+
+	mtl::workaround_platform legacy_os;
+	legacy_os.family = mtl::gpu_family::apple9_or_earlier;
+	legacy_os.macos_major = 25;
+	EXPECT_FALSE(mtl::workaround_applies(mtl::workaround::relaxed_math, legacy_os));
+	EXPECT_FALSE(mtl::workaround_applies(mtl::workaround::unaligned_index_copy, legacy_os));
+	EXPECT_TRUE(mtl::workaround_applies(mtl::workaround::unknown_format_bgra8_fallback, legacy_os));
+
+	mtl::workaround_platform unknown_os;
+	unknown_os.macos_major = 0;
+	EXPECT_TRUE(mtl::workaround_applies(mtl::workaround::relaxed_math, unknown_os));
+	EXPECT_TRUE(mtl::workaround_applies(mtl::workaround::unaligned_index_copy, unknown_os));
+}
 
 TEST(MTLDeviceLifecycle, StartsRunning)
 {

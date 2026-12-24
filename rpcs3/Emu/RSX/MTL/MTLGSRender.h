@@ -28,13 +28,13 @@ namespace MTL
 {
 	class Texture;
 	class Buffer;
-}
+} // namespace MTL
 
 namespace MTL4
 {
 	class CommandQueue;
 	class RenderCommandEncoder;
-}
+} // namespace MTL4
 
 namespace mtl
 {
@@ -219,16 +219,15 @@ namespace mtl
 		// Resolve the image that carries the frame's RSX output.  The surface store
 		// answers first, then the texture cache, then a CPU upload
 		// `width`/`height` come back as the image's extent.
-		void get_present_source(u32 address, u32& width, u32& height, u32 pitch, u32 format, u8 eye,
-			MTL::Texture*& image);
+		void get_present_source(u32 address, u32& width, u32& height, u32 pitch, u32 format, u8 eye, MTL::Texture*& image);
 
 		// Copy the resolved source into textures that belong to the
 		// request.  The composition then reads pixels no later frame can rewrite,
 		// so the flip never waits for it.  Takes the hand-over hold before
 		// deferring any snapshot release; the caller settles it through the
 		// request's release fence.
-		present_source snapshot_present_source(resource_manager& resources, command_recorder& recorder,
-			const present_source& source, u64& ticket);
+		present_source snapshot_present_source(
+			resource_manager& resources, command_recorder& recorder, const present_source& source, u64& ticket);
 
 		// The presentation half of a flip.  `present_compose` acquires the
 		// drawable, runs the upscale and the compose into it, and submits; it always
@@ -440,6 +439,6 @@ namespace mtl
 		// Publish a rebuilt present queue for the present thread to adopt.
 		void hand_over_present_queue(MTL4::CommandQueue* queue);
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

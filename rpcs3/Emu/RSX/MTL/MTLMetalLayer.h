@@ -72,10 +72,10 @@ namespace mtl
 	// delivered drawable and must release it.  It returns when `stop` is set; a
 	// layer that cannot carry a display link falls back to nextDrawable on the same
 	// thread, so acquisition still works without the display's pacing.
-	void metal_display_link_run(void* layer, void (*deliver)(void* ctx, void* drawable), void* ctx,
-		std::atomic<bool>* stop, const std::atomic<f64>* target_hz);
+	void metal_display_link_run(
+		void* layer, void (*deliver)(void* ctx, void* drawable), void* ctx, std::atomic<bool>* stop, const std::atomic<f64>* target_hz);
 
 
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

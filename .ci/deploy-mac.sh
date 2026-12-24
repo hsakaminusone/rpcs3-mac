@@ -12,20 +12,23 @@ tar -xvf MoltenVK-macos-privateapi.tar
 cp "MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib" "rpcs3.app/Contents/Frameworks/libMoltenVK.dylib"
 cp "MoltenVK/MoltenVK/dynamic/dylib/macOS/MoltenVK_icd.json" "rpcs3.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json"
 sed -i '' "s/.\//..\/..\/..\/Frameworks\//g" "rpcs3.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json"
-# And now let's install the KosmicKrisp ICD on aarch64
-if [ "$(arch)" = "arm64" ]; then
-  cp "$WORKDIR/kosmickrisp/build/src/kosmickrisp/vulkan/libvulkan_kosmickrisp.dylib" "rpcs3.app/Contents/Frameworks/libvulkan_kosmickrisp.dylib"
-  cp "$WORKDIR/kosmickrisp/build/src/kosmickrisp/vulkan/kosmickrisp_mesa_icd.aarch64.json" "rpcs3.app/Contents/Resources/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json"
-  cp "$(realpath /opt/homebrew/lib/libSPIRV-Tools.dylib)" "rpcs3.app/Contents/Frameworks/libSPIRV-Tools.dylib"
-  install_name_tool -change "/opt/homebrew/opt/spirv-tools/lib/libSPIRV-Tools.dylib" "@rpath/libSPIRV-Tools.dylib" "rpcs3.app/Contents/Frameworks/libvulkan_kosmickrisp.dylib"
-  sed -i '' "s/\/opt\/homebrew\/lib\//..\/..\/..\/Frameworks\//g" "rpcs3.app/Contents/Resources/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json"
+
+# Bundle the Vulkan loader.  KosmicKrisp is a pure ICD and cannot be reached
+# through MoltenVK, so the bundle needs a real loader alongside the ICD manifests.
+LOADER_SRC="${VULKAN_SDK:-/opt/local}/lib/libvulkan.1.dylib"
+if [ ! -f "$LOADER_SRC" ]; then
+  echo "ERROR: Vulkan loader not found at $LOADER_SRC" >&2
+  exit 1
 fi
+cp "$LOADER_SRC" "rpcs3.app/Contents/Frameworks/libvulkan.1.dylib"
+chmod u+w "rpcs3.app/Contents/Frameworks/libvulkan.1.dylib"
+install_name_tool -id "@rpath/libvulkan.1.dylib" "rpcs3.app/Contents/Frameworks/libvulkan.1.dylib" || true
+for old in $(otool -L "rpcs3.app/Contents/MacOS/rpcs3" 2>/dev/null | awk '/libvulkan/{print $1}'); do
+  install_name_tool -change "$old" "@executable_path/../Frameworks/libvulkan.1.dylib" "rpcs3.app/Contents/MacOS/rpcs3"
+done
 
 # Bundle the KosmicKrisp ICD next to MoltenVK (arm64 only).
 ../../.ci/bundle-kosmickrisp.sh rpcs3.app
-
-# Build and bundle the KosmicKrisp ICD next to MoltenVK (arm64 only).
-../../.ci/build-kosmickrisp.sh rpcs3.app
 
 rm -rf "rpcs3.app/Contents/Frameworks/QtPdf.framework" \
 "rpcs3.app/Contents/Frameworks/QtQml.framework" \

@@ -35,10 +35,8 @@ namespace mtl
 
 		bool operator==(const interpreter_block_key& other) const
 		{
-			return ucode_hash == other.ucode_hash && ucode_fingerprint == other.ucode_fingerprint &&
-				ucode_length == other.ucode_length &&
-				param0 == other.param0 && param1 == other.param1 &&
-				param2 == other.param2 && param3 == other.param3;
+			return ucode_hash == other.ucode_hash && ucode_fingerprint == other.ucode_fingerprint && ucode_length == other.ucode_length &&
+			       param0 == other.param0 && param1 == other.param1 && param2 == other.param2 && param3 == other.param3;
 		}
 	};
 
@@ -55,6 +53,6 @@ namespace mtl
 			return static_cast<usz>(h ^ (h >> 32));
 		}
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

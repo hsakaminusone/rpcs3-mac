@@ -64,9 +64,7 @@ namespace mtl
 		case rsx::blend_factor::one_minus_constant_color: return MTL::BlendFactorOneMinusBlendColor;
 		case rsx::blend_factor::constant_alpha: return MTL::BlendFactorBlendAlpha;
 		case rsx::blend_factor::one_minus_constant_alpha: return MTL::BlendFactorOneMinusBlendAlpha;
-		default:
-			rsx_log.error("Metal 4: unknown blend factor 0x%x", static_cast<u32>(op));
-			return MTL::BlendFactorOne;
+		default: rsx_log.error("Metal 4: unknown blend factor 0x%x", static_cast<u32>(op)); return MTL::BlendFactorOne;
 		}
 	}
 
@@ -88,9 +86,7 @@ namespace mtl
 		case rsx::blend_equation::reverse_subtract_signed:
 			rsx_log.error("Metal 4: blend equation reverse_subtract_signed has no MTLBlendOperation; using ReverseSubtract");
 			return MTL::BlendOperationReverseSubtract;
-		default:
-			rsx_log.error("Metal 4: unknown blend equation 0x%x", static_cast<u32>(op));
-			return MTL::BlendOperationAdd;
+		default: rsx_log.error("Metal 4: unknown blend equation 0x%x", static_cast<u32>(op)); return MTL::BlendOperationAdd;
 		}
 	}
 
@@ -121,6 +117,6 @@ namespace mtl
 			attachment->setAlphaBlendOperation(equation_a);
 		}
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

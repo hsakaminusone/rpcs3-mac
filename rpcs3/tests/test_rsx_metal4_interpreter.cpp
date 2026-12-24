@@ -113,6 +113,19 @@ TEST(MTLInterpreter, StepCapIsMetalOnly)
 	EXPECT_NE(glsl.find("++instruction_guard > MTL_INTERPRETER_MAX_STEPS"), std::string::npos);
 }
 
+TEST(MTLInterpreter, FragmentStepLimitComesFromKey)
+{
+	mtl::interpreter_fragment_key key;
+	key.options = program_common::interpreter::COMPILER_OPT_ENABLE_TEXTURES;
+	key.output_count = 1;
+	key.max_steps = 1024;
+	key.mapping = mtl::interpreter_texture_mapping::from_mask(0x0001, 0x1);
+
+	const std::string glsl = mtl::interpreter_cache::build_fragment_source(key);
+
+	EXPECT_NE(glsl.find("#define MTL_INTERPRETER_MAX_STEPS 1024u"), std::string::npos);
+}
+
 TEST(MTLInterpreter, VertexStepCapIsMetalOnly)
 {
 	// The vertex cap is opt-in through its own macro, because the vertex budget

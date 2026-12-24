@@ -20,7 +20,7 @@ namespace rsx::overlays
 {
 	class display_manager;
 	struct overlay;
-}
+} // namespace rsx::overlays
 
 namespace mtl
 {
@@ -102,7 +102,6 @@ namespace mtl
 		u64 frame_index = 0;
 	};
 
-
 	// The output tier of the present.  It owns the scale, calibration
 	// and UI passes, plus the frame capture, and it holds no RSX state: the flip
 	// gives it the source and the two rectangles.  A frame is one render pass on the
@@ -116,9 +115,8 @@ namespace mtl
 		// Compose `source` into the open pass.  `aspect` is the source's aspect-fit
 		// rectangle inside the drawable and `display_area` is the client area the
 		// overlays lay out in.
-		void compose(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, MTL::Texture* target,
-			const present_source& source, const areau& aspect, const areau& display_area,
-			f32 gamma, bool limited_range, bool stereo, const overlay_list& overlays);
+		void compose(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, MTL::Texture* target, const present_source& source,
+			const areau& aspect, const areau& display_area, f32 gamma, bool limited_range, bool stereo, const overlay_list& overlays);
 
 		// Run the selected upscale (FSR 1 or MetalFX spatial) when the user asked
 		// for it and return the source the compose should draw, or `source`
@@ -126,15 +124,14 @@ namespace mtl
 		// samples it one-to-one.  It encodes compute work, so it runs before the
 		// drawable's render pass opens.
 		//
-		present_source upscale_source(command_recorder& recorder, constants_heap& constants,
-			const present_source& source, const areau& aspect);
+		present_source upscale_source(
+			command_recorder& recorder, constants_heap& constants, const present_source& source, const areau& aspect);
 
 		// Encode the readback of `source` into the current frame.  Metal 4 does not
 		// stop the CPU at the encode, so the bytes are delivered once the slot that
 		// wrote them has completed.
-		void request_capture(command_recorder& recorder, constants_heap& constants,
-			const present_source& source, bool screenshot, bool with_overlays,
-			const overlay_list& overlays);
+		void request_capture(command_recorder& recorder, constants_heap& constants, const present_source& source, bool screenshot,
+			bool with_overlays, const overlay_list& overlays);
 
 		// The slot's previous frame has completed, so its capture is readable.
 		void on_slot_complete(u32 slot);
@@ -181,6 +178,6 @@ namespace mtl
 		bool m_metalfx_init_attempted = false;
 		metalfx_spatial_pass m_metalfx;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

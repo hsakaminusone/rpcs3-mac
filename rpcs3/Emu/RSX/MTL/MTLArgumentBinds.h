@@ -19,12 +19,12 @@ namespace mtl
 	// never move.
 	enum argument_index : u32
 	{
-		fragment_constants_slot = 2,      // the flat fragment constant file
-		fragment_state_slot = 3,          // fragment context params
-		fragment_texture_params_slot = 4, // per-unit texture parameters
-		vertex_draw_parameters_slot = 7,  // the per-draw DrawParametersBuffer heap
+		fragment_constants_slot = 2,           // the flat fragment constant file
+		fragment_state_slot = 3,               // fragment context params
+		fragment_texture_params_slot = 4,      // per-unit texture parameters
+		vertex_draw_parameters_slot = 7,       // the per-draw DrawParametersBuffer heap
 		conditional_render_predicate_slot = 8, // the conditional-render predicate word
-		fragment_stipple_slot = 9,        // the polygon-stipple rasteriser heap
+		fragment_stipple_slot = 9,             // the polygon-stipple rasteriser heap
 
 		// Both stage tables start their texture range at 12.  The ranges do not
 		// collide because each stage has its own MTL4::ArgumentTable and may share
@@ -135,22 +135,22 @@ namespace mtl
 	struct argument_binds
 	{
 		// Vertex stage (the vertex table).
-		MTL::GPUAddress vertex_context = 0;                 // [0] vertex context params
-		MTL::GPUAddress vertex_constants = 0;               // [1] the flat transform-constant file
-		MTL::ResourceID vertex_persistent_stream{};         // [5] texture_buffer<uint>, persistent stream
-		MTL::ResourceID vertex_volatile_stream{};           // [6] texture_buffer<uint>, volatile stream
-		MTL::GPUAddress vertex_draw_parameters = 0;         // [7] the per-draw draw-parameter heap
-		MTL::GPUAddress conditional_render_predicate = 0;   // [8] conditional-render predicate
-		MTL::GPUAddress instancing_lookup = 0;              // [10] indexed-constant lookup table
-		MTL::GPUAddress instancing_constants = 0;           // [11] indexed-constant vec4 array
-		MTL::GPUAddress vertex_draw_params = 0;             // [28] substituted VS push constant
+		MTL::GPUAddress vertex_context = 0;               // [0] vertex context params
+		MTL::GPUAddress vertex_constants = 0;             // [1] the flat transform-constant file
+		MTL::ResourceID vertex_persistent_stream{};       // [5] texture_buffer<uint>, persistent stream
+		MTL::ResourceID vertex_volatile_stream{};         // [6] texture_buffer<uint>, volatile stream
+		MTL::GPUAddress vertex_draw_parameters = 0;       // [7] the per-draw draw-parameter heap
+		MTL::GPUAddress conditional_render_predicate = 0; // [8] conditional-render predicate
+		MTL::GPUAddress instancing_lookup = 0;            // [10] indexed-constant lookup table
+		MTL::GPUAddress instancing_constants = 0;         // [11] indexed-constant vec4 array
+		MTL::GPUAddress vertex_draw_params = 0;           // [28] substituted VS push constant
 
 		// Fragment stage (the fragment table).
-		MTL::GPUAddress fragment_constants = 0;          // [2] the flat fragment constant file
-		MTL::GPUAddress fragment_state = 0;              // [3] fragment context params
-		MTL::GPUAddress fragment_texture_params = 0;     // [4] per-unit texture parameters
-		MTL::GPUAddress fragment_stipple = 0;            // [9] polygon-stipple rasteriser heap
-		MTL::GPUAddress fragment_blend = 0;              // [29] substituted FS push constant
+		MTL::GPUAddress fragment_constants = 0;      // [2] the flat fragment constant file
+		MTL::GPUAddress fragment_state = 0;          // [3] fragment context params
+		MTL::GPUAddress fragment_texture_params = 0; // [4] per-unit texture parameters
+		MTL::GPUAddress fragment_stipple = 0;        // [9] polygon-stipple rasteriser heap
+		MTL::GPUAddress fragment_blend = 0;          // [29] substituted FS push constant
 
 		// Texture units, at 12+id in each stage's table; the vertex range is the
 		// first four indices and the fragment range the next sixteen.
@@ -216,12 +216,12 @@ namespace mtl
 		// compact sampler arrays.  The interpreter has its own tables and its own
 		// binder caches, so it never touches the
 		// regular table's state.
-		bool bind_interpreter(MTL4::ArgumentTable* table, bool vertex_stage,
-			const argument_binds& binds, const interpreter_bindings& interpreter);
+		bool bind_interpreter(
+			MTL4::ArgumentTable* table, bool vertex_stage, const argument_binds& binds, const interpreter_bindings& interpreter);
 
 	private:
 		argument_binds m_bound[2];
-		bool m_has_bound[2] = { false, false };
+		bool m_has_bound[2] = {false, false};
 
 		std::array<MTL::GPUAddress, 2> m_interpreter_instructions{};
 		std::array<std::array<texture_bind, 16>, 2> m_interpreter_textures{};
@@ -233,6 +233,6 @@ namespace mtl
 		std::array<texture_bind, 2> m_interpreter_depth{};
 		std::array<bool, 2> m_interpreter_has_depth{};
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

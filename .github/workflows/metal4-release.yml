@@ -24,7 +24,6 @@ jobs:
     runs-on: macos-26
     env:
       CCACHE_DIR: /tmp/ccache_dir
-      KK_CACHE_DIR: /tmp/rpcs3-kosmickrisp
       QT_VER: '6.12.1'
       QT_VER_MAIN: '6'
       LLVM_COMPILER_VER: '23'

@@ -131,7 +131,7 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 			replace("BLIT_SAMPLER_SLOT", blit_sampler_slot);
 			return source;
 		}
-	}
+	} // namespace
 
 	void blit_pass::init(const device& dev, resource_manager& resources)
 	{
@@ -172,8 +172,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		m_depth_write = create_depth_stencil_state(m_device, depth_write);
 
 		// The combined variant also exports [[stencil]], which a replace stores.
-		depth_write.front = { rsx::comparison_function::always, rsx::stencil_op::keep,
-			rsx::stencil_op::keep, rsx::stencil_op::replace, 0xff, 0xff };
+		depth_write.front = {
+			rsx::comparison_function::always, rsx::stencil_op::keep, rsx::stencil_op::keep, rsx::stencil_op::replace, 0xff, 0xff};
 		depth_write.back = depth_write.front;
 		m_depth_stencil_write = create_depth_stencil_state(m_device, depth_write);
 
@@ -351,8 +351,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 
 		MTL4::LibraryFunctionDescriptor* fragment_function = MTL4::LibraryFunctionDescriptor::alloc()->init();
 		fragment_function->setLibrary(m_library);
-		fragment_function->setName(NS::String::string(
-			with_stencil ? "blit_depth_stencil_fragment" : "blit_depth_fragment", NS::UTF8StringEncoding));
+		fragment_function->setName(
+			NS::String::string(with_stencil ? "blit_depth_stencil_fragment" : "blit_depth_fragment", NS::UTF8StringEncoding));
 
 		MTL4::RenderPipelineDescriptor* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
 		descriptor->setVertexFunctionDescriptor(vertex_function);
@@ -379,8 +379,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		return state;
 	}
 
-	bool blit_pass::scale_depth_image(command_recorder& cmd, MTL::GPUAddress values,
-		MTL::Texture* src, MTL::Texture* dst, MTL::Texture* src_stencil)
+	bool blit_pass::scale_depth_image(
+		command_recorder& cmd, MTL::GPUAddress values, MTL::Texture* src, MTL::Texture* dst, MTL::Texture* src_stencil)
 	{
 		if (!m_library || !m_depth_write || !src || !dst || !values)
 		{
@@ -398,8 +398,7 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 			return false;
 		}
 
-		if (src->sampleCount() != 1 || dst->sampleCount() != 1 ||
-			src->pixelFormat() != format ||
+		if (src->sampleCount() != 1 || dst->sampleCount() != 1 || src->pixelFormat() != format ||
 			src->textureType() != MTL::TextureType2D || dst->textureType() != MTL::TextureType2D)
 		{
 			rsx_log.error("Metal 4: scaled depth blit declined an image pair it cannot address");
@@ -459,9 +458,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		return true;
 	}
 
-	void blit_pass::scale_image(command_recorder& cmd, MTL::GPUAddress values,
-		MTL::Texture* src, MTL::Texture* dst, const areai& dst_area, bool interpolate,
-		u32 level, u32 slice, u32 depth_plane)
+	void blit_pass::scale_image(command_recorder& cmd, MTL::GPUAddress values, MTL::Texture* src, MTL::Texture* dst, const areai& dst_area,
+		bool interpolate, u32 level, u32 slice, u32 depth_plane)
 	{
 		if (!m_library || !src || !dst || !values)
 		{
@@ -494,8 +492,7 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		// this covers the texture-cache route, which calls the pass directly.
 		if (is_depth_format(dst->pixelFormat()))
 		{
-			rsx_log.error("Metal 4: blit declined a depth destination (format %u)",
-				static_cast<u32>(dst->pixelFormat()));
+			rsx_log.error("Metal 4: blit declined a depth destination (format %u)", static_cast<u32>(dst->pixelFormat()));
 			return;
 		}
 
@@ -588,10 +585,9 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		cmd.close_encoder();
 	}
 
-	bool blitter::supports_transfer(const rsx::blit_src_info& src, const rsx::blit_dst_info& dst,
-		u8 src_surface_bpp, u8 dst_surface_bpp, bool src_is_depth, bool dst_is_depth,
-		bool is_copy_op, bool is_format_convert, bool is_graphics2d,
-		bool src_is_tiled, bool dst_is_tiled, bool use_null_region) const
+	bool blitter::supports_transfer(const rsx::blit_src_info& src, const rsx::blit_dst_info& dst, u8 src_surface_bpp, u8 dst_surface_bpp,
+		bool src_is_depth, bool dst_is_depth, bool is_copy_op, bool is_format_convert, bool is_graphics2d, bool src_is_tiled,
+		bool dst_is_tiled, bool use_null_region) const
 	{
 		// Without a pass there is no GPU route at all (init failed, or the backend
 		// is shutting down).
@@ -644,8 +640,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		return true;
 	}
 
-	void blitter::scale_image(command_recorder& cmd, MTL::Texture* src, MTL::Texture* dst,
-		areai src_area, areai dst_area, bool interpolate, u32 level, u32 slice, u32 depth_plane) const
+	void blitter::scale_image(command_recorder& cmd, MTL::Texture* src, MTL::Texture* dst, areai src_area, areai dst_area, bool interpolate,
+		u32 level, u32 slice, u32 depth_plane) const
 	{
 		if (!m_pass || !m_constants || !src || !dst)
 		{
@@ -672,8 +668,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		// The guest level comes from a u8, so the shift is clamped.
 		if (level >= dst->mipmapLevelCount())
 		{
-			rsx_log.error("Metal 4: blit request names mip level %u of a %llu-level image",
-				level, static_cast<unsigned long long>(dst->mipmapLevelCount()));
+			rsx_log.error("Metal 4: blit request names mip level %u of a %llu-level image", level,
+				static_cast<unsigned long long>(dst->mipmapLevelCount()));
 			return;
 		}
 
@@ -682,14 +678,13 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		const s32 dst_height = static_cast<s32>(std::max<u32>(1u, static_cast<u32>(dst->height()) >> level_shift));
 
 		const bool dst_3d = dst->textureType() == MTL::TextureType3D;
-		const u32 dst_planes = dst_3d
-			? std::max<u32>(static_cast<u32>(dst->depth()) >> level_shift, 1u)
-			: static_cast<u32>(dst->arrayLength());
+		const u32 dst_planes =
+			dst_3d ? std::max<u32>(static_cast<u32>(dst->depth()) >> level_shift, 1u) : static_cast<u32>(dst->arrayLength());
 
 		if ((dst_3d ? depth_plane : slice) >= dst_planes)
 		{
-			rsx_log.error("Metal 4: blit request names %s %u of an image with %u",
-				dst_3d ? "depth plane" : "array slice", dst_3d ? depth_plane : slice, dst_planes);
+			rsx_log.error("Metal 4: blit request names %s %u of an image with %u", dst_3d ? "depth plane" : "array slice",
+				dst_3d ? depth_plane : slice, dst_planes);
 			return;
 		}
 
@@ -737,8 +732,7 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		m_pass->scale_image(cmd, values, src, dst, dst_area, interpolate, level, slice, depth_plane);
 	}
 
-	bool blitter::scale_depth_image(command_recorder& cmd, MTL::Texture* src, MTL::Texture* dst,
-		MTL::Texture* src_stencil) const
+	bool blitter::scale_depth_image(command_recorder& cmd, MTL::Texture* src, MTL::Texture* dst, MTL::Texture* src_stencil) const
 	{
 		if (!m_pass || !m_constants || !src || !dst)
 		{
@@ -760,8 +754,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		return m_pass->scale_depth_image(cmd, values, src, dst, src_stencil);
 	}
 
-	texture* blitter::acquire_scratch(u32 width, u32 height, MTL::PixelFormat format,
-		const std::array<MTL::TextureSwizzle, 4>& layout) const
+	texture* blitter::acquire_scratch(
+		u32 width, u32 height, MTL::PixelFormat format, const std::array<MTL::TextureSwizzle, 4>& layout) const
 	{
 		const u64 serial = ++m_scratch_serial;
 
@@ -783,7 +777,10 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		if (m_scratch_images.size() >= max_scratch_images)
 		{
 			const auto oldest = std::min_element(m_scratch_images.begin(), m_scratch_images.end(),
-				[](const scratch_image& a, const scratch_image& b) { return a.serial < b.serial; });
+				[](const scratch_image& a, const scratch_image& b)
+				{
+					return a.serial < b.serial;
+				});
 
 			if (oldest != m_scratch_images.end())
 			{
@@ -840,8 +837,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 		m_scratch_images.clear();
 	}
 
-	void blitter::scale_image(command_recorder& cmd, texture* src, texture* dst,
-		areai src_area, areai dst_area, bool interpolate, const rsx::typeless_xfer& xfer) const
+	void blitter::scale_image(command_recorder& cmd, texture* src, texture* dst, areai src_area, areai dst_area, bool interpolate,
+		const rsx::typeless_xfer& xfer) const
 	{
 		if (!src || !dst)
 		{
@@ -898,9 +895,7 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 			// The pass samples one single-sample 2D image.  The checks in the pass
 			// would reject anything else after the copy had already run, so reject
 			// it here before allocating.
-			if (src_image->sampleCount() != 1 ||
-				src_image->textureType() != MTL::TextureType2D ||
-				src_image->arrayLength() != 1)
+			if (src_image->sampleCount() != 1 || src_image->textureType() != MTL::TextureType2D || src_image->arrayLength() != 1)
 			{
 				rsx_log.error("Metal 4: in-place blit declined a source that is not a single 2D image");
 				return;
@@ -911,9 +906,7 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 			const s32 sy0 = std::min(src_area.y1, src_area.y2);
 			const s32 sy1 = std::max(src_area.y1, src_area.y2);
 
-			if (sx0 < 0 || sy0 < 0 ||
-				sx1 > static_cast<s32>(src_image->width()) ||
-				sy1 > static_cast<s32>(src_image->height()))
+			if (sx0 < 0 || sy0 < 0 || sx1 > static_cast<s32>(src_image->width()) || sy1 > static_cast<s32>(src_image->height()))
 			{
 				rsx_log.error("Metal 4: in-place blit request does not fit the source image");
 				return;
@@ -932,8 +925,7 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 			// blit does not add and remove a texture from the residency set on every
 			// draw. The view carries the source's channel map, so the staged
 			// copy samples the guest channels the unit asked for.
-			texture* staging_image = acquire_scratch(copy_width, copy_height,
-				source->pixel_format(), src->get_native_component_layout());
+			texture* staging_image = acquire_scratch(copy_width, copy_height, source->pixel_format(), src->get_native_component_layout());
 
 			if (!staging_image)
 			{
@@ -953,10 +945,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 
 			// Copy the normalised region, so the rebased rectangle below can keep
 			// the direction of the transfer in its signed extent.
-			encoder->copyFromTexture(src_image, 0, 0,
-				MTL::Origin::Make(sx0, sy0, 0),
-				MTL::Size::Make(copy_width, copy_height, 1),
-				image, 0, 0, MTL::Origin::Make(0, 0, 0));
+			encoder->copyFromTexture(src_image, 0, 0, MTL::Origin::Make(sx0, sy0, 0), MTL::Size::Make(copy_width, copy_height, 1), image, 0,
+				0, MTL::Origin::Make(0, 0, 0));
 
 			texture* staged = staging_image->get_view(rsx::default_remap_vector);
 
@@ -968,13 +958,8 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 
 			const s32 width = static_cast<s32>(copy_width);
 			const s32 height = static_cast<s32>(copy_height);
-			const areai staged_area =
-			{
-				src_area.x1 <= src_area.x2 ? 0 : width,
-				src_area.y1 <= src_area.y2 ? 0 : height,
-				src_area.x1 <= src_area.x2 ? width : 0,
-				src_area.y1 <= src_area.y2 ? height : 0
-			};
+			const areai staged_area = {src_area.x1 <= src_area.x2 ? 0 : width, src_area.y1 <= src_area.y2 ? 0 : height,
+				src_area.x1 <= src_area.x2 ? width : 0, src_area.y1 <= src_area.y2 ? height : 0};
 
 			scale_image(cmd, staged->value(), dst->value(), staged_area, dst_area, interpolate);
 			return;
@@ -982,6 +967,6 @@ fragment blit_depth_stencil_output blit_depth_stencil_fragment(
 
 		scale_image(cmd, source->value(), dst->value(), src_area, dst_area, interpolate);
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

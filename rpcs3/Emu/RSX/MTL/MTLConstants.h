@@ -156,6 +156,7 @@ namespace mtl
 		// is larger (the padded vec4 tail of blend_values) names it explicitly so a
 		// future field cannot silently change the stride.
 		static_assert(sizeof(T) == ShaderStride, "C++ block and MSL block strides differ");
+
 	public:
 		void init(resource_manager& resources, u64 capacity)
 		{
@@ -234,21 +235,45 @@ namespace mtl
 			return block;
 		}
 
-		u32 index() const { return m_last; }
-		bool valid() const { return m_buffer != nullptr; }
-		MTL::GPUAddress address() const { return m_buffer ? m_buffer->gpuAddress() : 0; }
+		u32 index() const
+		{
+			return m_last;
+		}
+		bool valid() const
+		{
+			return m_buffer != nullptr;
+		}
+		MTL::GPUAddress address() const
+		{
+			return m_buffer ? m_buffer->gpuAddress() : 0;
+		}
 
 		// The block a previously returned index names, for a caller that latched
 		// the index instead of the pointer.
-		T* at(u32 index) { return m_buffer ? static_cast<T*>(m_buffer->contents()) + index : nullptr; }
+		T* at(u32 index)
+		{
+			return m_buffer ? static_cast<T*>(m_buffer->contents()) + index : nullptr;
+		}
 
-		u64 used() const { return m_count; }
-		u64 capacity() const { return m_capacity; }
-		const std::vector<MTL::Buffer*>& retired() const { return m_retired; }
+		u64 used() const
+		{
+			return m_count;
+		}
+		u64 capacity() const
+		{
+			return m_capacity;
+		}
+		const std::vector<MTL::Buffer*>& retired() const
+		{
+			return m_retired;
+		}
 
 		// The address of one block.  A block the shader reads at offset zero (a
 		// substituted push constant) is bound here, not at the ring base.
-		MTL::GPUAddress address_of(u32 index) const { return m_buffer ? m_buffer->gpuAddress() + (index * sizeof(T)) : 0; }
+		MTL::GPUAddress address_of(u32 index) const
+		{
+			return m_buffer ? m_buffer->gpuAddress() + (index * sizeof(T)) : 0;
+		}
 
 
 	private:
@@ -280,10 +305,10 @@ namespace mtl
 
 		if (count <= capacity && aligned_size <= capacity - count)
 		{
-			return { count, count + aligned_size, capacity, false };
+			return {count, count + aligned_size, capacity, false};
 		}
 
-		return { 0, aligned_size, std::max(capacity, aligned_size), true };
+		return {0, aligned_size, std::max(capacity, aligned_size), true};
 	}
 
 	// One vertex stream.  The shader byte-addresses the stream, so it is bound as an
@@ -303,13 +328,31 @@ namespace mtl
 		// grow; the caller skips the draw.
 		void* alloc(u64 size, u32& offset);
 
-		bool valid() const { return m_buffer != nullptr && m_view != nullptr; }
-		MTL::ResourceID resource_id() const { return m_view ? m_view->gpuResourceID() : MTL::ResourceID{}; }
+		bool valid() const
+		{
+			return m_buffer != nullptr && m_view != nullptr;
+		}
+		MTL::ResourceID resource_id() const
+		{
+			return m_view ? m_view->gpuResourceID() : MTL::ResourceID{};
+		}
 
-		u64 used() const { return m_count; }
-		u64 capacity() const { return m_capacity; }
-		const std::vector<MTL::Buffer*>& retired() const { return m_retired; }
-		u32 generation() const { return m_generation; }
+		u64 used() const
+		{
+			return m_count;
+		}
+		u64 capacity() const
+		{
+			return m_capacity;
+		}
+		const std::vector<MTL::Buffer*>& retired() const
+		{
+			return m_retired;
+		}
+		u32 generation() const
+		{
+			return m_generation;
+		}
 
 	private:
 		resource_manager* m_resources = nullptr;
@@ -337,16 +380,40 @@ namespace mtl
 		// blocks need a stronger alignment than the index data.
 		void* alloc(u64 size, u32& offset, u64 alignment = 4);
 
-		bool valid() const { return m_buffer != nullptr; }
-		MTL::GPUAddress address() const { return m_buffer ? m_buffer->gpuAddress() : 0; }
-		MTL::GPUAddress address_of(u32 offset) const { return address() + offset; }
+		bool valid() const
+		{
+			return m_buffer != nullptr;
+		}
+		MTL::GPUAddress address() const
+		{
+			return m_buffer ? m_buffer->gpuAddress() : 0;
+		}
+		MTL::GPUAddress address_of(u32 offset) const
+		{
+			return address() + offset;
+		}
 		// The buffer a reservation names, so a GPU fill can bind it.
-		MTL::Buffer* buffer() const { return m_buffer; }
+		MTL::Buffer* buffer() const
+		{
+			return m_buffer;
+		}
 
-		u64 used() const { return m_count; }
-		u64 capacity() const { return m_capacity; }
-		const std::vector<MTL::Buffer*>& retired() const { return m_retired; }
-		u32 generation() const { return m_generation; }
+		u64 used() const
+		{
+			return m_count;
+		}
+		u64 capacity() const
+		{
+			return m_capacity;
+		}
+		const std::vector<MTL::Buffer*>& retired() const
+		{
+			return m_retired;
+		}
+		u32 generation() const
+		{
+			return m_generation;
+		}
 
 	private:
 		resource_manager* m_resources = nullptr;
@@ -396,44 +463,140 @@ namespace mtl
 		void shutdown();
 		void begin_frame(u32 slot);
 
-		vertex_context* alloc_vertex_context() { return m_sets[m_slot].vertex_context.alloc(); }
-		draw_parameters* alloc_draw_parameters() { return m_sets[m_slot].draw_parameters.alloc(); }
-		fragment_context* alloc_fragment_context() { return m_sets[m_slot].fragment_context.alloc(); }
-		sampler_info* alloc_sampler_info() { return m_sets[m_slot].sampler_info.alloc(sampler_info_count); }
-		vec4_block* alloc_stipple() { return m_sets[m_slot].stipple.alloc(stipple_block_count); }
-		blend_values* alloc_blend_values() { return m_sets[m_slot].blend_values.alloc(); }
-		u32* alloc_vertex_draw_params() { return m_sets[m_slot].vertex_draw_params.alloc(); }
-		vec4_block* alloc_fragment_constants(u32 vec4_count) { return m_sets[m_slot].fragment_constants.alloc(vec4_count); }
-		vec4_block* alloc_transform_constants() { return m_sets[m_slot].transform_constants.alloc(vertex_constant_count); }
-		vec4_block* alloc_instancing_constants(u32 vec4_count) { return m_sets[m_slot].instancing_constants.alloc(vec4_count); }
-		s32* alloc_instancing_lookup(u32 count) { return m_sets[m_slot].instancing_lookup.alloc(count); }
+		vertex_context* alloc_vertex_context()
+		{
+			return m_sets[m_slot].vertex_context.alloc();
+		}
+		draw_parameters* alloc_draw_parameters()
+		{
+			return m_sets[m_slot].draw_parameters.alloc();
+		}
+		fragment_context* alloc_fragment_context()
+		{
+			return m_sets[m_slot].fragment_context.alloc();
+		}
+		sampler_info* alloc_sampler_info()
+		{
+			return m_sets[m_slot].sampler_info.alloc(sampler_info_count);
+		}
+		vec4_block* alloc_stipple()
+		{
+			return m_sets[m_slot].stipple.alloc(stipple_block_count);
+		}
+		blend_values* alloc_blend_values()
+		{
+			return m_sets[m_slot].blend_values.alloc();
+		}
+		u32* alloc_vertex_draw_params()
+		{
+			return m_sets[m_slot].vertex_draw_params.alloc();
+		}
+		vec4_block* alloc_fragment_constants(u32 vec4_count)
+		{
+			return m_sets[m_slot].fragment_constants.alloc(vec4_count);
+		}
+		vec4_block* alloc_transform_constants()
+		{
+			return m_sets[m_slot].transform_constants.alloc(vertex_constant_count);
+		}
+		vec4_block* alloc_instancing_constants(u32 vec4_count)
+		{
+			return m_sets[m_slot].instancing_constants.alloc(vec4_count);
+		}
+		s32* alloc_instancing_lookup(u32 count)
+		{
+			return m_sets[m_slot].instancing_lookup.alloc(count);
+		}
 
 
-		u32 vertex_context_index() const { return m_sets[m_slot].vertex_context.index(); }
-		u32 draw_parameters_index() const { return m_sets[m_slot].draw_parameters.index(); }
-		u32 fragment_context_index() const { return m_sets[m_slot].fragment_context.index(); }
-		u32 sampler_info_index() const { return m_sets[m_slot].sampler_info.index(); }
-		u32 stipple_index() const { return m_sets[m_slot].stipple.index(); }
+		u32 vertex_context_index() const
+		{
+			return m_sets[m_slot].vertex_context.index();
+		}
+		u32 draw_parameters_index() const
+		{
+			return m_sets[m_slot].draw_parameters.index();
+		}
+		u32 fragment_context_index() const
+		{
+			return m_sets[m_slot].fragment_context.index();
+		}
+		u32 sampler_info_index() const
+		{
+			return m_sets[m_slot].sampler_info.index();
+		}
+		u32 stipple_index() const
+		{
+			return m_sets[m_slot].stipple.index();
+		}
 
 		// The latched blocks of a draw whose state group did not change.
-		vertex_context* vertex_context_block(u32 index) { return m_sets[m_slot].vertex_context.at(index); }
-		fragment_context* fragment_context_block(u32 index) { return m_sets[m_slot].fragment_context.at(index); }
-		sampler_info* sampler_info_block(u32 index) { return m_sets[m_slot].sampler_info.at(index); }
-		vec4_block* stipple_block(u32 index) { return m_sets[m_slot].stipple.at(index); }
-		u32 fragment_constants_index() const { return m_sets[m_slot].fragment_constants.index(); }
-		u32 transform_constants_index() const { return m_sets[m_slot].transform_constants.index(); }
+		vertex_context* vertex_context_block(u32 index)
+		{
+			return m_sets[m_slot].vertex_context.at(index);
+		}
+		fragment_context* fragment_context_block(u32 index)
+		{
+			return m_sets[m_slot].fragment_context.at(index);
+		}
+		sampler_info* sampler_info_block(u32 index)
+		{
+			return m_sets[m_slot].sampler_info.at(index);
+		}
+		vec4_block* stipple_block(u32 index)
+		{
+			return m_sets[m_slot].stipple.at(index);
+		}
+		u32 fragment_constants_index() const
+		{
+			return m_sets[m_slot].fragment_constants.index();
+		}
+		u32 transform_constants_index() const
+		{
+			return m_sets[m_slot].transform_constants.index();
+		}
 
 		// A shader cannot offset these, so they are bound by address.
-		MTL::GPUAddress vertex_context_address() const { return m_sets[m_slot].vertex_context.address(); }
-		MTL::GPUAddress draw_parameters_address() const { return m_sets[m_slot].draw_parameters.address(); }
-		MTL::GPUAddress fragment_context_address() const { return m_sets[m_slot].fragment_context.address(); }
-		MTL::GPUAddress sampler_info_address() const { return m_sets[m_slot].sampler_info.address(); }
-		MTL::GPUAddress stipple_address() const { return m_sets[m_slot].stipple.address(); }
-		MTL::GPUAddress fragment_constants_address() const { return m_sets[m_slot].fragment_constants.address(); }
-		MTL::GPUAddress vertex_constants_address() const { return m_sets[m_slot].transform_constants.address(); }
-		MTL::GPUAddress instancing_constants_address() const { return m_sets[m_slot].instancing_constants.address(); }
-		MTL::GPUAddress instancing_lookup_address() const { return m_sets[m_slot].instancing_lookup.address(); }
-		MTL::GPUAddress blend_values_address() const { return m_sets[m_slot].blend_values.address(); }
+		MTL::GPUAddress vertex_context_address() const
+		{
+			return m_sets[m_slot].vertex_context.address();
+		}
+		MTL::GPUAddress draw_parameters_address() const
+		{
+			return m_sets[m_slot].draw_parameters.address();
+		}
+		MTL::GPUAddress fragment_context_address() const
+		{
+			return m_sets[m_slot].fragment_context.address();
+		}
+		MTL::GPUAddress sampler_info_address() const
+		{
+			return m_sets[m_slot].sampler_info.address();
+		}
+		MTL::GPUAddress stipple_address() const
+		{
+			return m_sets[m_slot].stipple.address();
+		}
+		MTL::GPUAddress fragment_constants_address() const
+		{
+			return m_sets[m_slot].fragment_constants.address();
+		}
+		MTL::GPUAddress vertex_constants_address() const
+		{
+			return m_sets[m_slot].transform_constants.address();
+		}
+		MTL::GPUAddress instancing_constants_address() const
+		{
+			return m_sets[m_slot].instancing_constants.address();
+		}
+		MTL::GPUAddress instancing_lookup_address() const
+		{
+			return m_sets[m_slot].instancing_lookup.address();
+		}
+		MTL::GPUAddress blend_values_address() const
+		{
+			return m_sets[m_slot].blend_values.address();
+		}
 
 		// Pack one fill's values and return the address of its block, because the
 		// fill shader reads the block at offset zero.
@@ -469,17 +632,44 @@ namespace mtl
 
 		// A substituted push constant is read at offset zero, so it is bound at its
 		// own block, not at the ring base.
-		MTL::GPUAddress blend_values_block_address() const { return m_sets[m_slot].blend_values.address_of(m_sets[m_slot].blend_values.index()); }
-		MTL::GPUAddress vertex_draw_params_block_address() const { return m_sets[m_slot].vertex_draw_params.address_of(m_sets[m_slot].vertex_draw_params.index()); }
+		MTL::GPUAddress blend_values_block_address() const
+		{
+			return m_sets[m_slot].blend_values.address_of(m_sets[m_slot].blend_values.index());
+		}
+		MTL::GPUAddress vertex_draw_params_block_address() const
+		{
+			return m_sets[m_slot].vertex_draw_params.address_of(m_sets[m_slot].vertex_draw_params.index());
+		}
 
-		stream_ring& persistent_stream() { return m_streams[m_slot].persistent; }
-		stream_ring& volatile_stream() { return m_streams[m_slot].volatile_stream; }
-		byte_ring& index_ring() { return m_streams[m_slot].index; }
-		byte_ring& instruction_ring() { return m_streams[m_slot].instructions; }
-		byte_ring& overlay_vertex_ring() { return m_streams[m_slot].overlay_vertices; }
-		byte_ring& overlay_uniform_ring() { return m_streams[m_slot].overlay_uniforms; }
+		stream_ring& persistent_stream()
+		{
+			return m_streams[m_slot].persistent;
+		}
+		stream_ring& volatile_stream()
+		{
+			return m_streams[m_slot].volatile_stream;
+		}
+		byte_ring& index_ring()
+		{
+			return m_streams[m_slot].index;
+		}
+		byte_ring& instruction_ring()
+		{
+			return m_streams[m_slot].instructions;
+		}
+		byte_ring& overlay_vertex_ring()
+		{
+			return m_streams[m_slot].overlay_vertices;
+		}
+		byte_ring& overlay_uniform_ring()
+		{
+			return m_streams[m_slot].overlay_uniforms;
+		}
 
-		bool valid() const { return m_sets[m_slot].vertex_context.valid(); }
+		bool valid() const
+		{
+			return m_sets[m_slot].vertex_context.valid();
+		}
 
 
 	private:
@@ -516,6 +706,6 @@ namespace mtl
 		u32 m_slot = 0;
 
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

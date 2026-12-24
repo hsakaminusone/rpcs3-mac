@@ -115,8 +115,7 @@ namespace mtl
 		bool note_loss() noexcept
 		{
 			device_state expected = device_state::running;
-			return m_state.compare_exchange_strong(expected, device_state::lost,
-				std::memory_order_acq_rel, std::memory_order_acquire);
+			return m_state.compare_exchange_strong(expected, device_state::lost, std::memory_order_acq_rel, std::memory_order_acquire);
 		}
 
 		// Start the CPU-only teardown.  Accepted from running or lost; refused
@@ -127,8 +126,7 @@ namespace mtl
 
 			while (expected == device_state::running || expected == device_state::lost)
 			{
-				if (m_state.compare_exchange_weak(expected, device_state::draining,
-					std::memory_order_acq_rel, std::memory_order_acquire))
+				if (m_state.compare_exchange_weak(expected, device_state::draining, std::memory_order_acq_rel, std::memory_order_acquire))
 				{
 					return true;
 				}
@@ -142,8 +140,7 @@ namespace mtl
 		bool note_replaced() noexcept
 		{
 			device_state expected = device_state::draining;
-			return m_state.compare_exchange_strong(expected, device_state::replaced,
-				std::memory_order_acq_rel, std::memory_order_acquire);
+			return m_state.compare_exchange_strong(expected, device_state::replaced, std::memory_order_acq_rel, std::memory_order_acquire);
 		}
 
 		// A fresh device after a failed init or a reset of the renderer.
@@ -155,6 +152,6 @@ namespace mtl
 	private:
 		std::atomic<device_state> m_state = device_state::running;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

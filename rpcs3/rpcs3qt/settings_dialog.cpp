@@ -1518,35 +1518,38 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 		m_emu_settings->SetSetting(emu_settings_type::MFCCommandsShuffling, str);
 	});
 
-	EnhanceCheckBox(emu_settings_type::DisableMSLFastMath, ui->disableMslFastMath, tooltips.settings.disable_msl_fast_math);
 	EnhanceCheckBox(emu_settings_type::MetalInvariance, ui->metalInvariance, tooltips.settings.metal_invariance);
 	EnhanceCheckBox(emu_settings_type::MetalClipDistanceEmulation, ui->metalClipDistanceEmulation, tooltips.settings.metal_clip_distance_emulation);
 	EnhanceComboBox(emu_settings_type::MetalMathMode, ui->metalMathMode, tooltips.settings.metal_math_mode);
 
-	// Disabling fast math forces Safe at compile time, so the mode combo cannot
-	// change the generated shader while it is checked; grey it out rather than
-	// let it show a value the compiler ignores (R3-27).
-	connect(ui->disableMslFastMath, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state)
-	{
-		ui->metalMathMode->setEnabled(state == Qt::Unchecked);
-	});
-	ui->metalMathMode->setEnabled(ui->disableMslFastMath->checkState() == Qt::Unchecked);
 	EnhanceCheckBox(emu_settings_type::MetalPipelineArchive, ui->metalPipelineArchive, tooltips.settings.metal_pipeline_archive);
-	EnhanceCheckBox(emu_settings_type::MetalDiagnostics, ui->metalDiagnostics, tooltips.settings.metal_diagnostics);
 	m_emu_settings->EnhanceSpinBox(ui->metalFramesInFlight, emu_settings_type::MetalFramesInFlight);
 	SubscribeTooltip(ui->metalFramesInFlight, tooltips.settings.metal_frames_in_flight);
-	m_emu_settings->EnhanceSpinBox(ui->metalMemoryBudget, emu_settings_type::MetalMemoryBudget, {}, tr(" MB"));
-	SubscribeTooltip(ui->metalMemoryBudget, tooltips.settings.metal_memory_budget);
+	m_emu_settings->EnhanceSpinBox(ui->gpuMemoryLimit, emu_settings_type::GpuMemoryLimit, {}, tr(" MB"));
+	SubscribeTooltip(ui->gpuMemoryLimit, tooltips.settings.gpu_memory_limit);
+	EnhanceCheckBox(emu_settings_type::MetalLayerOpaque, ui->metalLayerOpaque, tooltips.settings.metal_layer_opaque);
+	m_emu_settings->EnhanceSpinBox(ui->metalInterpreterStepLimit, emu_settings_type::MetalInterpreterStepLimit);
+	SubscribeTooltip(ui->metalInterpreterStepLimit, tooltips.settings.metal_interpreter_step_limit);
+	m_emu_settings->EnhanceSpinBox(ui->metalDisableWorkarounds, emu_settings_type::MetalDisableWorkarounds);
+	SubscribeTooltip(ui->metalDisableWorkarounds, tooltips.settings.metal_disable_workarounds);
+	m_emu_settings->EnhanceSpinBox(ui->metalUploadRingCap, emu_settings_type::MetalUploadRingCap, {}, tr(" MB"));
+	SubscribeTooltip(ui->metalUploadRingCap, tooltips.settings.metal_upload_ring_cap);
+	m_emu_settings->EnhanceSpinBox(ui->metalUploadRingPresize, emu_settings_type::MetalUploadRingPresize, {}, tr(" MB"));
+	SubscribeTooltip(ui->metalUploadRingPresize, tooltips.settings.metal_upload_ring_presize);
 #ifndef __APPLE__
-	ui->disableMslFastMath->setVisible(false);
 	ui->metalInvariance->setVisible(false);
 	ui->metalClipDistanceEmulation->setVisible(false);
 	ui->metalMathModeGroup->setVisible(false);
 	ui->metalPipelineGroup->setVisible(false);
 	ui->metalFramesInFlightGroup->setVisible(false);
-	ui->metalMemoryBudgetGroup->setVisible(false);
-	ui->metalDiagnosticsGroup->setVisible(false);
+	ui->metalDeveloperGroup->setVisible(false);
 #endif
+	if (!m_gui_settings->GetValue(gui::m_showDebugTab).toBool())
+	{
+		ui->metalInvariance->setVisible(false);
+		ui->metalPipelineGroup->setVisible(false);
+		ui->metalDeveloperGroup->setVisible(false);
+	}
 
 	EnhanceCheckBox(emu_settings_type::DisableAsyncHostMM, ui->disableAsyncHostMM, tooltips.settings.disable_async_host_mm);
 	EnhanceCheckBox(emu_settings_type::DisableSpinOptimization, ui->disableSpinOptimization, tooltips.settings.disable_spin_optimization);

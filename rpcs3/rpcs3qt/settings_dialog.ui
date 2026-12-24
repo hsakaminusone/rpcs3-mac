@@ -2965,13 +2965,6 @@
                    </widget>
                   </item>
                   <item>
-                   <widget class="QCheckBox" name="disableMslFastMath">
-                    <property name="text">
-                     <string>Disable MSL Fast Math</string>
-                    </property>
-                   </widget>
-                  </item>
-                  <item>
                    <widget class="QCheckBox" name="metalInvariance">
                     <property name="text">
                      <string>Preserve Vertex Invariance</string>
@@ -3026,29 +3019,69 @@
                    </widget>
                   </item>
                   <item>
-                   <widget class="QGroupBox" name="metalMemoryBudgetGroup">
+                   <widget class="QGroupBox" name="metalDeveloperGroup">
                     <property name="title">
-                     <string>Metal Memory Budget</string>
+                     <string>Metal Developer Options</string>
                     </property>
-                    <layout class="QVBoxLayout" name="metalMemoryBudgetGroup_layout">
-                     <item>
-                      <widget class="QSpinBox" name="metalMemoryBudget"/>
+                    <layout class="QFormLayout" name="metalDeveloperGroup_layout">
+                     <item row="0" column="0">
+                      <widget class="QLabel" name="metalInterpreterStepLimitLabel">
+                       <property name="text">
+                        <string>Interpreter Step Limit</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item row="0" column="1">
+                      <widget class="QSpinBox" name="metalInterpreterStepLimit"/>
+                     </item>
+                     <item row="1" column="0">
+                      <widget class="QLabel" name="metalDisableWorkaroundsLabel">
+                       <property name="text">
+                        <string>Disable Workarounds</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item row="1" column="1">
+                      <widget class="QSpinBox" name="metalDisableWorkarounds"/>
+                     </item>
+                     <item row="2" column="0">
+                      <widget class="QLabel" name="metalUploadRingCapLabel">
+                       <property name="text">
+                        <string>Upload Ring Cap</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item row="2" column="1">
+                      <widget class="QSpinBox" name="metalUploadRingCap"/>
+                     </item>
+                     <item row="3" column="0">
+                      <widget class="QLabel" name="metalUploadRingPresizeLabel">
+                       <property name="text">
+                        <string>Upload Ring Pre-size</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item row="3" column="1">
+                      <widget class="QSpinBox" name="metalUploadRingPresize"/>
+                     </item>
+                     <item row="4" column="0" colspan="2">
+                      <widget class="QCheckBox" name="metalLayerOpaque">
+                       <property name="text">
+                        <string>Opaque Present Layer</string>
+                       </property>
+                      </widget>
                      </item>
                     </layout>
                    </widget>
                   </item>
                   <item>
-                   <widget class="QGroupBox" name="metalDiagnosticsGroup">
+                   <widget class="QGroupBox" name="gpuMemoryLimitGroup">
                     <property name="title">
-                     <string>Metal Diagnostics</string>
+                     <string>GPU Memory Limit</string>
                     </property>
-                    <layout class="QVBoxLayout" name="metalDiagnosticsGroup_layout">
+                    <layout class="QVBoxLayout" name="gpuMemoryLimitGroup_layout">
                      <item>
-                      <widget class="QCheckBox" name="metalDiagnostics">
-                       <property name="text">
-                        <string>Show Overlay And Stats</string>
-                       </property>
-                      </widget>
+                      <widget class="QSpinBox" name="gpuMemoryLimit"/>
                      </item>
                     </layout>
                    </widget>

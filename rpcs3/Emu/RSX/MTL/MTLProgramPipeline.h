@@ -153,7 +153,10 @@ namespace mtl
 		// The async library state machine.  begin is called under the registry
 		// mutex; finish is called by the Metal completion handler.  Each forwards
 		// to the slot, which the handler holds for its own lifetime.
-		const std::shared_ptr<library_slot>& library_control() const noexcept { return m_library_slot; }
+		const std::shared_ptr<library_slot>& library_control() const noexcept
+		{
+			return m_library_slot;
+		}
 
 		u64 begin_library_compile() const;
 		void finish_library_compile(MTL::Library* library, NS::Error* error, u64 generation) const;
@@ -166,8 +169,14 @@ namespace mtl
 		// A job holds its programs without owning them, because the program
 		// cache stores them by value.  The count turns a future eviction into a
 		// loud assertion instead of a use-after-free in a completion handler.
-		void add_job_ref() const { m_job_refs.fetch_add(1, std::memory_order_acq_rel); }
-		void release_job_ref() const { m_job_refs.fetch_sub(1, std::memory_order_acq_rel); }
+		void add_job_ref() const
+		{
+			m_job_refs.fetch_add(1, std::memory_order_acq_rel);
+		}
+		void release_job_ref() const
+		{
+			m_job_refs.fetch_sub(1, std::memory_order_acq_rel);
+		}
 
 		// Create the library once.  One MTL4::Compiler per device (concurrent
 		// compilers corrupt the heap on older macOS).  `ensure_library` waits for an in-flight async compile, so the
@@ -266,20 +275,34 @@ namespace mtl
 
 		// The device gates the flexible path on its init probe.  A disabled cache
 		// counts full compiles but never builds or caches a body.
-		void set_enabled(bool enabled) noexcept { m_enabled.store(enabled, std::memory_order_release); }
-		bool enabled() const noexcept { return m_enabled.load(std::memory_order_acquire); }
+		void set_enabled(bool enabled) noexcept
+		{
+			m_enabled.store(enabled, std::memory_order_release);
+		}
+		bool enabled() const noexcept
+		{
+			return m_enabled.load(std::memory_order_acquire);
+		}
 
 		// Return the body for `key`, compiling it through `build` only once.
 		// The returned state is owned by this cache and stays valid for its
 		// lifetime.  Null means the body could not be built (or its compile
 		// already failed), so the caller must fall back to a full pipeline.
-		MTL::RenderPipelineState* get_or_build(const pipeline_body_key& key,
-			const std::function<MTL::RenderPipelineState*()>& build);
+		MTL::RenderPipelineState* get_or_build(const pipeline_body_key& key, const std::function<MTL::RenderPipelineState*()>& build);
 
 		void note_specialization_failure(const pipeline_body_key& key, const char* message);
-		void note_specialized() noexcept { m_specializations.fetch_add(1, std::memory_order_relaxed); }
-		void note_full_compile() noexcept { m_full_compiles.fetch_add(1, std::memory_order_relaxed); }
-		void note_fallback() noexcept { m_fallbacks.fetch_add(1, std::memory_order_relaxed); }
+		void note_specialized() noexcept
+		{
+			m_specializations.fetch_add(1, std::memory_order_relaxed);
+		}
+		void note_full_compile() noexcept
+		{
+			m_full_compiles.fetch_add(1, std::memory_order_relaxed);
+		}
+		void note_fallback() noexcept
+		{
+			m_fallbacks.fetch_add(1, std::memory_order_relaxed);
+		}
 
 		stats snapshot() const noexcept;
 
@@ -357,16 +380,12 @@ namespace mtl
 		// retire after a timeout, and the pool grows again when work arrives.
 		void set_worker_count(u32 count);
 
-		bool submit(const vertex_program& vertex,
-			const fragment_program& fragment,
-			const pipeline_properties& properties,
-			const shader_context& context,
-			std::function<pipeline* (std::unique_ptr<pipeline>&)> callback);
+		bool submit(const vertex_program& vertex, const fragment_program& fragment, const pipeline_properties& properties,
+			const shader_context& context, std::function<pipeline*(std::unique_ptr<pipeline>&)> callback);
 
 		void advance();
-		bool wait_for_idle(std::chrono::milliseconds timeout,
-			const std::function<void(u32, u32)>& progress,
-			const std::function<bool()>& stop = {});
+		bool wait_for_idle(
+			std::chrono::milliseconds timeout, const std::function<void(u32, u32)>& progress, const std::function<bool()>& stop = {});
 		bool shutdown();
 
 		// True when no job is queued or in flight.  A rotation may retire a
@@ -384,8 +403,7 @@ namespace mtl
 		// real-pipeline links; the pool's workers call the compiler directly, which
 		// relies on the device's concurrent-compilation support.
 		bool enqueue_compile(std::function<void()>&& compile);
-		bool permanently_failed(u32 vertex_id, u32 fragment_id,
-			const pipeline_properties& properties) const;
+		bool permanently_failed(u32 vertex_id, u32 fragment_id, const pipeline_properties& properties) const;
 
 	private:
 		struct key
@@ -396,14 +414,16 @@ namespace mtl
 
 			bool operator==(const key& other) const
 			{
-				return vertex_id == other.vertex_id && fragment_id == other.fragment_id &&
-					properties == other.properties;
+				return vertex_id == other.vertex_id && fragment_id == other.fragment_id && properties == other.properties;
 			}
 		};
 
 		struct key_equal
 		{
-			bool operator()(const key& a, const key& b) const { return a == b; }
+			bool operator()(const key& a, const key& b) const
+			{
+				return a == b;
+			}
 		};
 
 		struct key_hash
@@ -422,7 +442,10 @@ namespace mtl
 
 				using seed_t = std::conditional_t<(sizeof(void*) == 8), base, unsigned>;
 				seed_t hash = 0xcbf29ce484222325ull;
-				const auto mix = [&hash](seed_t part) { hash = (hash ^ part) * 0x100000001b3ull; };
+				const auto mix = [&hash](seed_t part)
+				{
+					hash = (hash ^ part) * 0x100000001b3ull;
+				};
 
 				mix(value.vertex_id);
 				mix(value.fragment_id);
@@ -488,7 +511,7 @@ namespace mtl
 			const vertex_program* vertex = nullptr;
 			const fragment_program* fragment = nullptr;
 			shader_context context;
-			std::function<pipeline* (std::unique_ptr<pipeline>&)> callback;
+			std::function<pipeline*(std::unique_ptr<pipeline>&)> callback;
 			std::atomic<job_phase> phase{job_phase::libraries};
 			MTL::RenderPipelineState* state = nullptr;
 			char error[256]{};
@@ -571,27 +594,20 @@ namespace mtl
 
 		// Mask the write mask by the fragment program's live colour outputs, so an
 		// unwritten attachment cannot be written.
-		static void validate_pipeline_properties(const vertex_program_type& vertex, const fragment_program_type& fragment, pipeline_properties& properties);
+		static void validate_pipeline_properties(
+			const vertex_program_type& vertex, const fragment_program_type& fragment, pipeline_properties& properties);
 
 		// Assemble the MTL4::RenderPipelineDescriptor and link it.  The
 		// `compile_async` flag and the callback match the shared cache contract
 		//
-		static pipeline_type* build_pipeline(
-			const vertex_program_type& vertex,
-			const fragment_program_type& fragment,
-			const pipeline_properties& properties,
-			bool compile_async,
-			std::function<pipeline_type*(pipeline_storage_type&)> callback,
+		static pipeline_type* build_pipeline(const vertex_program_type& vertex, const fragment_program_type& fragment,
+			const pipeline_properties& properties, bool compile_async, std::function<pipeline_type*(pipeline_storage_type&)> callback,
 			const ExtraData& extra);
 
 		// The synchronous body.  It is kept for the preload and for a null
 		// registry, so the async dispatcher has one fallback that is already tested.
-		static pipeline_type* build_pipeline_sync(
-			const vertex_program_type& vertex,
-			const fragment_program_type& fragment,
-			const pipeline_properties& properties,
-			std::function<pipeline_type*(pipeline_storage_type&)> callback,
-			const ExtraData& extra);
+		static pipeline_type* build_pipeline_sync(const vertex_program_type& vertex, const fragment_program_type& fragment,
+			const pipeline_properties& properties, std::function<pipeline_type*(pipeline_storage_type&)> callback, const ExtraData& extra);
 	};
 
 	class program_cache : public program_state_cache<MTLTraits>
@@ -629,7 +645,7 @@ namespace mtl
 		void preload_wait(rsx::shader_loading_dialog_native* dlg);
 
 		template <typename... Args>
-		void add_pipeline_entry(RSXVertexProgram& vp, RSXFragmentProgram& fp, mtl::pipeline_properties& props, Args&& ...args)
+		void add_pipeline_entry(RSXVertexProgram& vp, RSXFragmentProgram& fp, mtl::pipeline_properties& props, Args&&... args)
 		{
 			get_graphics_pipeline(nullptr, vp, fp, props, true, false, std::forward<Args>(args)...);
 		}
@@ -657,6 +673,6 @@ namespace mtl
 	// so the set survives a Metal toolchain change.  The class string keeps the
 	// Metal entries out of the Vulkan and OpenGL directories.
 	using shader_cache = rsx::shaders_cache<mtl::pipeline_properties, program_cache>;
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

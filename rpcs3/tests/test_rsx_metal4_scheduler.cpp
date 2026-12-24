@@ -2,6 +2,7 @@
 
 #include "Emu/RSX/MTL/MTLBarrier.h"
 #include "Emu/RSX/MTL/MTLCommandRecorder.h"
+#include "Emu/RSX/MTL/MTLFlushQueue.h"
 #include "Emu/RSX/MTL/MTLPassScheduler.h"
 #include "Emu/RSX/MTL/MTLTimeline.h"
 
@@ -31,10 +32,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <initializer_list>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -2909,6 +2913,120 @@ TEST(MTLTimeline, OverflowKeepsEveryFaultAndTheSuccessWatermark)
 	EXPECT_EQ(overflow.faulted_overflow_epoch, 1u);
 	EXPECT_EQ(overflow.success_completion, 20u);
 	EXPECT_EQ(overflow.completion, 30u);
+}
+
+TEST(MTLFlushQueue, WaitReturnsTheRequestedOutcome)
+{
+	using mtl::flush_wait_result;
+	using mtl::request_status;
+
+	const std::atomic<bool> not_lost{false};
+	const std::atomic<bool> never_stopped{false};
+	const auto stop = [&] { return never_stopped.load(); };
+
+	// A request marked serviced before the wait is an immediate success.
+	atomic_t<u32> serviced = static_cast<u32>(request_status::serviced);
+	EXPECT_EQ(mtl::wait_for_flush_request(serviced, 1, not_lost, stop), flush_wait_result::serviced);
+
+	// An abandoned request did not run, so it is not a success.
+	atomic_t<u32> abandoned = static_cast<u32>(request_status::abandoned);
+	EXPECT_EQ(mtl::wait_for_flush_request(abandoned, 1, not_lost, stop), flush_wait_result::abandoned);
+}
+
+TEST(MTLFlushQueue, WaitObservesLossAndStopBeforeService)
+{
+	using mtl::flush_wait_result;
+
+	const std::atomic<bool> not_lost{false};
+	const std::atomic<bool> is_lost{true};
+	atomic_t<u32> pending{static_cast<u32>(mtl::request_status::pending)};
+
+	// A pending request interrupted by device loss or emulator stop returns
+	// promptly as interrupted rather than as an abandoned flush.
+	EXPECT_EQ(mtl::wait_for_flush_request(pending, 1, is_lost, [] { return false; }), flush_wait_result::interrupted);
+	EXPECT_EQ(mtl::wait_for_flush_request(pending, 1, not_lost, [] { return true; }), flush_wait_result::interrupted);
+}
+
+TEST(MTLFlushQueue, EveryWaitingProducerObservesALateService)
+{
+	using mtl::flush_wait_result;
+	using mtl::request_status;
+
+	std::array<atomic_t<u32>, 8> processed;
+	std::array<std::atomic<flush_wait_result>, 8> results;
+	std::array<std::atomic<bool>, 8> started;
+
+	for (usz i = 0; i < processed.size(); ++i)
+	{
+		processed[i].store(static_cast<u32>(request_status::pending));
+		results[i].store(flush_wait_result::interrupted);
+		started[i].store(false);
+	}
+
+	const std::atomic<bool> not_lost{false};
+	const std::atomic<bool> never_stopped{false};
+	std::array<std::thread, 8> waiters;
+
+	for (usz i = 0; i < processed.size(); ++i)
+	{
+		waiters[i] = std::thread([&, i]
+		{
+			started[i].store(true);
+			results[i].store(mtl::wait_for_flush_request(processed[i], 1, not_lost, [&] { return never_stopped.load(); }));
+		});
+	}
+
+	for (usz i = 0; i < processed.size(); ++i)
+	{
+		while (!started[i].load())
+		{
+			std::this_thread::yield();
+		}
+	}
+
+	std::this_thread::sleep_for(std::chrono::milliseconds(5));
+
+	for (atomic_t<u32>& entry : processed)
+	{
+		entry.store(static_cast<u32>(request_status::serviced));
+	}
+
+	for (std::thread& waiter : waiters)
+	{
+		waiter.join();
+	}
+
+	for (usz i = 0; i < processed.size(); ++i)
+	{
+		EXPECT_EQ(results[i].load(), flush_wait_result::serviced);
+	}
+}
+
+TEST(MTLFlushQueue, ALateLossInterruptsAWaitingProducer)
+{
+	using mtl::flush_wait_result;
+
+	atomic_t<u32> processed{0};
+	std::atomic<bool> lost{false};
+	std::atomic<bool> started{false};
+	std::atomic<flush_wait_result> result{flush_wait_result::serviced};
+
+	std::thread waiter([&]
+	{
+		started.store(true);
+		result.store(mtl::wait_for_flush_request(processed, 1, lost, [] { return false; }));
+	});
+
+	while (!started.load())
+	{
+		std::this_thread::yield();
+	}
+
+	std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	lost.store(true);
+	waiter.join();
+
+	EXPECT_EQ(result.load(), flush_wait_result::interrupted);
 }
 
 #endif // RSX_ENABLE_METAL4

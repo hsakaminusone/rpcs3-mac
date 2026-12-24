@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MTLDevice.h"
+#include "Emu/system_config.h"
 
 #ifdef RSX_ENABLE_METAL4
 
@@ -12,6 +13,8 @@ namespace mtl
 	// The backend's own counters.  They are deliberately plain atomics: the
 	// RSX thread increments and reads them, the diagnostics log prints them once
 	// per second, and the performance overlay can show them without a lock.
+	// One process-wide instance lives for the process; reset() clears it at run
+	// start, so it has no dependency on any renderer or device lifetime.
 	//
 	// A counter is only added when a single site owns it, so a value means the
 	// same thing in every run.  Counters that would need a hot-path branch to
@@ -82,14 +85,11 @@ namespace mtl
 
 		void reset()
 		{
-			for (std::atomic<u64>* counter : {&render_encoders, &compute_encoders, &commits, &gpu_waits,
-					 &long_waits,
-					 &wait_microseconds, &pass_restarts, &pass_restart_failures, &draws_skipped, &ring_drops, &draws_skipped_compiling,
-					 &interpreter_draws, &interpreter_refusals, &latched_failures, &upload_bytes, &readback_bytes,
-					 &memory_pressure_events, &section_evictions, &surfaces_freed, &guest_import_evictions,
-					 &unknown_surface_formats, &unknown_texture_formats,
-					 &env_uploads, &state_sets, &table_binds,
-					 &pool_waits, &readback_commits, &hint_commits, &deferred_faults, &readbacks})
+			for (std::atomic<u64>* counter : {&render_encoders, &compute_encoders, &commits, &gpu_waits, &long_waits, &wait_microseconds,
+					 &pass_restarts, &pass_restart_failures, &draws_skipped, &ring_drops, &draws_skipped_compiling, &interpreter_draws,
+					 &interpreter_refusals, &latched_failures, &upload_bytes, &readback_bytes, &memory_pressure_events, &section_evictions,
+					 &surfaces_freed, &guest_import_evictions, &unknown_surface_formats, &unknown_texture_formats, &env_uploads,
+					 &state_sets, &table_binds, &pool_waits, &readback_commits, &hint_commits, &deferred_faults, &readbacks})
 			{
 				counter->store(0, std::memory_order_relaxed);
 			}
@@ -101,11 +101,18 @@ namespace mtl
 		}
 	};
 
+	// The performance overlay's High detail level owns the backend's
+	// diagnostics logging.  The default Medium level leaves it off.
+	inline bool diagnostics_enabled()
+	{
+		return g_cfg.video.perf_overlay.enabled && g_cfg.video.perf_overlay.level >= detail_level::high;
+	}
+
 	// GPU capture.  `frame` is compared with the frame counter; a matching
 	// frame is captured into a GPUTrace document under the cache directory when
 	// Metal Capture is enabled in the app's Info.plist.  Zero disables it.
 	// `RPCS3_MTL_CAPTURE=<frame>` overrides the setting so a capture can be taken
 	// without editing the configuration.
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

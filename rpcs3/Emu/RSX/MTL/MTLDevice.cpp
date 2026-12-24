@@ -5,12 +5,13 @@
 #include "cache_fingerprints.h"
 
 static_assert(sizeof(MTL_GENERATOR_FP) == 13, "MTL_GENERATOR_FP must be twelve hex digits");
-static_assert((MTL_GENERATOR_FP[0] >= '0' && MTL_GENERATOR_FP[0] <= '9') ||
-	(MTL_GENERATOR_FP[0] >= 'a' && MTL_GENERATOR_FP[0] <= 'f'), "MTL_GENERATOR_FP is not a digest");
+static_assert((MTL_GENERATOR_FP[0] >= '0' && MTL_GENERATOR_FP[0] <= '9') || (MTL_GENERATOR_FP[0] >= 'a' && MTL_GENERATOR_FP[0] <= 'f'),
+	"MTL_GENERATOR_FP is not a digest");
 
 #include "MTLMemoryLedger.h"
 #include "MTLPipeline.h"
 #include "MTLShader.h"
+#include "MTLWorkarounds.h"
 #include "Emu/CacheFlavour.h"
 
 #include "Emu/Memory/vm.h"
@@ -67,27 +68,24 @@ namespace mtl
 	{
 		const u64 data = dispatch_source_get_data(static_cast<dispatch_source_t>(context));
 
-		g_system_pressure_level.store(
-			(data & DISPATCH_MEMORYPRESSURE_CRITICAL) ? 2u : (data & DISPATCH_MEMORYPRESSURE_WARN) ? 1u : 0u,
+		g_system_pressure_level.store((data & DISPATCH_MEMORYPRESSURE_CRITICAL) ? 2u :
+									  (data & DISPATCH_MEMORYPRESSURE_WARN)     ? 1u :
+																				  0u,
 			std::memory_order_release);
 	}
 
 	u32 msl_math_mode_id()
 	{
-		// The legacy checkbox pins Safe; otherwise the enum is the input.  The
-		// value is part of every archive and shader-cache key, so a settings
-		// experiment cannot load a binary built under another mode.
-		if (g_cfg.video.disable_msl_fast_math.get())
-		{
-			return 2;
-		}
-
+		// The enum is the input; disabling the relaxed-math workaround maps
+		// relaxed to Safe.  The value is part of every archive and shader-cache
+		// key, so a settings experiment cannot load a binary built under another
+		// mode.
 		switch (g_cfg.video.metal_math_mode.get())
 		{
 		case metal_math_mode::fast: return 1;
 		case metal_math_mode::safe: return 2;
 		case metal_math_mode::relaxed:
-		default: return 0;
+		default: return workaround_enabled(workaround::relaxed_math) ? 0 : 2;
 		}
 	}
 
@@ -102,19 +100,20 @@ namespace mtl
 		const u32 math = msl_math_mode_id();
 		const u32 invariance = g_cfg.video.metal_invariance.get() ? 1u : 0u;
 		const u32 clip = g_cfg.video.metal_clip_distance_emulation.get() ? 1u : 0u;
+		const u32 steps = g_cfg.video.metal_interpreter_step_limit.get();
 
 #ifndef NDEBUG
 		// A development build changes its emitters between commits, so the
 		// commit is part of the key and every build starts cold.
-		return fmt::format("g%u-m%u-i%u-c%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip,
+		return fmt::format("g%u-m%u-i%u-c%u-s%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip, steps,
 			rpcs3::get_commit_and_hash().second, RPCS3_CACHE_FLAVOUR);
 #else
 		// A release carries only the inputs a user can change, so an update that
 		// does not touch the generator keeps its warm cache.  The flavour tag
 		// keeps a dev archive out of a release cache.  The generator
 		// fingerprint changes whenever an emitter source changes.
-		return fmt::format("g%u-m%u-i%u-c%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip,
-			MTL_GENERATOR_FP, RPCS3_CACHE_FLAVOUR);
+		return fmt::format(
+			"g%u-m%u-i%u-c%u-s%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip, steps, MTL_GENERATOR_FP, RPCS3_CACHE_FLAVOUR);
 #endif
 	}
 
@@ -528,13 +527,14 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		m_tier_multiplier = ::mtl::memory_tier_multiplier(m_device->recommendedMaxWorkingSetSize());
 
-		// One account for every charged byte.  The budget is the configured cap
-		// when there is one, the device recommendation otherwise; the ledger
-		// keeps 95% of it as the hard growth cap, so the two decisions agree.
+		// One account for every charged byte.  The budget is the unified GPU
+		// memory limit, capped by the device's recommended working set so a
+		// larger configured limit does not overcommit unified memory.  The
+		// ledger keeps 95% of it as the hard growth cap.
 		{
 			const u64 recommended = m_device->recommendedMaxWorkingSetSize();
-			const u64 configured = static_cast<u64>(g_cfg.video.metal_memory_budget_mb.get()) * 0x100000;
-			const u64 effective = configured ? (recommended ? std::min(configured, recommended) : configured) : recommended;
+			const u64 configured = static_cast<u64>(g_cfg.video.vk.vram_allocation_limit.get()) * 0x100000;
+			const u64 effective = recommended ? std::min(configured, recommended) : configured;
 			memory_ledger::get().reset();
 			memory_ledger::get().set_limits(effective, m_device->currentAllocatedSize());
 		}
@@ -545,8 +545,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		// second may drive the destructive escalation.
 		{
 			dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
-				DISPATCH_MEMORYPRESSURE_CRITICAL | DISPATCH_MEMORYPRESSURE_WARN,
-				dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0));
+				DISPATCH_MEMORYPRESSURE_CRITICAL | DISPATCH_MEMORYPRESSURE_WARN, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0));
 
 			if (source)
 			{
@@ -581,8 +580,8 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		{
 			note_lost();
 		};
-		m_removal_observer = NS::NotificationCenter::defaultCenter()->addObserver(
-			MTL::DeviceWasRemovedNotification, nullptr, nullptr, removal_handler);
+		m_removal_observer =
+			NS::NotificationCenter::defaultCenter()->addObserver(MTL::DeviceWasRemovedNotification, nullptr, nullptr, removal_handler);
 
 		m_queue = m_device->newMTL4CommandQueue();
 		if (!m_queue)
@@ -622,9 +621,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			const u64 name_key = device_name_key(m_device);
 			const std::string build = macos_build();
 
-			const std::string archive_key_prefix = fmt::format("archive-%llx-%llx-%s-%s",
-				static_cast<unsigned long long>(m_device->registryID()),
-				static_cast<unsigned long long>(name_key), build, code_generation_key());
+			const std::string archive_key_prefix =
+				fmt::format("archive-%llx-%llx-%s-%s", static_cast<unsigned long long>(m_device->registryID()),
+					static_cast<unsigned long long>(name_key), build, code_generation_key());
 
 			m_archive_prefix = archive_directory + "/" + archive_key_prefix + "-";
 
@@ -714,7 +713,11 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		m_features.metal4_family = true;
 		m_features.compiler_ok = true;
 		m_features.supports_flexible_pipelines = supports_flexible_pipelines;
-		m_features.native_depth_bounds = m_device->supportsFamily(MTL::GPUFamily::GPUFamilyApple10);
+		workaround_platform platform;
+		platform.family =
+			m_device->supportsFamily(MTL::GPUFamily::GPUFamilyApple10) ? gpu_family::apple10_or_later : gpu_family::apple9_or_earlier;
+		platform.macos_major = macos_major();
+		m_features.native_depth_bounds = !workaround_enabled(workaround::depth_bounds_family_gate, platform);
 		m_features.max_texture_buffer_length = max_texture_buffer_length(m_device);
 
 		if (!import_guest_window())
@@ -849,7 +852,8 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			return false;
 		}
 
-		std::sort(files.begin(), files.end(), [](const archive_file& a, const archive_file& b)
+		std::sort(files.begin(), files.end(),
+			[](const archive_file& a, const archive_file& b)
 			{
 				return a.time > b.time;
 			});
@@ -958,42 +962,47 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		}
 
 		m_flush_stop = false;
-		m_flush_worker = std::thread([this]
-		{
-#ifdef __APPLE__
-			// Archive flushes are pure background I/O, so they must not
-			// compete with the emulated threads for the performance cores.
-			pthread_setname_np("Metal Archive");
-			pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
-#endif
-			for (;;)
+		m_flush_worker = std::thread(
+			[this]
 			{
-				flush_task task;
-
+#ifdef __APPLE__
+				// Archive flushes are pure background I/O, so they must not
+			    // compete with the emulated threads for the performance cores.
+				pthread_setname_np("Metal Archive");
+				pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
+#endif
+				for (;;)
 				{
-					std::unique_lock lock(m_flush_mutex);
-					m_flush_wake.wait(lock, [this] { return m_flush_stop || !m_flush_queue.empty(); });
+					flush_task task;
 
-					if (m_flush_queue.empty())
 					{
-						if (m_flush_stop)
+						std::unique_lock lock(m_flush_mutex);
+						m_flush_wake.wait(lock,
+							[this]
+							{
+								return m_flush_stop || !m_flush_queue.empty();
+							});
+
+						if (m_flush_queue.empty())
 						{
-							return;
+							if (m_flush_stop)
+							{
+								return;
+							}
+
+							continue;
 						}
 
-						continue;
+						// Flush in submission order.  The pop used to take
+					    // the newest task, so a backlog drained backwards and the
+					    // archive a draw waited on could be the last one written.
+						task = std::move(m_flush_queue.front());
+						m_flush_queue.pop_front();
 					}
 
-					// Flush in submission order.  The pop used to take
-					// the newest task, so a backlog drained backwards and the
-					// archive a draw waited on could be the last one written.
-					task = std::move(m_flush_queue.front());
-					m_flush_queue.pop_front();
+					run_flush_task(task);
 				}
-
-				run_flush_task(task);
-			}
-		});
+			});
 	}
 
 	void device::stop_flush_worker()
@@ -1197,10 +1206,8 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		m_window_counted = allocated_after > allocated_before ? allocated_after - allocated_before : 0;
 
 		rsx_log.notice("Metal 4: guest window accounting: allocated %llu before, %llu after a %llu byte import (%llu counted)",
-			static_cast<unsigned long long>(allocated_before),
-			static_cast<unsigned long long>(allocated_after),
-			static_cast<unsigned long long>(local_size),
-			static_cast<unsigned long long>(m_window_counted));
+			static_cast<unsigned long long>(allocated_before), static_cast<unsigned long long>(allocated_after),
+			static_cast<unsigned long long>(local_size), static_cast<unsigned long long>(m_window_counted));
 
 		m_window.base = local_base;
 		m_window.length = local_size;
@@ -1291,8 +1298,8 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		cfg.supports_multilane_section_hash = true;
 
 		// Forced-off on Metal 4 bring-up:
-		cfg.supports_hw_renormalization = false;   // Apple silicon is not NV silicon
-		cfg.supports_passthrough_dma = false;      // no host-pointer device DMA
+		cfg.supports_hw_renormalization = false; // Apple silicon is not NV silicon
+		cfg.supports_passthrough_dma = false;    // no host-pointer device DMA
 		// Metal's [[flat]] interpolant comes from the first vertex, while RSX takes
 		// the last; the draw path rotates every primitive group so the two agree
 		//.

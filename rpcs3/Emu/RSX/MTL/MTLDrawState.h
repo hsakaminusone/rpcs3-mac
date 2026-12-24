@@ -39,6 +39,6 @@ namespace mtl
 
 	// SET_INDEX_ARRAY_DMA -> MTL::IndexType.
 	MTL::IndexType get_index_type(rsx::index_array_type type);
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

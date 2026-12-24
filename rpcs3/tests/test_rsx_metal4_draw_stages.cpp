@@ -223,6 +223,14 @@ TEST(MTLDrawStages, TileCostCountsInstances)
 	EXPECT_EQ(mtl::draw::tile_cost_for_draw(128, 0), 128u);
 }
 
+TEST(MTLDrawStages, TileCostUsesConfiguredStepLimit)
+{
+	// The clamp follows the interpreter's configured step bound rather than a
+	// fixed 4096.
+	EXPECT_EQ(mtl::draw::tile_cost_for_draw(2048, 1, 1024), 1024u);
+	EXPECT_EQ(mtl::draw::tile_cost_for_draw(0, 1, 1024), 1024u);
+}
+
 TEST(MTLDrawStages, CheapProgramIsNotTiledAtLargeSizes)
 {
 	mtl::draw::tile_input in;
@@ -293,6 +301,13 @@ TEST(MTLDrawStages, AlignedSubrangeRunsToTheBufferEnd)
 	const auto span = mtl::draw::aligned_subrange(8, 5, 2, 20);
 	EXPECT_FALSE(span.needs_copy);
 	EXPECT_EQ(span.length, 12u);
+}
+
+TEST(MTLDrawStages, MisalignedSubrangeWithoutCopyRunsToBufferEnd)
+{
+	const auto span = mtl::draw::aligned_subrange(2, 5, 2, 20, false);
+	EXPECT_FALSE(span.needs_copy);
+	EXPECT_EQ(span.length, 18u);
 }
 
 TEST(MTLDrawStages, MisalignedSubrangeIsBoundedByItsCopy)

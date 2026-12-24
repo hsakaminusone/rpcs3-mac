@@ -15,7 +15,7 @@ namespace rsx::overlays
 {
 	struct overlay;
 	class font;
-}
+} // namespace rsx::overlays
 
 namespace mtl
 {
@@ -92,10 +92,9 @@ namespace mtl
 		// splits the vertices into independent 4-vertex triangle strips, which is how
 		// the UI draws its quads.  `src` are the combined image
 		// samplers in index order.
-		void encode(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport,
-			MTL::Texture* target, MTL::PrimitiveType topology, bool vertex_input, bool blend, bool quad_list,
-			const void* uniform, const void* vertices, u32 vertex_bytes, u32 vertex_count,
-			const std::vector<MTL::Texture*>& src);
+		void encode(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport, MTL::Texture* target,
+			MTL::PrimitiveType topology, bool vertex_input, bool blend, bool quad_list, const void* uniform, const void* vertices,
+			u32 vertex_bytes, u32 vertex_count, const std::vector<MTL::Texture*>& src);
 
 		const device* m_device = nullptr;
 		resource_manager* m_resources = nullptr;
@@ -132,8 +131,8 @@ namespace mtl
 		bool m_vulkan_clip_space = false;
 
 	private:
-		MTL::RenderPipelineState* build_pipeline(MTL::PixelFormat format, u8 samples, MTL::PrimitiveType topology,
-			bool vertex_input, bool blend);
+		MTL::RenderPipelineState* build_pipeline(
+			MTL::PixelFormat format, u8 samples, MTL::PrimitiveType topology, bool vertex_input, bool blend);
 	};
 
 	// The RPCS3 UI renderer.  It owns the
@@ -146,8 +145,8 @@ namespace mtl
 		bool init(const device& dev, resource_manager& resources);
 
 		// Draw `ui` into the open pass, confined to `viewport`.
-		void run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport,
-			MTL::Texture* target, rsx::overlays::overlay& ui);
+		void run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport, MTL::Texture* target,
+			rsx::overlays::overlay& ui);
 
 		// Drop the temporary images an overlay owned.
 		void remove_temp_resources(u32 key);
@@ -177,9 +176,8 @@ namespace mtl
 	public:
 		bool init(const device& dev, resource_manager& resources);
 
-		void run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport,
-			MTL::Texture* target, const rsx::simple_array<MTL::Texture*>& src, f32 gamma, bool limited_rgb,
-			bool stereo_enabled);
+		void run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport, MTL::Texture* target,
+			const rsx::simple_array<MTL::Texture*>& src, f32 gamma, bool limited_rgb, bool stereo_enabled);
 	};
 
 	// The plain upscale of the presented image, used when no calibration is needed.
@@ -189,12 +187,12 @@ namespace mtl
 	public:
 		bool init(const device& dev, resource_manager& resources, bool linear);
 
-		void run(MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport,
-			MTL::Texture* target, MTL::Texture* src);
+		void run(
+			MTL4::RenderCommandEncoder* encoder, constants_heap& constants, const areau& viewport, MTL::Texture* target, MTL::Texture* src);
 
 	private:
 		bool m_linear = true;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

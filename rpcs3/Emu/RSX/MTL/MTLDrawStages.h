@@ -59,9 +59,7 @@ namespace mtl::draw
 			return clause_primitive;
 		}
 
-		return clause_primitive == rsx::primitive_type::line_strip
-			? rsx::primitive_type::lines
-			: rsx::primitive_type::triangles;
+		return clause_primitive == rsx::primitive_type::line_strip ? rsx::primitive_type::lines : rsx::primitive_type::triangles;
 	}
 
 	inline plan resolve(const plan_input& in)
@@ -72,9 +70,7 @@ namespace mtl::draw
 		// A flat draw is always unrolled to a list, so a guest draw barrier no
 		// longer splits it: the visitor expanded each subrange's groups and
 		// joined them into one contiguous list.  A converted strip is the same.
-		const bool single = in.is_single_draw ||
-			(in.flat && rotates_flat(in.clause_primitive)) ||
-			in.converted_to_list;
+		const bool single = in.is_single_draw || (in.flat && rotates_flat(in.clause_primitive)) || in.converted_to_list;
 
 		// The trivial instanced draw is one instanced call, and it takes
 		// precedence over the single-draw path in the encode.
@@ -101,7 +97,10 @@ namespace mtl::draw
 		u32 columns = 1;
 		u32 rows = 1;
 
-		bool active() const { return columns > 1 || rows > 1; }
+		bool active() const
+		{
+			return columns > 1 || rows > 1;
+		}
 	};
 
 	struct tile_input
@@ -111,9 +110,9 @@ namespace mtl::draw
 		u32 height = 0;
 		// The most steps one fragment of this program can issue: its weighted
 		// instruction count, loop bodies counted per iteration.  The default
-		// is the interpreter's whole step bound, which reproduces the fixed
-		// pixel budget this replaces.
+		// is the interpreter's default step bound.
 		u32 cost_per_fragment = 4096;
+		u32 step_limit = 4096;
 	};
 
 	// The per-fragment cost a draw charges the planner: the program's weighted
@@ -122,11 +121,12 @@ namespace mtl::draw
 	// was never filled reads as zero, which is not a free program: charge the
 	// bound, or a cost of one would make the tile budget cover any target and
 	// switch the interpreter's hang guard off for that draw.
-	inline u32 tile_cost_for_draw(u32 weighted_steps, u32 instances)
+	inline u32 tile_cost_for_draw(u32 weighted_steps, u32 instances, u32 step_limit = 4096)
 	{
-		const u64 weight = weighted_steps ? weighted_steps : 4096u;
+		const u32 limit = step_limit ? step_limit : 4096u;
+		const u64 weight = weighted_steps ? weighted_steps : limit;
 		const u64 cost = weight * std::max<u32>(instances, 1);
-		return static_cast<u32>(std::clamp<u64>(cost, 1, 4096));
+		return static_cast<u32>(std::clamp<u64>(cost, 1, limit));
 	}
 
 	// Only the interpreter is tiled.  A compiled fragment program is bounded by
@@ -151,8 +151,9 @@ namespace mtl::draw
 		// a cheap program tiles less and an expensive one more, on any GPU.
 		// The cost is clamped to the step bound, so no tile is ever smaller
 		// than the old fixed budget's.
-		constexpr u64 budget_steps = u64{ 1 } << 31;
-		const u64 cost = std::clamp<u64>(in.cost_per_fragment, 1, 4096);
+		constexpr u64 budget_steps = u64{1} << 31;
+		const u64 limit = in.step_limit ? in.step_limit : 4096u;
+		const u64 cost = std::clamp<u64>(in.cost_per_fragment, 1, limit);
 		const u64 tile_pixels = std::max<u64>(budget_steps / cost, 1);
 		const u64 area = static_cast<u64>(in.width) * in.height;
 
@@ -222,8 +223,7 @@ namespace mtl::draw
 	// is not robust to an out-of-bounds 16-bit index read,
 	// so the encode clamps the draw to the bytes that remain.  A zero
 	// result means the range cannot be encoded, and the caller stops.
-	inline u32 clamped_index_count(rsx::primitive_type clause_primitive,
-		u32 guest_count, u32 index_length, u32 byte_offset, u32 type_size)
+	inline u32 clamped_index_count(rsx::primitive_type clause_primitive, u32 guest_count, u32 index_length, u32 byte_offset, u32 type_size)
 	{
 		if (!type_size || byte_offset >= index_length)
 		{
@@ -246,19 +246,19 @@ namespace mtl::draw
 		u32 length = 0;
 	};
 
-	inline subrange_span aligned_subrange(u32 byte_offset, u32 count, u32 type_size, u32 index_length)
+	inline subrange_span aligned_subrange(u32 byte_offset, u32 count, u32 type_size, u32 index_length, bool copy_unaligned = true)
 	{
 		if (!type_size || byte_offset >= index_length)
 		{
 			return {};
 		}
 
-		if ((byte_offset & 3u) != 0)
+		if (copy_unaligned && (byte_offset & 3u) != 0)
 		{
-			return { true, count * type_size };
+			return {true, count * type_size};
 		}
 
-		return { false, index_length - byte_offset };
+		return {false, index_length - byte_offset};
 	}
 
 	// The guest byte span one interleaved block occupies for a draw, as a
@@ -271,7 +271,10 @@ namespace mtl::draw
 		u32 address = 0;
 		u32 length = 0;
 
-		bool valid() const { return length != 0; }
+		bool valid() const
+		{
+			return length != 0;
+		}
 	};
 
 	inline vertex_span vertex_block_span(u32 real_offset_address, u8 stride, std::pair<u32, u32> range)
@@ -291,8 +294,8 @@ namespace mtl::draw
 		}
 
 		const u32 address = static_cast<u32>(start);
-		return { address, static_cast<u32>(std::min<u64>(copy_bytes, 0x1'0000'0000ull - address)) };
+		return {address, static_cast<u32>(std::min<u64>(copy_bytes, 0x1'0000'0000ull - address))};
 	}
-}
+} // namespace mtl::draw
 
 #endif // RSX_ENABLE_METAL4

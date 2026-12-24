@@ -41,8 +41,8 @@ namespace mtl
 			// The present path re-reads the vsync setting and display refresh every
 			// frame.  An unchanged configuration must leave the adapted hold duration
 			// and the measured history intact.
-			if (m_configured && next_enabled == m_enabled &&
-				next_target_period == m_target_period && next_refresh_period == m_refresh_period)
+			if (m_configured && next_enabled == m_enabled && next_target_period == m_target_period &&
+				next_refresh_period == m_refresh_period)
 			{
 				return;
 			}
@@ -167,6 +167,6 @@ namespace mtl
 		f64 m_average_interval = 0.0;
 		u64 m_samples = 0;
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

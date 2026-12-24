@@ -81,7 +81,7 @@ fragment fill_combined_output fill_fragment_color_depth(constant fill_values& va
 
 			return source;
 		}
-	}
+	} // namespace
 
 	void fill_pass::init(const device& dev, resource_manager& resources)
 	{
@@ -175,14 +175,13 @@ fragment fill_combined_output fill_fragment_color_depth(constant fill_values& va
 		m_device = nullptr;
 	}
 
-	MTL::RenderPipelineState* fill_pass::pipeline(MTL::PixelFormat color_format, variant kind, u8 sample_count, MTL::ColorWriteMask color_mask)
+	MTL::RenderPipelineState* fill_pass::pipeline(
+		MTL::PixelFormat color_format, variant kind, u8 sample_count, MTL::ColorWriteMask color_mask)
 	{
 		// A write mask is a pipeline property, so it joins the key.  The set of masks
 		// a title uses is tiny: all, RGB, RG, R or none.
-		const u64 key = (static_cast<u64>(color_format) << 16) |
-			(static_cast<u64>(sample_count) << 8) |
-			(static_cast<u64>(color_mask) << 4) |
-			static_cast<u64>(kind);
+		const u64 key = (static_cast<u64>(color_format) << 16) | (static_cast<u64>(sample_count) << 8) |
+		                (static_cast<u64>(color_mask) << 4) | static_cast<u64>(kind);
 
 		if (const auto it = m_pipelines.find(key); it != m_pipelines.end())
 		{
@@ -237,7 +236,8 @@ fragment fill_combined_output fill_fragment_color_depth(constant fill_values& va
 		return state;
 	}
 
-	void fill_pass::fill(MTL4::ArgumentTable* table, MTL4::RenderCommandEncoder* encoder, MTL::GPUAddress values, MTL::PixelFormat color_format, u8 sample_count, MTL::ColorWriteMask color_mask, bool write_depth, fill_stencil stencil)
+	void fill_pass::fill(MTL4::ArgumentTable* table, MTL4::RenderCommandEncoder* encoder, MTL::GPUAddress values,
+		MTL::PixelFormat color_format, u8 sample_count, MTL::ColorWriteMask color_mask, bool write_depth, fill_stencil stencil)
 	{
 		if (!table || !encoder || !m_library || !values)
 		{
@@ -268,8 +268,8 @@ fragment fill_combined_output fill_fragment_color_depth(constant fill_values& va
 			// reference value for every covered sample.
 			depth_stencil_state state;
 			state.depth_write = write_depth;
-			state.front = { rsx::comparison_function::always, rsx::stencil_op::keep, rsx::stencil_op::keep,
-				rsx::stencil_op::replace, 0xff, stencil.write_mask };
+			state.front = {rsx::comparison_function::always, rsx::stencil_op::keep, rsx::stencil_op::keep, rsx::stencil_op::replace, 0xff,
+				stencil.write_mask};
 			state.back = state.front;
 
 			encoder->setDepthStencilState(m_stencil_states.get(state));
@@ -282,6 +282,6 @@ fragment fill_combined_output fill_fragment_color_depth(constant fill_values& va
 
 		encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, 0, 3);
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

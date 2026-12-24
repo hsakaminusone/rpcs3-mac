@@ -98,4 +98,61 @@ TEST(MTLTextureTypes, TheDescriptorCarriesTheHostTextureType)
 	descriptor->release();
 }
 
+TEST(MTLTextureTypes, UploadSpansCoverEveryMipFaceAndVolumeSlice)
+{
+	// The copy call takes one image per slice (`row_pitch * image_rows`) and a
+	// whole-volume staging size (`row_pitch * rows`).  A 3-D texture advances the
+	// source by one slice per call, so the two must not be conflated.
+	const auto make_layout = [](u16 width_texel, u16 height_texel, u16 width_block, u16 height_block, u16 depth)
+	{
+		rsx::subresource_layout layout{};
+		layout.width_in_texel = width_texel;
+		layout.height_in_texel = height_texel;
+		layout.width_in_block = width_block;
+		layout.height_in_block = height_block;
+		layout.depth = depth;
+		return layout;
+	};
+
+	struct row
+	{
+		const char* name;
+		rsx::subresource_layout layout;
+		u32 block_size;
+		bool expanded;
+		u32 expected_row_pitch;
+		u32 expected_image_rows;
+		u32 expected_rows;
+	};
+
+	const row rows[] = {
+		// A plain 2-D surface uses the guest block extent.
+		{"2d", make_layout(13, 7, 13, 7, 1), 4, false, 13 * 4, 7, 7},
+		// A narrow row is padded to the staging alignment.
+		{"aligned-row", make_layout(3, 2, 3, 2, 1), 2, false, 8, 2, 2},
+		// A cube face is one image; the face count does not change its span.
+		{"cube-face", make_layout(8, 8, 8, 8, 1), 4, false, 32, 8, 8},
+		// A one-texel mip still occupies one aligned row.
+		{"mip-one-texel", make_layout(1, 1, 1, 1, 1), 4, false, 4, 1, 1},
+		// A 3-D level carries every slice in its staging size, while one copy
+		// image remains a single slice.
+		{"volume", make_layout(4, 3, 4, 3, 5), 4, false, 16, 3, 15},
+		// A compressed block row is the guest block row, not the expanded row.
+		{"compressed-block", make_layout(8, 8, 2, 1, 1), 8, false, 16, 1, 1},
+		// The expanded DXT decode writes BGRA texels, one per guest texel.
+		{"expanded-blocks", make_layout(5, 3, 2, 1, 2), 8, true, 20, 3, 6},
+	};
+
+	for (const row& entry : rows)
+	{
+		SCOPED_TRACE(entry.name);
+		const mtl::texture_upload_span span = mtl::get_texture_upload_span(entry.layout, entry.block_size, entry.expanded);
+		EXPECT_EQ(entry.expected_row_pitch, span.row_pitch);
+		EXPECT_EQ(entry.expected_image_rows, span.image_rows);
+		EXPECT_EQ(entry.expected_rows, span.rows);
+		EXPECT_EQ(span.row_pitch * span.rows, span.size);
+		EXPECT_EQ(span.row_pitch * span.image_rows * entry.layout.depth, span.size);
+	}
+}
+
 #endif // RSX_ENABLE_METAL4

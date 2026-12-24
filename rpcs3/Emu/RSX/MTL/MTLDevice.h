@@ -23,7 +23,7 @@ namespace rsx
 {
 	struct backend_configuration;
 	enum class problem_severity : u8;
-}
+} // namespace rsx
 
 namespace mtl
 {
@@ -83,14 +83,18 @@ namespace mtl
 		u32 base = 0;
 		u64 length = 0;
 
-		bool valid() const { return buffer.get() != nullptr; }
+		bool valid() const
+		{
+			return buffer.get() != nullptr;
+		}
 	};
 
 	// How many shader-job shutdowns timed out with the link worker still running.
 	// Each abandoned worker still holds a compiler and program addresses, so a
 	// later init must not create a second device beside it on a system where
 	// concurrent compilers are unsafe.  The count never falls: an abandoned
-	// worker cannot be joined, so it outlives the renderer that started it.
+	// worker cannot be joined, so it outlives the renderer that started it and
+	// the count is process-wide for that reason; it is only read once at init.
 	extern std::atomic<u32> g_abandoned_workers;
 
 	// True when this OS release is known to tolerate concurrent MTL4 compiler
@@ -178,14 +182,23 @@ namespace mtl
 		// device-wide compile pool would take both and starve them.
 		static u32 performance_core_count();
 
-		MTL::Device* dev() const { return m_device.get(); }
-		MTL4::CommandQueue* queue() const { return m_queue.get(); }
+		MTL::Device* dev() const
+		{
+			return m_device.get();
+		}
+		MTL4::CommandQueue* queue() const
+		{
+			return m_queue.get();
+		}
 
 		// The present side's queue when it runs on its own thread.  A drawable
 		// wait on this queue then stalls only the present side, not the RSX
 		// thread's commits, and the present side waits on the RSX completion event
 		// for the frame it composes.
-		MTL4::CommandQueue* present_queue() const { return m_present_queue.get(); }
+		MTL4::CommandQueue* present_queue() const
+		{
+			return m_present_queue.get();
+		}
 
 		// Replace a queue the GPU stopped accepting.  An ignored queue fails
 		// every later commit in microseconds while a fresh one in the same process
@@ -193,28 +206,52 @@ namespace mtl
 		// The old queue is kept until teardown because Metal may still reference it
 		// from feedback already in flight.  Null means the device itself is gone.
 		MTL4::CommandQueue* recreate_queue(bool present);
-		MTL4::Compiler* compiler() const { return m_compiler; }
+		MTL4::Compiler* compiler() const
+		{
+			return m_compiler;
+		}
 
 		// The compiler the fixed internal pipelines and the interpreter use.
 		// They live for the whole session, so they get a compiler without a
 		// serializer and the archived compiler can be rotated and retired.  On a
 		// system without rotation there is only one compiler and this is it.
-		MTL4::Compiler* fixed_compiler() const { return m_fixed_compiler ? m_fixed_compiler.get() : m_compiler; }
-		MTL4::CompilerTaskOptions* pipeline_task_options() const { return m_task_options.get(); }
-		const features& f() const { return m_features; }
-		const guest_window& window() const { return m_window; }
+		MTL4::Compiler* fixed_compiler() const
+		{
+			return m_fixed_compiler ? m_fixed_compiler.get() : m_compiler;
+		}
+		MTL4::CompilerTaskOptions* pipeline_task_options() const
+		{
+			return m_task_options.get();
+		}
+		const features& f() const
+		{
+			return m_features;
+		}
+		const guest_window& window() const
+		{
+			return m_window;
+		}
 		std::atomic<bool>& lost_flag()
 		{
 			return m_lost;
 		}
-		const std::atomic<bool>& lost_flag() const { return m_lost; }
+		const std::atomic<bool>& lost_flag() const
+		{
+			return m_lost;
+		}
 
 		// The explicit loss lifecycle.  `lost_flag` stays
 		// the hot single-word query every subsystem already uses; this records the
 		// teardown stages beside it so the CPU-only path is asserted rather than
 		// inferred from which branch of on_shutdown ran.
-		device_lifecycle& lifecycle() { return m_lifecycle; }
-		const device_lifecycle& lifecycle() const { return m_lifecycle; }
+		device_lifecycle& lifecycle()
+		{
+			return m_lifecycle;
+		}
+		const device_lifecycle& lifecycle() const
+		{
+			return m_lifecycle;
+		}
 
 		// Write the captured pipelines to the archive of this device and OS
 		// Safe to call once, at teardown; a no-op when the
@@ -258,7 +295,10 @@ namespace mtl
 		// The pool-size multiplier for this device's memory tier (see
 		// memory_tier_multiplier).  Latched at init from the recommended
 		// working set; 1 until the device exists.
-		u32 memory_tier_multiplier() const { return m_tier_multiplier; }
+		u32 memory_tier_multiplier() const
+		{
+			return m_tier_multiplier;
+		}
 
 	private:
 		device() = default;

@@ -64,7 +64,10 @@ namespace mtl
 			m_owned = owned;
 		}
 
-		MTL::Allocation* allocation() const { return m_allocation; }
+		MTL::Allocation* allocation() const
+		{
+			return m_allocation;
+		}
 
 		resource_manager* m_resources = nullptr;
 
@@ -75,7 +78,8 @@ namespace mtl
 
 	// The Metal channel order of a guest format, A-R-G-B, composed with the RSX
 	// remap vector.
-	std::array<MTL::TextureSwizzle, 4> apply_swizzle_remap(const std::array<MTL::TextureSwizzle, 4>& layout, const rsx::texture_channel_remap_t& decoded_remap);
+	std::array<MTL::TextureSwizzle, 4> apply_swizzle_remap(
+		const std::array<MTL::TextureSwizzle, 4>& layout, const rsx::texture_channel_remap_t& decoded_remap);
 
 	// Reverse every 16- or 32-bit element in place.  It is the CPU half of the
 	// byte-exchange kernel: a staging buffer that holds guest big-endian
@@ -109,41 +113,89 @@ namespace mtl
 
 		// Stable for the object's life and never reused, so a consumer can keep it
 		// after the object is gone.
-		u64 view_id() const { return m_view_id; }
+		u64 view_id() const
+		{
+			return m_view_id;
+		}
 
 		// A view can still be named by an argument table or an in-flight
 		// command buffer when its root dies (a section purge destroys the root),
 		// so the root hands the views to the timeline on the way out.
-		virtual ~texture() { retire_views(); }
+		virtual ~texture()
+		{
+			retire_views();
+		}
 
-		void assign(MTL::Texture* value) { adopt(value); }
+		void assign(MTL::Texture* value)
+		{
+			adopt(value);
+		}
 
-		MTL::Texture* value() const { return static_cast<MTL::Texture*>(allocation()); }
+		MTL::Texture* value() const
+		{
+			return static_cast<MTL::Texture*>(allocation());
+		}
 
-		MTL::ResourceID resource_id() const { return value()->gpuResourceID(); }
-		u32 width() const { return static_cast<u32>(value()->width()); }
-		u32 height() const { return static_cast<u32>(value()->height()); }
-		u32 sample_count() const { return static_cast<u32>(value()->sampleCount()); }
-		MTL::PixelFormat pixel_format() const { return value()->pixelFormat(); }
+		MTL::ResourceID resource_id() const
+		{
+			return value()->gpuResourceID();
+		}
+		u32 width() const
+		{
+			return static_cast<u32>(value()->width());
+		}
+		u32 height() const
+		{
+			return static_cast<u32>(value()->height());
+		}
+		u32 sample_count() const
+		{
+			return static_cast<u32>(value()->sampleCount());
+		}
+		MTL::PixelFormat pixel_format() const
+		{
+			return value()->pixelFormat();
+		}
 		// The shared descriptor holds the sample count as a u8.
-		u8 samples() const { return static_cast<u8>(sample_count()); }
+		u8 samples() const
+		{
+			return static_cast<u8>(sample_count());
+		}
 
 		// The root image of a view, so the generic cache recovers the section's
 		// allocation from a swizzled view.
-		texture* image() const { return m_image; }
+		texture* image() const
+		{
+			return m_image;
+		}
 
 		// OGL and Metal both swizzle at the view, so no packed map is needed
 		//
-		u32 encoded_component_map() const { return 0u; }
+		u32 encoded_component_map() const
+		{
+			return 0u;
+		}
 
-		virtual rsx::format_class format_class() const { return m_format_class; }
-		void set_format_class(rsx::format_class format_class) { m_format_class = format_class; }
+		virtual rsx::format_class format_class() const
+		{
+			return m_format_class;
+		}
+		void set_format_class(rsx::format_class format_class)
+		{
+			m_format_class = format_class;
+		}
 
 		// The guest format a section was created for.  The depth conversion needs it
 		// to tell a z24s8_float texture from z24s8_uint, because both live in
 		// Depth32Float_Stencil8.
-		void set_guest_format(u32 gcm_format) { m_gcm_format = gcm_format; }
-		u32 get_guest_format() const { return m_gcm_format; }
+		void set_guest_format(u32 gcm_format)
+		{
+			m_gcm_format = gcm_format;
+		}
+		u32 get_guest_format() const
+		{
+			return m_gcm_format;
+		}
 
 		void set_native_component_layout(const std::array<MTL::TextureSwizzle, 4>& layout)
 		{
@@ -177,7 +229,10 @@ namespace mtl
 			m_format_views.clear();
 		}
 
-		std::array<MTL::TextureSwizzle, 4> get_native_component_layout() const { return m_native_layout; }
+		std::array<MTL::TextureSwizzle, 4> get_native_component_layout() const
+		{
+			return m_native_layout;
+		}
 
 		// The sampled view for one unit's remap.  The view is
 		// cached on the root and released with it.
@@ -205,10 +260,8 @@ namespace mtl
 		u32 m_gcm_format = 0;
 		MTL::TextureSwizzleChannels m_view_channels{};
 		bool m_view_channels_set = false;
-		std::array<MTL::TextureSwizzle, 4> m_native_layout =
-		{
-			MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue
-		};
+		std::array<MTL::TextureSwizzle, 4> m_native_layout = {
+			MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue};
 
 	protected:
 		rsx::format_class m_format_class = rsx::RSX_FORMAT_CLASS_UNDEFINED;
@@ -222,7 +275,10 @@ namespace mtl
 	public:
 		explicit buffer(resource_manager* resources) : handle(resources) {}
 
-		void assign(MTL::Buffer* value) { adopt(value); }
+		void assign(MTL::Buffer* value)
+		{
+			adopt(value);
+		}
 
 		// A borrowed import is owned by the resource manager, not by this object
 		// (the guest window, or a per-block import that a later mapping
@@ -239,7 +295,10 @@ namespace mtl
 			range_length = length;
 		}
 
-		MTL::Buffer* value() const { return static_cast<MTL::Buffer*>(allocation()); }
+		MTL::Buffer* value() const
+		{
+			return static_cast<MTL::Buffer*>(allocation());
+		}
 
 		// The guest range this object covers.
 		u32 base_address = 0;
@@ -250,8 +309,11 @@ namespace mtl
 		u32 offset_in_buffer = 0;
 		u32 range_length = 0;
 
-		u32 operator*() const { return range_length; }
+		u32 operator*() const
+		{
+			return range_length;
+		}
 	};
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4

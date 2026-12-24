@@ -154,8 +154,8 @@ namespace mtl
 				}
 				else
 				{
-					const bool overwritten = next && !use.resolves && next->has_depth && next->depth.stores &&
-						!next->depth.loads && !next->depth.resolves && !next->depth.transient && next->depth.key == use.key;
+					const bool overwritten = next && !use.resolves && next->has_depth && next->depth.stores && !next->depth.loads &&
+					                         !next->depth.resolves && !next->depth.transient && next->depth.key == use.key;
 
 					plan.depth_store = !overwritten;
 
@@ -187,8 +187,8 @@ namespace mtl
 				}
 				else
 				{
-					const bool overwritten = next && !use.resolves && next->has_stencil && next->stencil.stores &&
-						!next->stencil.loads && !next->stencil.resolves && !next->stencil.transient && next->stencil.key == use.key;
+					const bool overwritten = next && !use.resolves && next->has_stencil && next->stencil.stores && !next->stencil.loads &&
+					                         !next->stencil.resolves && !next->stencil.transient && next->stencil.key == use.key;
 
 					plan.stencil_store = !overwritten;
 
@@ -228,8 +228,7 @@ namespace mtl
 			}
 		}
 
-		return (m_open.has_depth && m_open.depth.key == key) ||
-			(m_open.has_stencil && m_open.stencil.key == key);
+		return (m_open.has_depth && m_open.depth.key == key) || (m_open.has_stencil && m_open.stencil.key == key);
 	}
 
 	u32 pass_graph::texel_size(u64 pixel_format)
@@ -240,8 +239,7 @@ namespace mtl
 		case MTL::PixelFormat::PixelFormatR8Unorm_sRGB:
 		case MTL::PixelFormat::PixelFormatR8Snorm:
 		case MTL::PixelFormat::PixelFormatR8Uint:
-		case MTL::PixelFormat::PixelFormatR8Sint:
-			return 1;
+		case MTL::PixelFormat::PixelFormatR8Sint: return 1;
 		case MTL::PixelFormat::PixelFormatRG8Unorm:
 		case MTL::PixelFormat::PixelFormatRG8Unorm_sRGB:
 		case MTL::PixelFormat::PixelFormatRG8Snorm:
@@ -254,8 +252,7 @@ namespace mtl
 		case MTL::PixelFormat::PixelFormatR16Float:
 		case MTL::PixelFormat::PixelFormatB5G6R5Unorm:
 		case MTL::PixelFormat::PixelFormatBGR5A1Unorm:
-		case MTL::PixelFormat::PixelFormatDepth16Unorm:
-			return 2;
+		case MTL::PixelFormat::PixelFormatDepth16Unorm: return 2;
 		case MTL::PixelFormat::PixelFormatBGRA8Unorm:
 		case MTL::PixelFormat::PixelFormatBGRA8Unorm_sRGB:
 		case MTL::PixelFormat::PixelFormatRGBA8Unorm:
@@ -278,10 +275,8 @@ namespace mtl
 		case MTL::PixelFormat::PixelFormatDepth32Float:
 		case MTL::PixelFormat::PixelFormatDepth32Float_Stencil8:
 		case MTL::PixelFormat::PixelFormatX32_Stencil8:
-		case MTL::PixelFormat::PixelFormatDepth24Unorm_Stencil8:
-			return 4;
-		case MTL::PixelFormat::PixelFormatStencil8:
-			return 1;
+		case MTL::PixelFormat::PixelFormatDepth24Unorm_Stencil8: return 4;
+		case MTL::PixelFormat::PixelFormatStencil8: return 1;
 		case MTL::PixelFormat::PixelFormatRGBA16Float:
 		case MTL::PixelFormat::PixelFormatRGBA16Unorm:
 		case MTL::PixelFormat::PixelFormatRGBA16Snorm:
@@ -289,16 +284,13 @@ namespace mtl
 		case MTL::PixelFormat::PixelFormatRGBA16Sint:
 		case MTL::PixelFormat::PixelFormatRG32Float:
 		case MTL::PixelFormat::PixelFormatRG32Uint:
-		case MTL::PixelFormat::PixelFormatRG32Sint:
-			return 8;
+		case MTL::PixelFormat::PixelFormatRG32Sint: return 8;
 		case MTL::PixelFormat::PixelFormatRGBA32Float:
 		case MTL::PixelFormat::PixelFormatRGBA32Uint:
-		case MTL::PixelFormat::PixelFormatRGBA32Sint:
-			return 16;
-		default:
-			return 0;
+		case MTL::PixelFormat::PixelFormatRGBA32Sint: return 16;
+		default: return 0;
 		}
 	}
-}
+} // namespace mtl
 
 #endif // RSX_ENABLE_METAL4
