@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "Emu/RSX/MTL/MTLCommandRecorder.h"
+#include "Emu/RSX/MTL/MTLConstants.h"
 #include "Emu/RSX/MTL/MTLDevice.h"
 #include "Emu/RSX/MTL/MTLDeviceLifecycle.h"
 #include "Emu/RSX/MTL/MTLResourceManager.h"
@@ -436,6 +437,49 @@ TEST(MTLHeapPool, CoalescesFreedSpansAndRetiresDedicatedHeaps)
 
 	pool.shutdown();
 	raw->release();
+}
+
+TEST(MTLConstantsRing, GrowingAStreamRingInvalidatesItsOffsets)
+{
+	std::unique_ptr<mtl::device> device = mtl::device::create();
+
+	if (!device)
+	{
+		GTEST_SKIP() << "Metal 4 device unavailable on this host";
+	}
+
+	mtl::resource_manager resources;
+	resources.init(*device, 1, device->queue());
+
+	mtl::stream_ring ring;
+	ring.init(resources, 16);
+
+	EXPECT_TRUE(ring.valid());
+	EXPECT_EQ(ring.generation(), 0u);
+
+	u32 offset = 0;
+	ASSERT_NE(ring.alloc(8, offset), nullptr);
+	EXPECT_EQ(offset, 0u);
+	EXPECT_EQ(ring.generation(), 0u);
+	EXPECT_EQ(ring.used(), 8u);
+
+	// The next block does not fit, so the ring replaces its buffer.  Every
+	// offset encoded earlier names the replaced buffer and must be considered
+	// stale, which is what the bumped generation announces.
+	ASSERT_NE(ring.alloc(12, offset), nullptr);
+	EXPECT_EQ(offset, 0u);
+	EXPECT_EQ(ring.generation(), 1u);
+	EXPECT_EQ(ring.used(), 12u);
+	EXPECT_EQ(ring.capacity(), 16u);
+	EXPECT_EQ(ring.retired().size(), 1u);
+
+	ring.begin_frame();
+	EXPECT_EQ(ring.generation(), 1u);
+	EXPECT_EQ(ring.used(), 0u);
+	EXPECT_TRUE(ring.retired().empty());
+
+	ring.shutdown();
+	resources.shutdown();
 }
 
 #endif // RSX_ENABLE_METAL4
