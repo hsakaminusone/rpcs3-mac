@@ -1408,6 +1408,7 @@ namespace mtl
 		// a clock-armed window would only reach by luck.
 		if (screenshot_requested)
 		{
+			mtl::capture_request_next_frame();
 			mtl::capture::arm_window("screenshot", true);
 
 			// EXCISE-BEGIN fp-producer-ledger

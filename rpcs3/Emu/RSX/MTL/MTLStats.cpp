@@ -19,7 +19,13 @@ namespace mtl
 	// first is an error the manager reports, and a hotkey that fires twice must
 	// not spam it.
 	std::atomic<bool> g_capture_done{false};
+	std::atomic<bool> g_capture_requested{false};
 	std::atomic<u64> g_capture_frame{~0ull};
+
+	void capture_request_next_frame()
+	{
+		g_capture_requested.store(true, std::memory_order_release);
+	}
 
 	u64 configured_capture_frame()
 	{
@@ -54,6 +60,14 @@ namespace mtl
 		// frame: there is no Renderdoc injection on Metal, so the setting
 		// captures through the Metal capture manager instead, once.
 		if (!target && g_cfg.video.renderdoc_compatiblity.get())
+		{
+			target = frame;
+		}
+
+		// The screenshot key arms the next presented frame.  Consume the request
+		// only when no explicit frame target took precedence, so a queued press
+		// is not lost while an environment or config target is pending.
+		if (!target && g_capture_requested.exchange(false, std::memory_order_acq_rel))
 		{
 			target = frame;
 		}

@@ -2134,6 +2134,40 @@ namespace mtl
 		MTL4::RenderCommandEncoder* encoder = frame.encoder;
 		auto& draw_call = m_ctx->register_state->current_draw_clause;
 
+#if MTL_DEBUG_LOGS
+		// Name each draw clause in a GPU trace with a constant string.  The table
+		// keeps the label off the heap for every subdraw, and the scope closes the
+		// group even when the subdraw returns early or a guest read ends the pass.
+		struct draw_group_scope
+		{
+			MTL4::RenderCommandEncoder* active = nullptr;
+			command_recorder* recorder = nullptr;
+
+			~draw_group_scope()
+			{
+				if (active && recorder && static_cast<MTL4::CommandEncoder*>(active) == recorder->current_encoder())
+				{
+					active->popDebugGroup();
+				}
+			}
+		} draw_group;
+
+		if (encoder && diagnostics_enabled())
+		{
+			static NS::String* const labels[] = {
+				MTLSTR("RSX draw"),
+				MTLSTR("RSX draw: array"),
+				MTLSTR("RSX draw: inlined"),
+				MTLSTR("RSX draw: indexed"),
+			};
+			const u32 label = static_cast<u32>(draw_call.command);
+
+			encoder->pushDebugGroup(labels[label < std::size(labels) ? label : 0]);
+			draw_group.active = encoder;
+			draw_group.recorder = &frame.recorder;
+		}
+#endif
+
 		// EXCISE-BEGIN encoder-provenance-entry
 		// TODO(excise): level 1; the encoder this subdraw starts with.  The bind
 		// check below reports a stale encoder too, so this one separates "the draw

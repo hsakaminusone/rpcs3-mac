@@ -110,10 +110,14 @@ namespace mtl
 
 	// GPU capture.  `frame` is compared with the frame counter; a matching
 	// frame is captured into a GPUTrace document under the cache directory when
-	// Metal Capture is enabled in the app's Info.plist.  Zero disables it.
-	// `RPCS3_MTL_CAPTURE=<frame>` overrides the setting so a capture can be taken
-	// without editing the configuration.
+	// Metal Capture is enabled in the app's Info.plist.
+	// `RPCS3_MTL_CAPTURE=<frame>` pins a capture to that frame; enabling
+	// RenderDoc Compatibility or pressing the screenshot key arms the next
+	// presented frame instead.
 	// EXCISE-BEGIN mtl-gpu-capture
+	// Arm a capture for the next presented frame, used by the screenshot key so
+	// a user can take a GPU trace on demand without restarting with an env var.
+	void capture_request_next_frame();
 	void capture_begin_frame(u64 frame, MTL::Device* device, MTL4::CommandQueue* queue);
 	void capture_end_frame(u64 frame);
 	bool capture_active();
