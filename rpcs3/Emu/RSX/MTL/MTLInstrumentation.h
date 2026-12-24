@@ -30,7 +30,12 @@
  *                        counted and dropped.
  *   MTL_PROBE_PIXELS     the fixed-patch readback after every draw of a
  *                        capture window.  The patch list is a semicolon list of
- *                        "x,y,w,h" (up to eight patches).
+ *                        "x,y,w,h" (up to eight patches).  The probe reads the
+ *                        colour bytes only, so on a zero target a fragment that
+ *                        wrote zero and a fragment that never ran leave the same
+ *                        bytes.  It cannot separate execution from output; pair
+ *                        it with the forced-output variant when that distinction
+ *                        matters.
  *   MTL_PROBE_TAPE       the rolling pixel tape's depth in frames (default 0,
  *                        off).  The tape keeps the last N presented frames and
  *                        the images a feedback-loop sample read (up to 2048

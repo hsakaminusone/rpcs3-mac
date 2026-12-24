@@ -776,6 +776,12 @@ namespace mtl
 			return result;
 		}
 
+		// Build the temporary view for a deferred gather, initialize its uncovered
+		// texels, copy the source regions into it, and return the result.  All four
+		// gather forms share this sequence and differ only in their shape.
+		texture* generate_from_images(command_recorder& cmd, const deferred_subresource& desc,
+			MTL::TextureType dst_type, u16 depth, u8 mipmaps, rsx::texture_dimension_extended layout);
+
 	protected:
 		texture* create_temporary_subresource_view(command_recorder& cmd, const deferred_subresource& desc) override
 		{
@@ -790,102 +796,10 @@ namespace mtl
 				&section);
 		}
 
-		texture* generate_cubemap_from_images(command_recorder& cmd, const deferred_subresource& desc) override
-		{
-			auto* _template = get_template_from_collection_impl(desc.sections_to_copy);
-			auto* result = create_temporary_subresource_impl(cmd, _template, MTL::PixelFormat::PixelFormatInvalid, MTL::TextureTypeCube, desc.gcm_format,
-				desc.width, desc.height, 1, desc.exact_mip_count(), desc.remap);
-
-			// TODO(excise): level 5; a fresh temporary keeps whatever the pool is holding.
-			// Vulkan clears to black before the copies; otherwise the faces or levels the
-			// copies do not cover go to the shader as heap garbage.
-			if (!desc.force_bg_load)
-			{
-				clear_texture(cmd, result->image(), desc.gcm_format, 0,
-					static_cast<u8>(result->image()->value()->mipmapLevelCount()), 0);
-			}
-
-			if (desc.force_bg_load)
-			{
-				initialize_subresource_from_memory(cmd, result->image(), desc, rsx::texture_dimension_extended::texture_dimension_cubemap);
-			}
-
-			copy_transfer_regions_impl(cmd, result->image(), desc.sections_to_copy);
-			return result;
-		}
-
-		texture* generate_3d_from_2d_images(command_recorder& cmd, const deferred_subresource& desc) override
-		{
-			auto* _template = get_template_from_collection_impl(desc.sections_to_copy);
-			auto* result = create_temporary_subresource_impl(cmd, _template, MTL::PixelFormat::PixelFormatInvalid, MTL::TextureType3D, desc.gcm_format,
-				desc.width, desc.height, desc.depth, desc.exact_mip_count(), desc.remap);
-
-			// TODO(excise): level 5; a fresh temporary keeps whatever the pool is holding.
-			// Vulkan clears to black before the copies; otherwise the faces or levels the
-			// copies do not cover go to the shader as heap garbage.
-			if (!desc.force_bg_load)
-			{
-				clear_texture(cmd, result->image(), desc.gcm_format, 0,
-					static_cast<u8>(result->image()->value()->mipmapLevelCount()), 0);
-			}
-
-			if (desc.force_bg_load)
-			{
-				initialize_subresource_from_memory(cmd, result->image(), desc, rsx::texture_dimension_extended::texture_dimension_3d);
-			}
-
-			copy_transfer_regions_impl(cmd, result->image(), desc.sections_to_copy);
-			return result;
-		}
-
-		texture* generate_atlas_from_images(command_recorder& cmd, const deferred_subresource& desc) override
-		{
-			auto* _template = get_template_from_collection_impl(desc.sections_to_copy);
-			auto* result = create_temporary_subresource_impl(cmd, _template, MTL::PixelFormat::PixelFormatInvalid, MTL::TextureType2D, desc.gcm_format,
-				desc.width, desc.height, 1, 1, desc.remap);
-
-			// TODO(excise): level 5; a fresh temporary keeps whatever the pool is holding.
-			// Vulkan clears to black before the copies; otherwise the faces or levels the
-			// copies do not cover go to the shader as heap garbage.
-			if (!desc.force_bg_load)
-			{
-				clear_texture(cmd, result->image(), desc.gcm_format, 0,
-					static_cast<u8>(result->image()->value()->mipmapLevelCount()), 0);
-			}
-
-			if (desc.force_bg_load)
-			{
-				initialize_subresource_from_memory(cmd, result->image(), desc, rsx::texture_dimension_extended::texture_dimension_2d);
-			}
-
-			copy_transfer_regions_impl(cmd, result->image(), desc.sections_to_copy);
-			return result;
-		}
-
-		texture* generate_2d_mipmaps_from_images(command_recorder& cmd, const deferred_subresource& desc) override
-		{
-			const auto mipmaps = ::narrow<u8>(desc.sections_to_copy.size());
-			auto* _template = get_template_from_collection_impl(desc.sections_to_copy);
-			auto* result = create_temporary_subresource_impl(cmd, _template, MTL::PixelFormat::PixelFormatInvalid, MTL::TextureType2D, desc.gcm_format,
-				desc.width, desc.height, 1, mipmaps, desc.remap);
-
-			// TODO(excise): level 5; a fresh temporary keeps whatever the pool is holding.
-			// Vulkan clears to black before the copies; otherwise the faces or levels the
-			// copies do not cover go to the shader as heap garbage.
-			if (!desc.force_bg_load)
-			{
-				clear_texture(cmd, result->image(), desc.gcm_format, 0,
-					static_cast<u8>(result->image()->value()->mipmapLevelCount()), 0);
-			}
-
-			if (desc.force_bg_load)
-			{
-				initialize_subresource_from_memory(cmd, result->image(), desc, rsx::texture_dimension_extended::texture_dimension_2d);
-			}
-
-			copy_transfer_regions_impl(cmd, result->image(), desc.sections_to_copy);
-			return result;
-		}
+		texture* generate_cubemap_from_images(command_recorder& cmd, const deferred_subresource& desc) override;
+		texture* generate_3d_from_2d_images(command_recorder& cmd, const deferred_subresource& desc) override;
+		texture* generate_atlas_from_images(command_recorder& cmd, const deferred_subresource& desc) override;
+		texture* generate_2d_mipmaps_from_images(command_recorder& cmd, const deferred_subresource& desc) override;
 
 		void release_temporary_subresource(texture* view) override
 		{

@@ -73,7 +73,9 @@ namespace mtl
 	// published to the RSX thread through atomics.  AppKit may only be read on the
 	// main thread, so the RSX thread never calls hiddenOrHasHiddenAncestor, reads
 	// occlusionState or writes drawableSize.  The state is one frame stale at
-	// worst; an occluded window simply drops one more frame.
+	// worst; an occluded window simply drops one more frame.  The record lives
+	// for the process because there is one window layer; readers compare the
+	// published layer pointer before using the rest, so a stale record is a miss.
 	static struct
 	{
 		// The layer the record belongs to.  One window is one layer, but recording it

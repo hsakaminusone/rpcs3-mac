@@ -910,6 +910,9 @@ namespace mtl
 						// BGRA/RGBA: the first three bytes are colour, the fourth
 						// alpha.  The defect is pure #000000, so all three colour
 						// bytes are zero; an opaque black pixel also carries alpha.
+						// On a zero target these bytes cannot tell a fragment that
+						// wrote zero from one that never ran; the forced-output
+						// variant separates execution from output.
 						if (!pixel[0] && !pixel[1] && !pixel[2])
 						{
 							++black;

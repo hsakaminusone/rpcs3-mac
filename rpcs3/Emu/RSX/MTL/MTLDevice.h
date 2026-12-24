@@ -90,7 +90,8 @@ namespace mtl
 	// Each abandoned worker still holds a compiler and program addresses, so a
 	// later init must not create a second device beside it on a system where
 	// concurrent compilers are unsafe.  The count never falls: an abandoned
-	// worker cannot be joined, so it outlives the renderer that started it.
+	// worker cannot be joined, so it outlives the renderer that started it and
+	// the count is process-wide for that reason; it is only read once at init.
 	extern std::atomic<u32> g_abandoned_workers;
 
 	// True when this OS release is known to tolerate concurrent MTL4 compiler

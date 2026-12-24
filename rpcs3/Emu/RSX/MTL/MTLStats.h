@@ -13,6 +13,8 @@ namespace mtl
 	// The backend's own counters.  They are deliberately plain atomics: the
 	// RSX thread increments and reads them, the diagnostics log prints them once
 	// per second, and the performance overlay can show them without a lock.
+	// One process-wide instance lives for the process; reset() clears it at run
+	// start, so it has no dependency on any renderer or device lifetime.
 	//
 	// A counter is only added when a single site owns it, so a value means the
 	// same thing in every run.  Counters that would need a hot-path branch to

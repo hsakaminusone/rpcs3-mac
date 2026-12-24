@@ -2058,6 +2058,55 @@ namespace mtl
 		}
 	}
 
+	texture* texture_cache::generate_from_images(command_recorder& cmd, const deferred_subresource& desc,
+		MTL::TextureType dst_type, u16 depth, u8 mipmaps, rsx::texture_dimension_extended layout)
+	{
+		auto* _template = get_template_from_collection_impl(desc.sections_to_copy);
+		auto* result = create_temporary_subresource_impl(cmd, _template, MTL::PixelFormat::PixelFormatInvalid, dst_type, desc.gcm_format,
+			desc.width, desc.height, depth, mipmaps, desc.remap);
+
+		// TODO(excise): level 5; a fresh temporary keeps whatever the pool is holding.
+		// Vulkan clears to black before the copies; otherwise the faces or levels the
+		// copies do not cover go to the shader as heap garbage.
+		if (!desc.force_bg_load)
+		{
+			clear_texture(cmd, result->image(), desc.gcm_format, 0,
+				static_cast<u8>(result->image()->value()->mipmapLevelCount()), 0);
+		}
+
+		if (desc.force_bg_load)
+		{
+			initialize_subresource_from_memory(cmd, result->image(), desc, layout);
+		}
+
+		copy_transfer_regions_impl(cmd, result->image(), desc.sections_to_copy);
+		return result;
+	}
+
+	texture* texture_cache::generate_cubemap_from_images(command_recorder& cmd, const deferred_subresource& desc)
+	{
+		return generate_from_images(cmd, desc, MTL::TextureTypeCube, 1, desc.exact_mip_count(),
+			rsx::texture_dimension_extended::texture_dimension_cubemap);
+	}
+
+	texture* texture_cache::generate_3d_from_2d_images(command_recorder& cmd, const deferred_subresource& desc)
+	{
+		return generate_from_images(cmd, desc, MTL::TextureType3D, desc.depth, desc.exact_mip_count(),
+			rsx::texture_dimension_extended::texture_dimension_3d);
+	}
+
+	texture* texture_cache::generate_atlas_from_images(command_recorder& cmd, const deferred_subresource& desc)
+	{
+		return generate_from_images(cmd, desc, MTL::TextureType2D, 1, 1,
+			rsx::texture_dimension_extended::texture_dimension_2d);
+	}
+
+	texture* texture_cache::generate_2d_mipmaps_from_images(command_recorder& cmd, const deferred_subresource& desc)
+	{
+		return generate_from_images(cmd, desc, MTL::TextureType2D, 1, ::narrow<u8>(desc.sections_to_copy.size()),
+			rsx::texture_dimension_extended::texture_dimension_2d);
+	}
+
 	texture_bind texture_cache::make_texture_bind(const texture* image, MTL::SamplerState* sampler)
 	{
 		if (!image || !sampler)
