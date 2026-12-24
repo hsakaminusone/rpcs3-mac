@@ -12,6 +12,7 @@
 #include "Emu/RSX/MTL/MTLDeviceLifecycle.h"
 #include "Emu/RSX/MTL/MTLResourceManager.h"
 #include "Emu/RSX/MTL/MTLWorkarounds.h"
+#include "Emu/system_config.h"
 
 #include <atomic>
 #include <thread>
@@ -479,6 +480,107 @@ TEST(MTLConstantsRing, GrowingAStreamRingInvalidatesItsOffsets)
 	EXPECT_TRUE(ring.retired().empty());
 
 	ring.shutdown();
+	resources.shutdown();
+}
+
+TEST(MTLCommandRecorderUploadRing, CapsGrowthAndSpillsPastTheCap)
+{
+	struct ring_settings
+	{
+		u32 cap = g_cfg.video.metal_upload_ring_cap_mb.get();
+		u32 presize = g_cfg.video.metal_upload_ring_presize_mb.get();
+
+		~ring_settings()
+		{
+			g_cfg.video.metal_upload_ring_cap_mb.set(cap);
+			g_cfg.video.metal_upload_ring_presize_mb.set(presize);
+		}
+	} saved;
+
+	g_cfg.video.metal_upload_ring_cap_mb.set(1);
+	g_cfg.video.metal_upload_ring_presize_mb.set(0);
+
+	std::unique_ptr<mtl::device> device = mtl::device::create();
+
+	if (!device)
+	{
+		GTEST_SKIP() << "Metal 4 device unavailable on this host";
+	}
+
+	mtl::resource_manager resources;
+	resources.init(*device, 1, device->queue());
+
+	mtl::command_recorder recorder;
+	ASSERT_TRUE(recorder.init(*device, resources, device->queue()));
+
+	constexpr u64 mib = 1u << 20;
+	const mtl::command_recorder::upload_allocation first = recorder.alloc_upload(64, 16, mtl::command_recorder::upload_tag::convert);
+	ASSERT_NE(first.buffer, nullptr);
+	EXPECT_EQ(first.offset, 0u);
+	EXPECT_EQ(first.buffer->length(), mib);
+
+	// The ring stays at its 1 MiB cap while the next upload still fits.
+	const mtl::command_recorder::upload_allocation second = recorder.alloc_upload(600u << 10, 16, mtl::command_recorder::upload_tag::surface);
+	ASSERT_NE(second.buffer, nullptr);
+	EXPECT_EQ(second.buffer, first.buffer);
+	EXPECT_EQ(second.offset, 64u);
+
+	// A later upload that would pass the cap is moved to a spill chunk
+	// instead of doubling the ring past the configured limit.
+	const mtl::command_recorder::upload_allocation spilled = recorder.alloc_upload(600u << 10, 16, mtl::command_recorder::upload_tag::surface);
+	ASSERT_NE(spilled.buffer, nullptr);
+	EXPECT_NE(spilled.buffer, first.buffer);
+	EXPECT_EQ(spilled.offset, 0u);
+	EXPECT_EQ(spilled.buffer->length(), 16u << 20);
+
+	// An upload larger than the cap never makes the ring grow; it gets its own
+	// spill chunk as well.
+	const mtl::command_recorder::upload_allocation oversized = recorder.alloc_upload(2 * mib, 16, mtl::command_recorder::upload_tag::texture);
+	ASSERT_NE(oversized.buffer, nullptr);
+	EXPECT_NE(oversized.buffer, first.buffer);
+	EXPECT_EQ(oversized.buffer->length(), 16u << 20);
+
+	recorder.shutdown(1);
+	resources.shutdown();
+}
+
+TEST(MTLCommandRecorderUploadRing, PresizeRaisesTheCapFloor)
+{
+	struct ring_settings
+	{
+		u32 cap = g_cfg.video.metal_upload_ring_cap_mb.get();
+		u32 presize = g_cfg.video.metal_upload_ring_presize_mb.get();
+
+		~ring_settings()
+		{
+			g_cfg.video.metal_upload_ring_cap_mb.set(cap);
+			g_cfg.video.metal_upload_ring_presize_mb.set(presize);
+		}
+	} saved;
+
+	g_cfg.video.metal_upload_ring_cap_mb.set(1);
+	g_cfg.video.metal_upload_ring_presize_mb.set(4);
+
+	std::unique_ptr<mtl::device> device = mtl::device::create();
+
+	if (!device)
+	{
+		GTEST_SKIP() << "Metal 4 device unavailable on this host";
+	}
+
+	mtl::resource_manager resources;
+	resources.init(*device, 1, device->queue());
+
+	mtl::command_recorder recorder;
+	ASSERT_TRUE(recorder.init(*device, resources, device->queue()));
+
+	constexpr u64 mib = 1u << 20;
+	const mtl::command_recorder::upload_allocation block = recorder.alloc_upload(2 * mib, 16, mtl::command_recorder::upload_tag::texture);
+	ASSERT_NE(block.buffer, nullptr);
+	ASSERT_EQ(block.offset, 0u);
+	EXPECT_EQ(block.buffer->length(), 4 * mib);
+
+	recorder.shutdown(1);
 	resources.shutdown();
 }
 
