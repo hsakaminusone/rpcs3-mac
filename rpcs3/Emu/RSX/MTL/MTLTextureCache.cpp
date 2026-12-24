@@ -134,6 +134,31 @@ namespace mtl
 		return region;
 	}
 
+	texture_upload_span get_texture_upload_span(const rsx::subresource_layout& layout, u32 guest_block_size, bool expanded_blocks)
+	{
+		texture_upload_span span;
+
+		if (expanded_blocks)
+		{
+			// The decode path emits one BGRA texel per guest texel.  A DXT block
+			// is four by four, so its compressed row is much shorter than the
+			// expanded row the uploader writes.
+			span.row_pitch = utils::align<u32>(layout.width_in_texel * 4, 4);
+			span.image_rows = layout.height_in_texel;
+		}
+		else
+		{
+			span.row_pitch = utils::align<u32>(layout.width_in_block * guest_block_size, 4);
+			span.image_rows = layout.height_in_block;
+		}
+
+		// `rows` spans the whole volume for the allocation; a 3-D copy advances
+		// its source by one image (one slice), not by the volume.
+		span.rows = span.image_rows * layout.depth;
+		span.size = span.row_pitch * span.rows;
+		return span;
+	}
+
 	void texture_cache::upload_texture_data(
 		command_recorder& cmd, texture* dst, u32 gcm_format, bool is_swizzled, const std::vector<rsx::subresource_layout>& layouts) const
 	{
@@ -189,17 +214,7 @@ namespace mtl
 		const bool expanded_blocks = decoded_dxt || expanded_r6g5b5 || gcm_format == CELL_GCM_TEXTURE_COMPRESSED_B8R8_G8R8 ||
 		                             gcm_format == CELL_GCM_TEXTURE_COMPRESSED_R8B8_R8G8;
 
-		struct upload_span
-		{
-			u64 offset = 0;
-			u32 size = 0;
-			u32 row_pitch = 0;
-			u32 rows = 0;
-			u32 image_rows = 0;
-			// The element width the GPU exchanges after the uploader wrote
-			// the guest words, or zero when the bytes are already host order.
-			u32 swap_element_size = 0;
-		};
+		const u32 guest_block_size = rsx::get_format_block_size_in_bytes(gcm_format);
 
 		// The depth packs are decoded from the guest words the uploader
 		// leaves in place.  When the conversion kernel exists the staging
@@ -211,13 +226,13 @@ namespace mtl
 			get_depth_texture_decode_format(gcm_format, depth_decode_format) && depth_format_needs_decode(depth_decode_format);
 		const bool gpu_depth_decode = depth_decoded && cmd.can_decode_depth_upload();
 
-		std::vector<upload_span> spans(layouts.size());
+		std::vector<texture_upload_span> spans(layouts.size());
 		u64 total_size = 0;
 
 		for (usz index = 0; index < layouts.size(); ++index)
 		{
 			const rsx::subresource_layout& layout = layouts[index];
-			upload_span& span = spans[index];
+			texture_upload_span& span = spans[index];
 
 			if (layout.level >= dst->value()->mipmapLevelCount())
 			{
@@ -225,24 +240,7 @@ namespace mtl
 				continue;
 			}
 
-			if (expanded_blocks)
-			{
-				// The decode path emits one BGRA texel per guest texel.  A DXT block
-				// is four by four, so its compressed row is much shorter than the
-				// expanded row the uploader writes.
-				span.row_pitch = utils::align<u32>(layout.width_in_texel * 4, 4);
-				span.image_rows = layout.height_in_texel;
-			}
-			else
-			{
-				span.row_pitch = utils::align<u32>(layout.width_in_block * rsx::get_format_block_size_in_bytes(gcm_format), 4);
-				span.image_rows = layout.height_in_block;
-			}
-
-			// `rows` spans the whole volume for the allocation; a 3D copy advances
-			// its source by one image (one slice), not by the volume.
-			span.rows = span.image_rows * layout.depth;
-			span.size = span.row_pitch * span.rows;
+			span = get_texture_upload_span(layout, guest_block_size, expanded_blocks);
 
 			if (!span.size)
 			{
@@ -282,7 +280,7 @@ namespace mtl
 		for (usz index = 0; index < layouts.size(); ++index)
 		{
 			const rsx::subresource_layout& layout = layouts[index];
-			const upload_span& span = spans[index];
+			const texture_upload_span& span = spans[index];
 
 			if (!span.size)
 			{
@@ -498,7 +496,7 @@ namespace mtl
 		// on another and the copies below all read host-order bytes.
 		std::vector<command_recorder::swap_range> swap_ranges;
 
-		for (const upload_span& span : spans)
+		for (const texture_upload_span& span : spans)
 		{
 			if (!span.size || !span.swap_element_size)
 			{
@@ -512,7 +510,7 @@ namespace mtl
 		{
 			// No kernel or a refused edge: exchange on the CPU before any copy
 			// publishes guest-order bytes as host-order.
-			for (const upload_span& span : spans)
+			for (const texture_upload_span& span : spans)
 			{
 				if (span.size && span.swap_element_size)
 				{
@@ -525,7 +523,7 @@ namespace mtl
 		for (usz index = 0; index < layouts.size(); ++index)
 		{
 			const rsx::subresource_layout& layout = layouts[index];
-			const upload_span& span = spans[index];
+			const texture_upload_span& span = spans[index];
 
 			if (!span.size)
 			{

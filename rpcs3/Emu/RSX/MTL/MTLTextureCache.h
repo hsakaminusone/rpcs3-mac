@@ -101,6 +101,26 @@ namespace mtl
 	texture_readback_region get_texture_readback_region(
 		u32 width, u32 height, u32 pitch, u32 block_size, bool compressed, u32 byte_offset, u32 tail);
 
+	// The staging allocation shape for one subresource upload.  `row_pitch` is
+	// the aligned row bytes, `image_rows` is one slice of a 3-D copy, `rows`
+	// covers the whole volume and `size` is the guest staging bytes needed.
+	// An expanded block decode writes one BGRA texel per guest texel, so its
+	// rows come from the texel extent; a plain or compressed copy uses the
+	// guest block extent.
+	struct texture_upload_span
+	{
+		u64 offset = 0;
+		u32 size = 0;
+		u32 row_pitch = 0;
+		u32 rows = 0;
+		u32 image_rows = 0;
+		// The element width the GPU exchanges after the uploader wrote the
+		// guest words, or zero when the bytes are already host order.
+		u32 swap_element_size = 0;
+	};
+
+	texture_upload_span get_texture_upload_span(const rsx::subresource_layout& layout, u32 guest_block_size, bool expanded_blocks);
+
 	class cached_texture_section : public rsx::cached_texture_section<mtl::cached_texture_section, mtl::texture_cache_traits>
 	{
 		using baseclass = rsx::cached_texture_section<mtl::cached_texture_section, mtl::texture_cache_traits>;
