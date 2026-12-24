@@ -25,7 +25,7 @@
 #include "MTLInstrumentation.h"
 
 #include "Emu/System.h"
-
+#include "Emu/system_config.h"
 #include "util/logs.hpp"
 
 #ifdef RSX_ENABLE_METAL4
@@ -258,18 +258,8 @@ namespace mtl
 			// is what the direct-to-display path requires (Apple, presenting metal
 			// drawables); a non-opaque layer is always composited by the window server.
 			// KosmicKrisp sets this NO to work around a Metal 4 presentation bug,
-			// so the switch exists to A/B that behaviour against the direct path.
-			layer.opaque = YES;
-			// EXCISE-BEGIN layer-opaque-switch
-			// TODO(excise): level 5; the A/B switch for the opaque layer.  The
-			// shipped layer is opaque; the range only lets a dev run turn it off.
-#if MTL_DIAGNOSTICS
-			if (const char* opaque_env = getenv("MTL_LAYER_OPAQUE"); opaque_env && opaque_env[0] == '0')
-			{
-				layer.opaque = NO;
-			}
-#endif
-			// EXCISE-END layer-opaque-switch
+			// so the setting lets a developer A/B that behaviour against the direct path.
+			layer.opaque = g_cfg.video.metal_layer_opaque.get() ? YES : NO;
 			layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
 			// One drawable per frame slot, so the ring never starves the pool; a vsynced
 			// present; and a bounded acquire, because a nil drawable is a dropped frame

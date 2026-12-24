@@ -51,23 +51,31 @@ namespace mtl
 
 	// The upload ring doubles under a heavy frame, and a 2x growth to
 	// the measured ~390 MB costs 16-64 ms of commit CPU when the new buffer is
-	// published.  A dev run can pre-size every slot's ring instead, which
-	// separates "growth is the stall" from the rest of the upload volume.  The
-	// setting is an environment variable because it is a measurement switch, not
-	// a shipping option; zero keeps the adaptive ring.
+	// published.  A developer can pre-size every slot's ring instead, which
+	// separates "growth is the stall" from the rest of the upload volume; zero
+	// keeps the adaptive ring.
 	static u64 upload_ring_presize()
 	{
-		// EXCISE-BEGIN upload-ring-presize allow-control-flow: the preset returns a ring size; release keeps the adaptive zero
-#if MTL_DIAGNOSTICS
-		if (const char* env = std::getenv("MTL_UPLOAD_RING_PRESIZE_MB"); env && *env)
-		{
-			const u64 mb = std::strtoull(env, nullptr, 10);
-			return utils::align<u64>(mb * 0x100000, 0x1000);
-		}
-#endif
-		// EXCISE-END upload-ring-presize
+		const u32 mb = g_cfg.video.metal_upload_ring_presize_mb.get();
 
-		return 0;
+		if (!mb)
+		{
+			return 0;
+		}
+
+		return utils::align<u64>(static_cast<u64>(mb) * 0x100000, 0x1000);
+	}
+
+	// A configured cap overrides the tier-scaled default.  A pre-sized ring is
+	// never capped below its own size, so the two controls can be combined.
+	static u64 upload_ring_max_capacity(u32 tier, u64 presize)
+	{
+		const u32 configured_mb = g_cfg.video.metal_upload_ring_cap_mb.get();
+		const u64 configured = configured_mb
+			? utils::align<u64>(static_cast<u64>(configured_mb) * 0x100000, 0x1000)
+			: 0;
+		const u64 adaptive = static_cast<u64>(64u << 20) * tier;
+		return std::max(configured ? configured : adaptive, presize);
 	}
 
 	// A queue fault is not one condition.  An ignored queue fails every
@@ -4815,7 +4823,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// rather than paying a heap search per upload.
 		static constexpr u64 initial_capacity = 1u << 20;
 		const u32 tier = m_resources ? m_resources->memory_tier_multiplier() : 1;
-		const u64 max_capacity = (64u << 20) * tier;
+		const u64 max_capacity = upload_ring_max_capacity(tier, upload_ring_presize());
 		static constexpr u64 spill_chunk = 16u << 20;
 		// Per-slot spill budget: three slots at 128 MB worst case is acceptable
 		// on an 8 GB machine; unbounded chunks are not.  Larger memory tiers

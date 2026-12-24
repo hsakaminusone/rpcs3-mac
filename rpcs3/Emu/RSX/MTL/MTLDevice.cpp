@@ -12,6 +12,7 @@ static_assert((MTL_GENERATOR_FP[0] >= '0' && MTL_GENERATOR_FP[0] <= '9') ||
 #include "MTLMemoryLedger.h"
 #include "MTLPipeline.h"
 #include "MTLShader.h"
+#include "MTLWorkarounds.h"
 #include "Emu/CacheFlavour.h"
 
 #include "Emu/Memory/vm.h"
@@ -75,15 +76,16 @@ namespace mtl
 
 	u32 msl_math_mode_id()
 	{
-		// The enum is the input.  The value is part of every archive and
-		// shader-cache key, so a settings experiment cannot load a binary built
-		// under another mode.
+		// The enum is the input; disabling the relaxed-math workaround maps
+		// relaxed to Safe.  The value is part of every archive and shader-cache
+		// key, so a settings experiment cannot load a binary built under another
+		// mode.
 		switch (g_cfg.video.metal_math_mode.get())
 		{
 		case metal_math_mode::fast: return 1;
 		case metal_math_mode::safe: return 2;
 		case metal_math_mode::relaxed:
-		default: return 0;
+		default: return workaround_enabled(workaround::relaxed_math) ? 0 : 2;
 		}
 	}
 
@@ -98,18 +100,19 @@ namespace mtl
 		const u32 math = msl_math_mode_id();
 		const u32 invariance = g_cfg.video.metal_invariance.get() ? 1u : 0u;
 		const u32 clip = g_cfg.video.metal_clip_distance_emulation.get() ? 1u : 0u;
+		const u32 steps = g_cfg.video.metal_interpreter_step_limit.get();
 
 #ifndef NDEBUG
 		// A development build changes its emitters between commits, so the
 		// commit is part of the key and every build starts cold.
-		return fmt::format("g%u-m%u-i%u-c%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip,
+		return fmt::format("g%u-m%u-i%u-c%u-s%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip, steps,
 			rpcs3::get_commit_and_hash().second, RPCS3_CACHE_FLAVOUR);
 #else
 		// A release carries only the inputs a user can change, so an update that
 		// does not touch the generator keeps its warm cache.  The flavour tag
 		// keeps a dev archive out of a release cache.  The generator
 		// fingerprint changes whenever an emitter source changes.
-		return fmt::format("g%u-m%u-i%u-c%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip,
+		return fmt::format("g%u-m%u-i%u-c%u-s%u-%s%s", MTL_GENERATOR_VERSION, math, invariance, clip, steps,
 			MTL_GENERATOR_FP, RPCS3_CACHE_FLAVOUR);
 #endif
 	}
@@ -801,7 +804,12 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		m_features.metal4_family = true;
 		m_features.compiler_ok = true;
 		m_features.supports_flexible_pipelines = supports_flexible_pipelines;
-		m_features.native_depth_bounds = m_device->supportsFamily(MTL::GPUFamily::GPUFamilyApple10);
+		workaround_platform platform;
+		platform.family = m_device->supportsFamily(MTL::GPUFamily::GPUFamilyApple10)
+			? gpu_family::apple10_or_later
+			: gpu_family::apple9_or_earlier;
+		platform.macos_major = macos_major();
+		m_features.native_depth_bounds = !workaround_enabled(workaround::depth_bounds_family_gate, platform);
 		m_features.max_texture_buffer_length = max_texture_buffer_length(m_device);
 
 		if (!import_guest_window())

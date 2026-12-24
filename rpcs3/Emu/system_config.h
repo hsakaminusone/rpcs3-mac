@@ -197,6 +197,11 @@ struct cfg_root : cfg::node
 		// producer side of every edge is named, so a missed narrow edge would be a
 		// bug the overlap set cannot express, not a mode worth shipping.
 		cfg::_int<2, 3> metal_frames_in_flight{ this, "Metal Frames In Flight", 3 };
+		cfg::uint<64, 65536> metal_interpreter_step_limit{ this, "Metal Interpreter Step Limit", 4096 };
+		cfg::_bool metal_layer_opaque{ this, "Metal Opaque Present Layer", true };
+		cfg::uint<0, 0x7FFFFFFF> metal_disable_workarounds{ this, "Metal Disable Workarounds", 0 };
+		cfg::uint<0, 4096> metal_upload_ring_cap_mb{ this, "Metal Upload Ring Cap (MB)", 0 };
+		cfg::uint<0, 4096> metal_upload_ring_presize_mb{ this, "Metal Upload Ring Pre-size (MB)", 0 };
 		cfg::_bool disable_async_host_memory_manager{ this, "Disable Asynchronous Memory Manager", false, true };
 		cfg::_enum<output_scaling_mode> output_scaling{ this, "Output Scaling Mode", output_scaling_mode::bilinear, true };
 		cfg::_bool record_with_overlays{ this, "Record With Overlays", true, true };

@@ -334,7 +334,7 @@ namespace mtl
 			// The interpreter loop budget.  The shared body defaults to
 			// 4096; the fragment stage names it here so the budget the shader uses
 			// is visible next to the other per-program switches.
-			out << "#define MTL_INTERPRETER_MAX_STEPS 4096u\n";
+			out << "#define MTL_INTERPRETER_MAX_STEPS " << (key.max_steps ? key.max_steps : 4096u) << "u\n";
 
 			if (key.options & COMPILER_OPT_ENABLE_PACKING)
 			{
@@ -535,6 +535,7 @@ namespace mtl
 		usz seed = rpcs3::hash_base<u64>(key.options);
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.output_count));
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.controls));
+		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.max_steps));
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.mapping.referenced_mask));
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.mapping.dimensions));
 		seed = rpcs3::hash64(seed, rpcs3::hash_base<u32>(key.mapping.total));
@@ -783,6 +784,7 @@ namespace mtl
 		interpreter_request& request)
 	{
 		request = {};
+		request.max_steps = g_cfg.video.metal_interpreter_step_limit.get();
 
 		// The shared body cannot fetch vertex textures at all.
 		if (vertex_metadata.referenced_textures_mask)
@@ -1163,6 +1165,7 @@ namespace mtl
 		interpreter_fragment_key fragment_key;
 		fragment_key.output_count = 1;
 		fragment_key.controls = clip_control;
+		fragment_key.max_steps = g_cfg.video.metal_interpreter_step_limit.get();
 		submit_fragment_shader(fragment_key);
 
 		fragment_key.options |= COMPILER_OPT_ENABLE_TEXTURES;
@@ -1185,6 +1188,7 @@ namespace mtl
 			interpreter_fragment_key control_key;
 			control_key.output_count = 1;
 			control_key.controls = controls | clip_control;
+			control_key.max_steps = g_cfg.video.metal_interpreter_step_limit.get();
 			submit_fragment_shader(control_key);
 		}
 	}
@@ -1283,6 +1287,7 @@ namespace mtl
 		fragment_key.options = request.fragment_options;
 		fragment_key.output_count = request.output_count;
 		fragment_key.controls = request.controls;
+		fragment_key.max_steps = request.max_steps;
 		fragment_key.mapping = request.mapping;
 
 		// Classify the two library variants.  A null entry means the source
@@ -1420,6 +1425,7 @@ namespace mtl
 				fragment_key.options = request.fragment_options;
 				fragment_key.output_count = request.output_count;
 				fragment_key.controls = request.controls;
+				fragment_key.max_steps = request.max_steps;
 				fragment_key.mapping = request.mapping;
 
 				const auto fragment = m_fragment_shaders.find(fragment_key);

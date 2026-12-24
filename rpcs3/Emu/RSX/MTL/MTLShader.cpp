@@ -3,6 +3,7 @@
 #ifdef RSX_ENABLE_METAL4
 
 #include "MTLArgumentBinds.h"
+#include "MTLWorkarounds.h"
 
 #include "Emu/system_config.h"
 
@@ -41,7 +42,7 @@ namespace mtl
 		case metal_math_mode::fast: return MTL::MathModeFast;
 		case metal_math_mode::safe: return MTL::MathModeSafe;
 		case metal_math_mode::relaxed:
-		default: return MTL::MathModeRelaxed;
+		default: return workaround_enabled(workaround::relaxed_math) ? MTL::MathModeRelaxed : MTL::MathModeSafe;
 		}
 	}
 	namespace
@@ -267,7 +268,8 @@ namespace mtl
 
 		// Relaxed is the default: it keeps the fast reciprocal and rsqrt paths but
 		// does not let the compiler assume finiteness, which Fast may do.  The
-		// GUI setting selects the enum, and the legacy checkbox still forces Safe.
+		// GUI setting selects the enum; disabling the relaxed-math workaround
+		// forces Safe for a developer A/B.
 		MTL::CompileOptions* options = MTL::CompileOptions::alloc()->init();
 		options->setMathMode(msl_math_mode());
 		// Keep the shared-edge vertex position identical to the value another draw

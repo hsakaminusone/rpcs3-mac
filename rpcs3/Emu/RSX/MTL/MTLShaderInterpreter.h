@@ -100,12 +100,13 @@ namespace mtl
 		u64 options = 0;
 		u32 output_count = 1;
 		u32 controls = 0;
+		u32 max_steps = 4096;
 		interpreter_texture_mapping mapping;
 
 		bool operator==(const interpreter_fragment_key& other) const
 		{
 			return options == other.options && output_count == other.output_count &&
-				controls == other.controls && mapping == other.mapping;
+				controls == other.controls && max_steps == other.max_steps && mapping == other.mapping;
 		}
 	};
 
@@ -123,12 +124,14 @@ namespace mtl
 		u64 fragment_options = 0;
 		u32 output_count = 1;
 		u32 controls = 0;
+		u32 max_steps = 4096;
 		interpreter_texture_mapping mapping;
 
 		bool operator==(const interpreter_request& other) const
 		{
 			return vertex_options == other.vertex_options && fragment_options == other.fragment_options &&
-				output_count == other.output_count && controls == other.controls && mapping == other.mapping;
+				output_count == other.output_count && controls == other.controls &&
+				max_steps == other.max_steps && mapping == other.mapping;
 		}
 	};
 

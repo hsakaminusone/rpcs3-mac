@@ -111,9 +111,9 @@ namespace mtl::draw
 		u32 height = 0;
 		// The most steps one fragment of this program can issue: its weighted
 		// instruction count, loop bodies counted per iteration.  The default
-		// is the interpreter's whole step bound, which reproduces the fixed
-		// pixel budget this replaces.
+		// is the interpreter's default step bound.
 		u32 cost_per_fragment = 4096;
+		u32 step_limit = 4096;
 	};
 
 	// The per-fragment cost a draw charges the planner: the program's weighted
@@ -122,11 +122,12 @@ namespace mtl::draw
 	// was never filled reads as zero, which is not a free program: charge the
 	// bound, or a cost of one would make the tile budget cover any target and
 	// switch the interpreter's hang guard off for that draw.
-	inline u32 tile_cost_for_draw(u32 weighted_steps, u32 instances)
+	inline u32 tile_cost_for_draw(u32 weighted_steps, u32 instances, u32 step_limit = 4096)
 	{
-		const u64 weight = weighted_steps ? weighted_steps : 4096u;
+		const u32 limit = step_limit ? step_limit : 4096u;
+		const u64 weight = weighted_steps ? weighted_steps : limit;
 		const u64 cost = weight * std::max<u32>(instances, 1);
-		return static_cast<u32>(std::clamp<u64>(cost, 1, 4096));
+		return static_cast<u32>(std::clamp<u64>(cost, 1, limit));
 	}
 
 	// Only the interpreter is tiled.  A compiled fragment program is bounded by
@@ -152,7 +153,8 @@ namespace mtl::draw
 		// The cost is clamped to the step bound, so no tile is ever smaller
 		// than the old fixed budget's.
 		constexpr u64 budget_steps = u64{ 1 } << 31;
-		const u64 cost = std::clamp<u64>(in.cost_per_fragment, 1, 4096);
+		const u64 limit = in.step_limit ? in.step_limit : 4096u;
+		const u64 cost = std::clamp<u64>(in.cost_per_fragment, 1, limit);
 		const u64 tile_pixels = std::max<u64>(budget_steps / cost, 1);
 		const u64 area = static_cast<u64>(in.width) * in.height;
 
@@ -246,14 +248,14 @@ namespace mtl::draw
 		u32 length = 0;
 	};
 
-	inline subrange_span aligned_subrange(u32 byte_offset, u32 count, u32 type_size, u32 index_length)
+	inline subrange_span aligned_subrange(u32 byte_offset, u32 count, u32 type_size, u32 index_length, bool copy_unaligned = true)
 	{
 		if (!type_size || byte_offset >= index_length)
 		{
 			return {};
 		}
 
-		if ((byte_offset & 3u) != 0)
+		if (copy_unaligned && (byte_offset & 3u) != 0)
 		{
 			return { true, count * type_size };
 		}

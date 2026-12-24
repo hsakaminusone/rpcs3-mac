@@ -1,6 +1,7 @@
 #include "MTLSurface.h"
 #include "MTLInstrumentation.h"
 #include "MTLStats.h"
+#include "MTLWorkarounds.h"
 
 #ifdef RSX_ENABLE_METAL4
 
@@ -133,7 +134,8 @@ namespace mtl
 		// layer aborts creating an X32_Stencil8 view without it.
 		MTL::TextureUsage usage = MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead;
 
-		if (m_depth && rsx::is_depth_stencil_format(get_surface_depth_format()))
+		if (m_depth && rsx::is_depth_stencil_format(get_surface_depth_format()) &&
+			workaround_enabled(workaround::depth_pixel_format_view))
 		{
 			usage |= MTL::TextureUsagePixelFormatView;
 		}
@@ -164,7 +166,8 @@ namespace mtl
 				// for no benefit.
 				resolve_usage |= MTL::TextureUsageShaderWrite;
 			}
-			else if (rsx::is_depth_stencil_format(get_surface_depth_format()))
+			else if (rsx::is_depth_stencil_format(get_surface_depth_format()) &&
+				workaround_enabled(workaround::depth_pixel_format_view))
 			{
 				resolve_usage |= MTL::TextureUsagePixelFormatView;
 			}
@@ -860,7 +863,7 @@ namespace mtl
 #ifndef NDEBUG
 		if (!m_depth && !is_known_surface_color_format(get_surface_color_format()))
 		{
-			// An unknown colour format falls back to BGRA8.  A debug build shows
+			// An unknown colour format has no host mapping.  A debug build shows
 			// the substitution with an opaque magenta image instead of loading
 			// guest bytes through a layout the backend cannot name.
 			clear_memory(cmd, this);

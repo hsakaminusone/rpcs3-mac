@@ -50,6 +50,7 @@
 #include "MTLSurfaceCache.h"
 #include "MTLSurfaceState.h"
 #include "MTLTextureCache.h"
+#include "MTLWorkarounds.h"
 #include "MTLZCULL.h"
 
 #include "Emu/Memory/vm.h"
@@ -1568,7 +1569,8 @@ namespace mtl
 						}
 
 						MTL::GPUAddress subrange_address = index_buffer_address + byte_offset;
-						const auto span = draw::aligned_subrange(byte_offset, count, type_size, input.index_length);
+						const auto span = draw::aligned_subrange(byte_offset, count, type_size, input.index_length,
+							workaround_enabled(workaround::unaligned_index_copy));
 						u32 subrange_length = span.length;
 
 						// A 16-bit subrange after an odd-count subrange starts at a
@@ -1643,14 +1645,16 @@ namespace mtl
 		//
 		// N instances run the shader N times, so they weigh N times in the
 		// budget; see tile_cost_for_draw for the unfilled-metadata case.
+		const u32 step_limit = g_cfg.video.metal_interpreter_step_limit.get();
 		const u32 tile_cost = draw::tile_cost_for_draw(
-			m_ctx->program.fp_metadata.weighted_instruction_count, draw_plan.instance_count);
+			m_ctx->program.fp_metadata.weighted_instruction_count, draw_plan.instance_count, step_limit);
 
 		const draw::tile_plan tiles = draw::plan_tiles({
 			frame.interpreter_active,
 			static_cast<u32>(frame.last_scissor.width),
 			static_cast<u32>(frame.last_scissor.height),
-			tile_cost });
+			tile_cost,
+			step_limit });
 
 		if (!tiles.active())
 		{

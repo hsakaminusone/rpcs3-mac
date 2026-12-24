@@ -3019,6 +3019,62 @@
                    </widget>
                   </item>
                   <item>
+                   <widget class="QGroupBox" name="metalDeveloperGroup">
+                    <property name="title">
+                     <string>Metal Developer Options</string>
+                    </property>
+                    <layout class="QFormLayout" name="metalDeveloperGroup_layout">
+                     <item row="0" column="0">
+                      <widget class="QLabel" name="metalInterpreterStepLimitLabel">
+                       <property name="text">
+                        <string>Interpreter Step Limit</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item row="0" column="1">
+                      <widget class="QSpinBox" name="metalInterpreterStepLimit"/>
+                     </item>
+                     <item row="1" column="0">
+                      <widget class="QLabel" name="metalDisableWorkaroundsLabel">
+                       <property name="text">
+                        <string>Disable Workarounds</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item row="1" column="1">
+                      <widget class="QSpinBox" name="metalDisableWorkarounds"/>
+                     </item>
+                     <item row="2" column="0">
+                      <widget class="QLabel" name="metalUploadRingCapLabel">
+                       <property name="text">
+                        <string>Upload Ring Cap</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item row="2" column="1">
+                      <widget class="QSpinBox" name="metalUploadRingCap"/>
+                     </item>
+                     <item row="3" column="0">
+                      <widget class="QLabel" name="metalUploadRingPresizeLabel">
+                       <property name="text">
+                        <string>Upload Ring Pre-size</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item row="3" column="1">
+                      <widget class="QSpinBox" name="metalUploadRingPresize"/>
+                     </item>
+                     <item row="4" column="0" colspan="2">
+                      <widget class="QCheckBox" name="metalLayerOpaque">
+                       <property name="text">
+                        <string>Opaque Present Layer</string>
+                       </property>
+                      </widget>
+                     </item>
+                    </layout>
+                   </widget>
+                  </item>
+                  <item>
                    <widget class="QGroupBox" name="gpuMemoryLimitGroup">
                     <property name="title">
                      <string>GPU Memory Limit</string>

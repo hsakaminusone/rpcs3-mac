@@ -1527,17 +1527,28 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 	SubscribeTooltip(ui->metalFramesInFlight, tooltips.settings.metal_frames_in_flight);
 	m_emu_settings->EnhanceSpinBox(ui->gpuMemoryLimit, emu_settings_type::GpuMemoryLimit, {}, tr(" MB"));
 	SubscribeTooltip(ui->gpuMemoryLimit, tooltips.settings.gpu_memory_limit);
+	EnhanceCheckBox(emu_settings_type::MetalLayerOpaque, ui->metalLayerOpaque, tooltips.settings.metal_layer_opaque);
+	m_emu_settings->EnhanceSpinBox(ui->metalInterpreterStepLimit, emu_settings_type::MetalInterpreterStepLimit);
+	SubscribeTooltip(ui->metalInterpreterStepLimit, tooltips.settings.metal_interpreter_step_limit);
+	m_emu_settings->EnhanceSpinBox(ui->metalDisableWorkarounds, emu_settings_type::MetalDisableWorkarounds);
+	SubscribeTooltip(ui->metalDisableWorkarounds, tooltips.settings.metal_disable_workarounds);
+	m_emu_settings->EnhanceSpinBox(ui->metalUploadRingCap, emu_settings_type::MetalUploadRingCap, {}, tr(" MB"));
+	SubscribeTooltip(ui->metalUploadRingCap, tooltips.settings.metal_upload_ring_cap);
+	m_emu_settings->EnhanceSpinBox(ui->metalUploadRingPresize, emu_settings_type::MetalUploadRingPresize, {}, tr(" MB"));
+	SubscribeTooltip(ui->metalUploadRingPresize, tooltips.settings.metal_upload_ring_presize);
 #ifndef __APPLE__
 	ui->metalInvariance->setVisible(false);
 	ui->metalClipDistanceEmulation->setVisible(false);
 	ui->metalMathModeGroup->setVisible(false);
 	ui->metalPipelineGroup->setVisible(false);
 	ui->metalFramesInFlightGroup->setVisible(false);
+	ui->metalDeveloperGroup->setVisible(false);
 #endif
 	if (!m_gui_settings->GetValue(gui::m_showDebugTab).toBool())
 	{
 		ui->metalInvariance->setVisible(false);
 		ui->metalPipelineGroup->setVisible(false);
+		ui->metalDeveloperGroup->setVisible(false);
 	}
 
 	EnhanceCheckBox(emu_settings_type::DisableAsyncHostMM, ui->disableAsyncHostMM, tooltips.settings.disable_async_host_mm);
