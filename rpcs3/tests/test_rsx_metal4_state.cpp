@@ -883,6 +883,39 @@ TEST(MTLConstantsRing, AnOverflowGrowsEvenWhenTheBlockItselfFits)
 	EXPECT_EQ(block.capacity, 64u);
 }
 
+TEST(MTLConstantsRing, StrongerAlignmentPadsTheConsumedSpan)
+{
+	const mtl::ring_block first = mtl::allocate_ring_block(0, 0x101, 0x1000, 256);
+	EXPECT_FALSE(first.grow);
+	EXPECT_EQ(first.offset, 0u);
+	EXPECT_EQ(first.end, 0x200u);
+	EXPECT_EQ(first.capacity, 0x1000u);
+
+	const mtl::ring_block second = mtl::allocate_ring_block(first.end, 0x80, first.capacity, 256);
+	EXPECT_FALSE(second.grow);
+	EXPECT_EQ(second.offset, 0x200u);
+	EXPECT_EQ(second.end, 0x300u);
+	EXPECT_EQ(second.capacity, 0x1000u);
+}
+
+TEST(MTLConstantsRing, AnOversizedUnalignedBlockGrowsToItsPaddedSize)
+{
+	const mtl::ring_block block = mtl::allocate_ring_block(32, 0x101, 0x40, 4);
+	EXPECT_TRUE(block.grow);
+	EXPECT_EQ(block.offset, 0u);
+	EXPECT_EQ(block.end, 0x104u);
+	EXPECT_EQ(block.capacity, 0x104u);
+}
+
+TEST(MTLConstantsRing, AZeroSizedReservationDoesNotConsumeSpace)
+{
+	const mtl::ring_block block = mtl::allocate_ring_block(12, 0, 64, 4);
+	EXPECT_FALSE(block.grow);
+	EXPECT_EQ(block.offset, 12u);
+	EXPECT_EQ(block.end, 12u);
+	EXPECT_EQ(block.capacity, 64u);
+}
+
 // =============================================================================
 // 9. Depth bounds and the emulated depth encoding
 //     (MTLDepthStencil.cpp:106-129; MTLDepthStencil.h:50-57;
