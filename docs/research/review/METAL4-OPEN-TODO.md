@@ -1,7 +1,9 @@
 # METAL4-OPEN-TODO — consolidated open items
 
 **Baseline:** `metal4-dev` at `5222d4a07` (2026-12-22), plus the untracked
-`rpcs3/tests/test_ppu_partial_store.cpp` noted below.
+`rpcs3/tests/test_ppu_partial_store.cpp` noted below. Refreshed 2026-12-24
+after the code-health and design-decision pass; the suite is green at 824
+passed, 1 disabled.
 
 **Sources audited:** all documents in `docs/research/review/`
 (`METAL4-BACKEND-REVIEW.md`, `-PART2`, `-PART3`, `-FINAL`, `-VI`, `-VII`,
@@ -26,18 +28,13 @@ documentary refresh, not a code change.
 
 | ID | Area | Evidence at HEAD | What remains |
 |---|---|---|---|
-| **C-8 residual** | Depth compare / bounds mirror | `MTLDrawPrepare.cpp:2465-2531`: direct path fixed at `:2515-2531`; mirror path only assigns `frame.depth_input` when `mirror._impl` is non-null. No fallback when `mirror_depth()` returns empty. `MTLArgumentBinds.cpp:149,221-230` treats an unbound depth-input slot as zero. | If the mirror cannot be made/opened, the draw must not keep the emulated depth-compare/depth-bounds shader variant with slot 50 unbound. Drop the draw or clear the compare/bounds control bits so the emitted shader matches the state. Add a regression test for mirror creation/encoder failure. |
-| **Non-Apple build break** | `settings_dialog.cpp` | `rpcs3/rpcs3qt/settings_dialog.cpp:1549` calls `ui->metalCaptureGroup->setVisible(false)` inside `#ifndef __APPLE__`, but `metalCaptureGroup` no longer exists anywhere in the `.ui` file (only reference in the repo). | Remove the stale line together with the deleted capture group. Build at least one non-Apple/dialog target or run the UI compile check that would catch it. |
-| **ST-6 / MTLSync self-fault workaround** | ZCULL/protected-page sync | `rpcs3/Emu/RSX/MTL/MTLSync.cpp:436-441` still documents that the RSX thread faults on its own protected page every frame; the flush runs in place because waiting stalls the run (known 16K-page ZCULL issue, upstream #19610). | Identify the faulting access with a 16K-page trace/device run, then remove the workaround by fixing the owning range/access. Runtime tracing required. |
-| **S-4 legacy fast math** | Settings / shader compile | `disable_msl_fast_math` still exists in `rpcs3/Emu/system_config.h:186`, `settings_dialog.ui` (`disableMslFastMath`), and `MTLDevice.cpp:79-82` forces `Safe` when set. | Decide whether to delete the legacy checkbox in favour of Math Mode (as REVIEW VII requested) or keep it as a documented compatibility alias. Currently a policy decision, not a runtime bug. |
-| **L111 colour probe ambiguity** | Diagnostics only | `docs/research/metal4/design/METAL4-TODO.md:389`: the dev colour probe cannot distinguish “the fragment wrote zero” from “no fragment ran” on a zero target. `MTL_PROBE_FORCE_FP` is the existing manual workaround. | Make the probe distinguish execution from output (e.g. write a non-zero marker in a separate channel/attachment) or document the limitation permanently. Dev-only; excised from release. |
-| **H-4 giant functions/files** | Code health | `MTLCommandRecorder.cpp` ~6290 lines, `MTLDrawEmit.cpp` ~3679, `MTLDrawPrepare.cpp` ~3229, `MTLGSRender.cpp` ~2818, `MTLPresentFrame.cpp` ~2290, plus `end_draw`/`emit_geometry`/`present_frame` remaining large. | Continue the stage-based split (`end_draw`, `emit_geometry`, `present_frame` — REVIEW IX P-6) and move diagnostics into their own file behind stage hooks. Refactor only with tests green. |
-| **H-5 shared RSX hooks** | Shared code / upstreamability | Shared-code hooks remain: `MTLGSRender::on_fifo_desync` at `MTLGSRender.cpp:2533`; `set_guest_memory_mapped_handler` on `rsx::thread` (`RSXThread.h:462-465`); `MTLDevice.cpp:557` `TODO(revert)` HLE-channel probe; `RSXProgramWriteWatch` `getenv`; 128-bit key byte-wise FNV still runs for every backend (N-9). | Revert or upstream each hook separately and keep shared changes to interfaces VK/GL can use. Audit the remaining diff outside `Emu/RSX/MTL`. |
-| **H-12 mutable globals** | Code health | `g_recorder_registry`/`g_recorder_registry_lock` (`MTLCommandRecorder.cpp:163-185,2540`), `g_abandoned_workers` (`MTLDevice.cpp:57`, `MTLDevice.h:94`), `stats::get()`, the watchdog thread and hot-path function-local statics remain. The old `g_guest_mapping_mutex`/owner globals were already removed (N-8). | Move the remaining mutable state into the renderer/device objects; keep only process-wide diagnostic registries where unavoidable and document lifetime. |
-| **H-13 implementation-heavy header** | Code health | `MTLTextureCache.h` is ~1387 lines; the four `generate_*` methods (`generate_cubemap_from_images`, `generate_3d_from_2d_images`, `generate_atlas_from_images`, `generate_2d_mipmaps_from_images`) remain inline at `:793-885` with duplicated clear logic. | Move bodies to `MTLTextureCache.cpp` and factor the shared clear block. |
-| **H-15 no workaround table** | Code health / settings | No `MTLWorkarounds.h` and no `metal_disable_workarounds` setting/code found under `Emu/RSX/MTL/`. Scattered workarounds remain (depth bounds disabled after a trap, BGRA8 fallback, `PixelFormatView` on depth, relaxed math, 2-byte index offset). | Add the workaround enum/predicate/FB number table and dev-only disable bitmask as planned, or document each surviving workaround in one place. Cross-reference S-11. |
-| **H-16 formatting** | Tooling | Root `.clang-format` has `ColumnLimit: 0`; no `rpcs3/Emu/RSX/MTL/.clang-format`; long lines (200+) exist in Metal sources. | Add the Metal-local `.clang-format` (`BasedOnStyle: InheritParentConfig`, `ColumnLimit: 140`) and run it on Metal files only, without mixing formatting into unrelated commits. |
-| **PF-18 render graph decision** | Design decision | REVIEW VII PF-18 remains undecided: pass merging / declaring a whole frame before encoding is not implemented. Store actions are compiled at close and memoryless transients work; whole-frame graph is not. | Make and record the decision (defer behind per-pass fixes, or pursue behind a dev flag with `pass_restarts`/store-byte stats). Keep it separate from the already-landed store-plan work. |
+| **ST-6 / MTLSync self-fault workaround** | ZCULL/protected-page sync | `rpcs3/Emu/RSX/MTL/MTLSync.cpp` still documents that the RSX thread faults on its own protected page every frame; the flush runs in place because waiting stalls the run (known 16K-page ZCULL issue, upstream #19610). The level-4 `fault-rsx-thread-trace` probe logs the first 32 RSX-thread fault call chains. | Identify the faulting access with a 16K-page trace/device run, then remove the workaround by fixing the owning range/access. Runtime tracing required. |
+| **H-4 giant functions/files (deferred)** | Code health | `MTLCommandRecorder.cpp`, `MTLDrawEmit.cpp`, `MTLDrawPrepare.cpp`, `MTLGSRender.cpp` and `MTLPresentFrame.cpp` remain large; pure decisions and stage helpers were already extracted into `MTLDrawStages.h`/`MTLPassGraph.*` and the diagnostics are bounded/excised. | Do not perform a blind structural refactor without runtime verification. The next feasible split is stage-by-stage (`end_draw`, `emit_geometry`, `present_frame`) with `build-tests/bin/rpcs3_test` green and a device run (or the replay harness) after each step; revisit after T-13/T-14. |
+
+The remaining code-defect and code-health rows from the previous snapshot have
+landed, been closed with a recorded decision, or been audited; see §8. The two
+rows above are the only open/deferred code items: ST-6 is runtime-blocked and
+H-4 is a documented deferral.
 
 ---
 
@@ -68,16 +65,16 @@ env (`.github/workflows/rpcs3.yml:133-134`), experiment sources/results under
 
 ---
 
-## 3. Design workstreams not started
+## 3. Design workstreams and decisions
 
 | ID | Workstream | Evidence / state | Next step |
 |---|---|---|---|
-| **REVIEW IX S-2 / MS-2** | Pass merging, tile shaders and imageblocks | No `MTL4TileRenderPipeline` or `imageblock` code found. Only memoryless transients exist from the store-plan work. | Design/measure pass merging and programmable blending/tile memory as a follow-up to the PF-18 decision. |
-| **REVIEW IX S-5 / MS-6** | Replay-based regression harness | No end-to-end capture replay test; only unit scheduler/ref tests. | Build replay CI on top of T-13/T-14; this is the safety net for later structural changes. |
-| **REVIEW IX S-7 / MS-3** | Direct shader emission | Bounded interpreter and S-1 flexible pipelines are present; direct emission not started. | Keep interpreter as baseline; evaluate direct MSL emission only after the replay harness and measurements. |
-| **REVIEW IX S-8** | Indirect command buffers for repeated draw streams | No `MTLIndirectCommandBuffer` usage found. Optional. | Treat as an experiment after S-2/replay; only for stable-key draw sequences. |
-| **PF-18** | Whole-frame render graph | Not started; see §1. | Decide and record (see §1). |
-| **Stale design docs** | `DESIGN-REMAINING.md`, `METAL4-TODO.md` | `DESIGN-REMAINING.md` still describes open clusters (S7/S4, masked fills, depth read-back, index promotion, sync hardening, output/present recovery, performance). `METAL4-TODO.md` status rows are stale: FSR (F3), RCAS (F2), draw batching (DR10), high-precision Z (F9) have code; several “open” rows are verified fixed (SY6, SY10, TX5, TX10, TX11, L128, PF8). | Refresh both against this HEAD before using their row states for planning; keep them as evidence/design references rather than the live checklist. |
+| **REVIEW IX S-2 / MS-2** | Pass merging, tile shaders and imageblocks | No `MTL4TileRenderPipeline` or `imageblock` code found. Only memoryless transients exist from the store-plan work. | **Decision (2026-12-24):** deferred behind the PF-18 gate (C-1, C-5, PF-5, PF-6, PF-17). First step after the gate is pass/node-count measurement on Demon's Souls; programmable blending and tile memory follow only if pass boundaries dominate. No code started. |
+| **REVIEW IX S-5 / MS-6** | Replay-based regression harness | No end-to-end capture replay test; only unit scheduler/ref tests. | **Decision (2026-12-24):** pursued as the safety net, gated on T-13/T-14 device and golden-image harness. Captures stay in a private bucket; add synthetic hazard captures and Apple-silicon CI when the runner exists. No replay code in this pass. |
+| **REVIEW IX S-7 / MS-3** | Direct shader emission | Bounded interpreter and S-1 flexible pipelines are present; direct emission not started. | **Decision (2026-12-24):** deferred. Keep the current GLSL → SPIR-V → MSL path and interpreter baseline; revisit after the replay harness and measurements show front-end/translation cost beyond S-1 and archives. CPU validation/tile-cost work can be evaluated separately. |
+| **REVIEW IX S-8** | Indirect command buffers for repeated draw streams | No `MTLIndirectCommandBuffer` usage found. Optional. | **Decision (2026-12-24):** deferred optional experiment after S-2/MS-2 and replay; measure stable-key CPU encode savings before committing. |
+| **PF-18** | Whole-frame render graph | Not implemented; decision recorded in REVIEW VII. | **Decision (2026-12-24):** deferred until C-1, C-5, PF-5, PF-6 and PF-17 land. If pursued, record draw packets per pass and compile behind a dev flag, measuring `pass_restarts` and store bytes. |
+| **Stale design docs** | `DESIGN-REMAINING.md`, `METAL4-TODO.md` | Refreshed 2026-12-24: both now carry a status banner, landed clusters/rows are marked with current evidence, runtime-only rows retain their `needs run` markers, and F9/ST-6/H-4 remain honestly open or deferred. | No further work in this pass. Keep them as design/evidence references; use this file as the live checklist. |
 
 ---
 
@@ -85,18 +82,19 @@ env (`.github/workflows/rpcs3.yml:133-134`), experiment sources/results under
 
 | ID | Gap | Evidence | What remains |
 |---|---|---|---|
-| **S-6** | Invariance and Pipeline Archive are user-visible on Apple | Only hidden under `#ifndef __APPLE__` in `settings_dialog.cpp:1542-1549`; not gated behind developer mode. | Move to dev-only settings; pair with S-9 cache clear. |
-| **S-7** | Metal Diagnostics Overlay is a separate setting | `metal_diagnostics` in `system_config.h:202`, `settings_dialog.cpp:1535`; overlay code at `MTLPresentFrame.cpp:1660,1767,1786`. | Fold into the performance overlay detail level instead of a separate checkbox. |
-| **S-8** | Memory budget is separate from VRAM allocation limit | `metal_memory_budget_mb` is still its own spinbox (only hidden on non-Apple), not merged with the VRAM allocation limit. | Merge into the unified memory limit or document why Metal needs a distinct control. |
-| **S-9** | No “Clear Metal cache” action | Game-list only has generic `RemoveShaderCache` at `game_list_actions.cpp:1240-1270`, matching `shaders_cache`, not Metal archive/title cache directories. | Add the Metal cache-clear action for `shaders_cache/metal/archive-*` and the title's Metal shader cache. |
-| **S-11** | Missing dev-only settings | No dev-only controls for interpreter step limit (compile-time 4096 in `MTLDrawStages.h:114-149`), present layer opaque, disable-workarounds bitmask, upload-ring cap/pre-size. | Add dev-only settings matching the existing dev-settings pattern, default-off in release. |
-| **S-5 capture leftover** | `metalCaptureGroup` compile break | Capture is implemented through `RPCS3_MTL_CAPTURE`/RenderDoc (`MTLStats.cpp:31,56`) and excised (`EXCISE-BEGIN mtl-gpu-capture`, `MTLStats.cpp:17-134`), but the stale `settings_dialog.cpp:1549` reference breaks non-Apple builds. | See the code-defect row in §1. |
+| **S-6** | Invariance and Pipeline Archive are user-visible on Apple | Closed: gated behind the developer-mode debug tab (`5f6a3fb2c`). |
+| **S-7** | Metal Diagnostics Overlay is a separate setting | Closed: folded into the performance overlay detail level (`644a0caa0`). |
+| **S-8** | Memory budget is separate from VRAM allocation limit | Closed: merged into the unified GPU memory limit (`d3a435554`). |
+| **S-9** | No “Clear Metal cache” action | Closed: game-list action added (`554b3f218`). |
+| **S-11** | Missing dev-only settings | Closed: dev-only settings and workaround table added (`af5b99e26`, includes H-15 and S-4 deletion in `1195a37a7`). |
+| **S-5 capture leftover** | `metalCaptureGroup` compile break | Closed: stale `settings_dialog.cpp` reference removed. |
 
 **Closed settings (do not re-open):** S-1 (Hardware ColorSpace Remapping),
 S-2 (Force High Precision Z greyed under Metal with tooltip,
 `settings_dialog.cpp:892-922`), S-3 (RenderDoc Compatibility mapped to capture),
 S-10 (MetalFX spatial scaling, `MTLUpscaleMetalFX.{h,cpp}`,
-`emu_settings.cpp:1136`). **S-4** is tracked in §1 as a policy decision.
+`emu_settings.cpp:1136`). **S-4** (legacy fast-math toggle) was closed by
+deleting the toggle in favour of the shader precision/math path (`1195a37a7`).
 
 ---
 
@@ -142,7 +140,7 @@ where the app must launch, explicit user authorization.
 | **CPU-14 Game Mode confirmation** | See §5. | Confirm the menu-bar Game Mode indicator in native fullscreen. |
 | **Intel capture** | Listed in REVIEW XI §12 as pending runtime evidence. | Capture/compare on an Intel host if one is available; otherwise record as out of Apple-silicon scope. |
 | **e11/e13 experiment results** | `docs/research/metal4/experiments/exp_probe.mm` and `EXPERIMENTS-REVIEW-VIII-RESULTS.md` are committed (T-19 done), but the e11/e13 results remain unusable per the results doc. | Re-run e11/e13 only if their question still gates a decision; do not cite the unusable results. |
-| **L111 probe ambiguity** | Dev-only diagnostic limitation; see §1. | Improve or close as documentation only. |
+| **L111 probe ambiguity** | Closed as docs-only limitation: the colour patch probe reads colour bytes only, so forced-output (`MTL_PROBE_FORCE_FP`) is the supported way to separate execution from output. | No further work. |
 
 ---
 
@@ -177,6 +175,20 @@ that older review rows are not re-filed as open work.
   refresh if desired.
 
 ### Review VII / memory / older docs
+- **H-13** implementation-heavy header: `MTLTextureCache.h` takes only declarations; the four
+  `generate_*` paths share `generate_from_images` in `MTLTextureCache.cpp` (`70b08b94d`).
+- **H-16** formatting: Metal-local `.clang-format` inherits the parent config with
+  `ColumnLimit: 140` and all Metal sources were formatted in their own commit (`7024e9034`).
+- **H-5** shared RSX hooks audited: `on_fifo_desync`, `RSXProgramWriteWatch`/`getenv` and the
+  HLE-channel probe are dev-only and excised in release; `set_guest_memory_mapped_handler` is a
+  generic production backend interface; the program-key FNV already runs word-wise
+  (`50940a7e1`). No release-visible shared hook remains.
+- **H-12** mutable globals audited: the remaining process-wide state is limited to diagnostics
+  (`g_recorder_registry` in an excised range), the process-wide abandoned-worker guard, the
+  stats singleton and the published layer state; their process-wide lifetime is documented in
+  the declarations (`70b08b94d`). No risky object migration was taken.
+- **H-15** workaround table and dev-only disable mask landed with S-11 (`af5b99e26`); **H-4**
+  remains a documented deferral in §1.
 - **SY6** dedicated heap retirement (`CoalescesFreedSpansAndRetiresDedicatedHeaps`);
   **SY10** fixed (`MTLFramebuffer.cpp:416-483`, `MTLSurface.cpp:1365-1402`);
   **TX5/TX10/TX11**, **L128**, **PF8** (nil-drawable parity row), **N-9**,
@@ -212,27 +224,28 @@ that older review rows are not re-filed as open work.
 - **Q-4:** FB25499479 shift-miscompile audit of generated MSL has no artifact.
 - **Q-2:** add the KosmicKrisp #16924 / Mesa #16686 evidence links to the B-2/B-3
   prose/upstream PR description if the review docs are retained.
-- **`METAL4-TODO.md` / `DESIGN-REMAINING.md`:** stale status rows and design
-  clusters; refresh as described in §3.
+- **`METAL4-TODO.md` / `DESIGN-REMAINING.md`:** refreshed 2026-12-24 with status
+  banners and landed/deferred evidence; no longer stale.
 
 ---
 
 ## 9. Suggested order
 
-1. Fix the two small code defects: **C-8 residual** and the non-Apple
-   **`metalCaptureGroup`** compile break; add the missing test coverage where
-   cheap (mirror failure, non-Apple UI compile).
-2. Run the **Demon's Souls strobe probes** on a dev build (needs user launch
+1. Run the **Demon's Souls strobe probes** on a dev build (needs user launch
    approval); root-cause the visual defects before tuning performance.
-3. Re-measure the **A18 Pro / Neo** route (frame time/memory/thermal), then
+2. Re-measure the **A18 Pro / Neo** route (frame time/memory/thermal), then
    **L30/L31** and the **PF residuals**.
-4. Address the **ST-6** self-fault tracing, **CPU-16/17/19** decisions/process,
+3. Address the **ST-6** self-fault tracing, **CPU-16/17/19** decisions/process,
    and the **G-18** device/capture CI harness.
-5. Close settings/UX work (**S-6/S-7/S-8/S-9/S-11**) and code health (**H-4/H-5/
-   H-12/H-13/H-15/H-16**), then refresh the stale design/TODO docs and land the
-   **T-3/T-6/T-11/T-13/T-14/T-16/T-17/T-18** tests/harnesses.
-6. Release engineering: notarisation, symbols, crash reporting and scrubbed-tree
+4. Land the remaining test harnesses listed in §2 (including T-13/T-14 and the
+   replay basis for deferred design work); keep **H-4** deferred until that
+   safety net and device runs are available.
+5. Release engineering: notarisation, symbols, crash reporting and scrubbed-tree
    CI before any public default.
+
+Completed in this pass: S-4/S-6–S-11 settings/UX rows, H-5/H-12/H-13/H-15/H-16
+code-health rows, the PF-18/S-2/S-5/S-7/S-8 decisions in §3, and the refresh of
+`METAL4-TODO.md` / `DESIGN-REMAINING.md`.
 
 ---
 

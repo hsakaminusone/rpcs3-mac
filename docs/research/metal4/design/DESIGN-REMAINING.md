@@ -1,9 +1,12 @@
-# DESIGN-REMAINING — the architecture of the open Metal 4 parity work
+# DESIGN-REMAINING — the architecture of the Metal 4 parity work
 
-This document designs the work that is confirmed but not yet implemented. It does not repeat the
+This document designs the Metal 4 parity work and records the architecture decisions. It started
+as the design of the then-open work; the status notes below were refreshed on 2026-12-24 against
+the current tree and the green `build-tests` suite (824 passed, 1 disabled). It does not repeat the
 inventory: `METAL4-TODO.md` holds the rows, `DEVIATIONS-SURFACE.md`, `DEVIATIONS-DRAW.md`,
-`DEVIATIONS-SYNC.md` and `DEVIATIONS-FEATURES.md` hold the evidence. This document decides the
-architecture, the data structures, the integration points and the order.
+`DEVIATIONS-SYNC.md` and `DEVIATIONS-FEATURES.md` hold the evidence, and
+`docs/research/review/METAL4-OPEN-TODO.md` is the live checklist for the current pass. This document
+decides the architecture, the data structures, the integration points and the order.
 
 The reference for every decision is Vulkan (`rpcs3/Emu/RSX/VK`) and OpenGL (`rpcs3/Emu/RSX/GL`).
 The Metal path must translate the same semantics, not approximate them.
@@ -30,6 +33,11 @@ The Metal path must translate the same semantics, not approximate them.
 ---
 
 ## 1. Cluster A — surface format semantics (S7) and the format-aware clear (S4)
+
+> **Status (2026-12-24): landed.** `get_surface_component_layout` is applied at surface creation
+> and copied to resolve targets; the clear path uses the shared core format-aware decode, the
+> resolved colour mask and `to_color_write_mask`, so a separate `resolve_surface_clear` helper was
+> not needed. Covered by the Metal format and surface tests.
 
 These two rows share one table. `DEVIATIONS-SURFACE.md` names the pair K1+K2 and says to adopt them
 together.
@@ -118,6 +126,11 @@ load-action clear or the fill. `cache.on_write` uses `state.clear_colormask`, no
 
 ## 2. Cluster B — the masked fill (S3, S5)
 
+> **Status (2026-12-24): landed.** `fill_pass::fill` takes the colour write mask, depth-write and
+> `fill_stencil`, with a pipeline per mask and the stencil reference set on the encoder. The
+> scissored colour-clear fix is also in (`clear_mask` gates the colour load action). Full clear
+> stays a load-action clear.
+
 Metal cannot scissor-clear, cannot load-clear a subset of channels, and cannot load-clear a subset
 of stencil bits. Vulkan expresses all three with `vkCmdClearAttachments` plus a `colormask`. The
 Metal form is the existing full-screen `fill_pass`, extended with a colour write mask and a
@@ -203,6 +216,11 @@ the write-mask key. The render result needs a run.
 
 ## 3. Cluster C — the depth read-back (S9)
 
+> **Status (2026-12-24): landed.** `decode_depth_plane` and `encode_depth_plane` are used by
+> `surface::write_to_memory` and the texture-cache read-back. The inverse-depth CPU pack remains
+> the chosen implementation; the GPU compute kernel stays a future optimisation if a title makes
+> the read-back hot.
+
 **Today.** `surface::write_to_memory` blits the depth texture straight into the guest buffer. For a
 combined `Depth32Float_Stencil8` it names the depth plane; for the other host formats it copies the
 host plane, so a `z16` pack gets four bytes per texel in a two-byte row and a `z24s8` pack loses the
@@ -236,6 +254,10 @@ is recorded as a later optimisation if a title makes the read-back hot.
 
 ## 4. Cluster D — 16-bit index promotion (DR3)
 
+> **Status (2026-12-24): landed.** The index reader widens 16-bit disjointed strips without guest
+> restart, and also converts strips whose widened values would collide with the Metal restart
+> sentinel.
+
 **Today.** The index visitor writes the guest indices in the guest type and passes that type to
 `drawIndexedPrimitives`. Metal always restarts a strip at the index type's maximum and has no state
 to turn it off, so a legitimate `0xFFFF` vertex in a 16-bit strip becomes a restart.
@@ -265,6 +287,11 @@ equals `index_count` and the widened span fits the allocation. The visitor retur
 ---
 
 ## 5. Cluster E — synchronization and lifetime hardening
+
+> **Status (2026-12-24): landed for SY1–SY6, SY9 and SY10.** The recovery and residency fixes,
+> the atomic slot generation, the store-action/resolve split, and heap idle release are in the
+> tree with unit coverage. **Still measurement-gated:** SY7, SY8 and SY11 (two-frame capture and
+> residency cost). The table below records the original decisions.
 
 These rows come from `DEVIATIONS-SYNC.md` and are the quickest high-value fixes. SY2 is the only
 row that can corrupt memory.
@@ -298,38 +325,61 @@ clause.
 | F3 | FSR. | A faithful port of the FidelityFX compute pass to MSL. It is a self-contained unit of work behind the `output_scaling == fsr` case; scheduled after F2 because it shares the output chain. |
 | F11/S8 | No GPU blit path. | Add `upload_scaled_image` to the texture cache and make `scaled_image_from_memory` return true. The format and sample-count rule from K4 gates it; a mismatch routes through staging. The CPU fallback in `nv3089.cpp:592-598` keeps the result correct until then. |
 
+> **Status (2026-12-24): landed in code; device verification remains for some paths.** FSR/EASU
+> and RCAS are implemented in `MTLUpscaler.cpp`, MetalFX is available behind the output-scaling
+> mode, nearest/bilinear scaling is honoured, the GPU scaled-copy path is in place, and the
+> presenter retries a missing drawable rather than dropping the frame. PF12 still needs a
+> device run; the CPU fallback remains for transfers Metal cannot express exactly.
+
 F1 (nearest scaling) is already landed.
 
 ---
 
 ## 7. Cluster G — settings and small features
 
+> **Status (2026-12-24): landed except F9.** The legacy fast-math toggle (F4) was removed in
+> favour of the shader precision/math path; the interpreter (F5), thread count (F6), host-label
+> default (F7), vertex-cache toggle (F8), debug overlay text (F10), sample-mask emulation (F12)
+> and depth-bounds emulation (F14) are in the tree. `force_high_precision_z_buffer` (F9) remains
+> open and is still reported as ignored by the Metal backend.
+
 Each is a small, local read or a small object. They are grouped here because none needs a new
 subsystem.
 
 | id | setting | decision |
 |---|---|---|
-| F4 | `disable_msl_fast_math` | Pass the flag to the SPIRV-Cross MSL options (`MTLShader.cpp`, `build_msl`). IRC (`spirv_cross::CompilerMSL::Options::enable_fast_math`-equivalent) and the compiler's math mode are the two levers; read the option once at device init. |
+| F4 | `disable_msl_fast_math` | Removed: the legacy checkbox/toggle was deleted in favour of the shader precision and math path. |
 | F6 | `shader_compiler_threads_count` | Use the configured count for the Metal worker depth when it is non-zero; keep `utils::get_thread_count()` otherwise. The `threaded` gate already includes `video_renderer::metal` (`rsx_cache.h:280`). |
-| F7 | `host_label_synchronization` | Metal has no host label object; the setting maps to the residency/feedback wait policy. Decide whether Metal can honour it at all; if not, report it as unsupported rather than silently ignoring it. |
-| F9 | `force_high_precision_z_buffer` | Depth is always `Depth32Float` (`MTLFormats.cpp:82`), so the setting is already satisfied for the high-precision case; the low-precision case is a no-op. Record the mapping and drop the warning. |
-| F5 | `shadermode` | The interpreter fallback needs a shader-interpreter path, which Metal does not have. Report it as unsupported with a clear line rather than a silent ignore. |
-| F8 | `disable_vertex_cache` | Metal uploads vertex data per draw, so the cache the setting disables does not exist. Report it as already-effective. |
-| F10 | debug overlay | Create the overlay text: the statistics pane is built but never given rows. Fill it from the frame counters. Mirror the GL/VK overlay content. |
+| F7 | `host_label_synchronization` | Read: it selects whether the GPU label path is used; the default follows the shared host store as VK does. |
+| F9 | `force_high_precision_z_buffer` | Still open: plain z16 surfaces use `Depth16Unorm`; wire the high-precision selection or remove the setting from the ignored list only after the mapping is implemented. |
+| F5 | `shadermode` | Bounded interpreter implemented through the shared GLSL → SPIR-V → MSL path, with shader control bits for depth compare/bounds and sample mask. Device `interpreter_only` verification remains. |
+| F8 | `disable_vertex_cache` | Read by the vertex-upload cache decision, so the Metal view cache honours the setting. |
+| F10 | debug overlay | The frame path fills the overlay text from frame/device counters. |
 
 ---
 
 ## 8. Cluster H — performance and measurement
 
+> **Status (2026-12-24): DR9 and DR10 landed at the pass level; measurement remains.** Draw
+> clauses now share an open pass when the batch key allows it, store actions are chosen at pass
+> close, and memoryless transients are used. Cross-frame/residency measurement (SY7, SY8, SY11)
+> still needs a device capture; the whole-frame render graph (PF-18) stays deferred behind the
+> review gate recorded in `METAL4-BACKEND-REVIEW-VII.md`.
+
 | id | item | decision |
 |---|---|---|
-| DR10 | A pass per clause. | The largest single performance row. Measure first with a GPU capture of a draw-heavy scene; then batch clauses that share a target and no barrier. This is a design change to `MTLPassScheduler`, not a local fix. |
-| DR9/S5 | First-use async pipeline build. | Keeps `compile_async` honoured: build the pipeline on a worker and let the shared cache's callback store it. The precompiled set already covers the warm start. Schedule after the correctness rows. |
-| SY7, SY8, SY11 | Cross-frame hazards, WAW edges, residency batching. | Measurement-gated. A two-frame capture settles SY7 and SY8; a capture of the residency commit cost settles SY11. |
+| DR10 | A pass per clause. | Pass absorption (`pass_graph::batch_key`) now lets compatible clauses share an encoder; the open item is measuring `pass_restarts` on device and only then considering the broader render graph. |
+| DR9/S5 | First-use async pipeline build. | Landed: the MSL library and pipeline link run on a compiler worker with completion handlers and bounded drain. |
+| SY7, SY8, SY11 | Cross-frame hazards, WAW edges, residency batching. | Measurement-gated. A two-frame capture settles SY7 and SY8; a capture of the residency request cost settles SY11. |
 
 ---
 
 ## 9. Cluster I — textures, samplers and copies
+
+> **Status (2026-12-24): mostly landed.** TX1–TX7, TX9–TX12, TX14, TX19 and TX20 are implemented
+> and covered by the Metal format/sampler tests; TX8 still needs a device run. The scaled-copy
+> path uses the blitter for same-format colour and depth formats and declines block-compressed
+> resamples with a log line. The table below records the original decisions.
 
 Rows from `DEVIATIONS-TEXTURE.md` (TX1–TX18). They are grouped here because most share the sampler
 capture and the texture-cache copy path.
@@ -354,6 +404,11 @@ capture and the texture-cache copy path.
 ---
 
 ## 10. Order (easiest first) and exit criteria
+
+> **Status (2026-12-24): historical ordering.** Steps 1–15 are landed in code (with the
+> device-only verification noted above); DR10's pass absorption is landed but its device
+> measurement remains; SY7/SY8/SY11 stay measurement-gated. Use
+> `docs/research/review/METAL4-OPEN-TODO.md` for the current order.
 
 The order is by risk and effort, correctness before performance.
 

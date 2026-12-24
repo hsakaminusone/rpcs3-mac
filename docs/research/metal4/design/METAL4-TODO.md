@@ -1,5 +1,10 @@
 # METAL4-TODO — confirmed Metal 4 backend defects and gaps
 
+> **Status refreshed 2026-12-24.** Rows below were re-read against the current Metal 4 tree and
+> the green `build-tests` suite (824 passed, 1 disabled). Code-complete rows that still need an
+> on-device check keep their `needs run` marker; runtime-only rows stay open. The live work list
+> for this pass is `docs/research/review/METAL4-OPEN-TODO.md`.
+
 Scope: the RSX Metal 4 backend (`rpcs3/Emu/RSX/MTL`). This is the live work list. Every row is
 confirmed by a run log or by a static comparison against `rpcs3/Emu/RSX/VK` and
 `rpcs3/Emu/RSX/GL`. A row leaves the list only when the fix is built, tested, and validated.
@@ -19,7 +24,7 @@ Sources: `PRESENT-FIFO-PARITY.md` (PF), `DEVIATIONS-DRAW.md` (DR), `DEVIATIONS-S
 
 ## Status legend
 
-- `fixed` = changed, built, and covered by the unit tests (203/203 MTL, 511/511 full).
+- `fixed` = changed, built, and covered by the unit tests (824/824 full suite, 1 disabled).
 - `landed` = existing infrastructure verified in this pass.
 - `priority` = next work, ahead of the ordinary open list; still unfixed.
 - `open` = confirmed, not yet changed.
@@ -46,7 +51,7 @@ family adds nine this window. The pending rows are the `open`, `needs run/A/B/ca
 | **P0** | L12, L111, L114 | **The black video.** Decode, upload, format and view swizzle are proven (L95, L96); the draw's state is complete (L101); the alpha test is excluded (L110). The one open question is "the fragment wrote `(0,0,0,0)`" versus "no fragment of that program ran". `MTL_PROBE_FORCE_FP=<id>` answers it in one run: magenta ⇒ sampling/view (then a sample-only output), unchanged clear ⇒ raster/pass (L114, `INVESTIGATION-2026-10-22.md` §10.7). |
 | P0.5 | L13, L115, L117–L133 | **Fixed in code, needs a device run.** The desync is one class with an exact proof: a guest *data* word read as a command header, always exactly `0x39C` (231 words) after a jump if the parser is allowed to walk stale content. The 2026-10-25 runs excluded boundary drift (no phase slip, no jump past PUT) and measured the producer: two command buffers at `0xcb0000`/`0x10a0000`, `0x3F0000` apart, each at least 136 KB, with `put` alternating between them (L122–L124). In the second run at 2:36.587 the app moved `put` to the other buffer while the parser waited at `A+0x2840`, where the word was still `0x00010000` (unwritten for this pass); that is a wait, not a walk. At 2:36.620 the app moved `put` to `A+0x28CC` in the same stream and the parser hit a second, distinct failure: `pos == put` and the word came from the cache, because the fill was rounded to `PUT | 0x7f` and the old trim only ran at `addr < put` (L132). The fix is in `RSXFIFO`: a per-stream `{base, frontier, linear}` table, PUT attribution, a hard frontier check in `fetch_u32`, a single-word flow-control exception at the frontier, an exact cache bound, and whole-packet dispatch. The boot stream stays linear; jumps create strict streams; recovery/savestate reset to linear. **Run C found a hole in the equality path (L133):** the old `put == addr` guard returned `EMPTY` before the frontier rule, so the healthy link case could not consume the link at PUT. The equality now takes the frontier path; a non-link park invalidates the cache. **Run D's park probe corrected the attribution:** the word at `0xcb09d4` was `0x0`, so the parser was correctly waiting for an unpublished word. **Run K captured the chunk tail:** it ends with a non-flip release at `0x60300800` and an acquire at `arg=0` that reads the old `0` and takes the `sema == arg` fast path (L135). The back-end batch is now committed at the release (L134), and the acquire calls a targeted `sync_label` that waits for the buffer carrying that address before it re-reads. Seven unit cases, 511/511 full suite. **Run L showed the wait but not the word:** the slot feedback arrives yet the label still reads `0`, because the application-lifetime guest import is fixed at creation and the label page was mapped later (L136); a per-page label import created after the page exists restores the GPU write (L137). The next run must show `sudo=0x0 guest=0x1000000 gpu=0x1000000`, the next chunk, the A→B jump, and no TDR on the acquire. Separately, the L13 drain was on the frame-critical path (`sync/label release` 57.9 ms a frame against an 8.68 ms GPU frame, L38); its native form, a GPU-side label write into unified memory, is now in the tree (L131), and the back-end batch is submitted at the release (L134). **Run T then closed the recycle half (L145):** GET was published at the prefetched block end, so the guest could reuse A while the parser was still inside it; the link at `A+0x9d4` became next-chunk data during the 188 ms label acquire. `sync_get()` now publishes `m_fifo_pos`, `cellGcmCallback` writes the jump before publishing PUT, the L141/L144 publish-sample layer is deleted, and the stream frontier is enforced in fast mode too. Run U showed it: the live `0x210a0000` at `A+0x9d4` was consumed and the parser entered B, then 2,892 handovers ran with no `Dead FIFO`. | fixed (device-confirmed) |
 | P1 | DR9, S5, L18 | **Closed on device.** Asynchronous `newLibrary`, a serialized link worker, placeholders, draw-path skip, begin/end drains, warm preload, bounded teardown: 97/97 links asynchronous, no skip, no serializer error. |
-| P2 | F5 | **Interpreter.** Design complete and audited (LLD §21): shared GLSL through the SPIR-V → MSL route, compact sampler arrays, separate Metal 4 tables, set=0 block. CPU tests green; the `interpreter_only` run and the four optimisations are pending. No progress bar before the interpreter. |
+| P2 | F5 | **Interpreter.** Implemented: shared GLSL through the SPIR-V → MSL route, compact sampler arrays, separate Metal 4 tables, set=0 block, bounded step count and CPU source tests. The `interpreter_only` device run and optimisation measurements remain. No progress bar before the interpreter measures on device. |
 
 ### Fixed this window (built, uncommitted)
 
@@ -68,32 +73,32 @@ family adds nine this window. The pending rows are the `open`, `needs run/A/B/ca
 
 | group | rows |
 |---|---|
-| A. Present and flip | PF1–PF7, PF9–PF11 |
-| B. Draw | DR1, DR2, DR3, DR6, DR7, DR9 |
-| C. Surface | SF1–SF7, SF9, SF11–SF13, SF15 |
+| A. Present and flip | PF1–PF11 |
+| B. Draw | DR1, DR2, DR3, DR5, DR6, DR7, DR9, DR10 |
+| C. Surface | SF1–SF9, SF11–SF16 |
 | D. Video texture | V1 |
 | E. Shader and pipeline | S1–S5 |
-| F. Features | F1, F4, F6, F13 |
-| G. Synchronization | SY1, SY2, SY3, SY5, SY9 |
-| H. Texture and sampler | TX1–TX4, TX6, TX9, TX12, TX19 |
+| F. Features | F1, F2, F3, F4, F6, F7, F8, F10, F11, F12, F13, F14 |
+| G. Synchronization | SY1, SY2, SY3, SY4, SY5, SY9, SY10, SY12 |
+| H. Texture and sampler | TX1–TX7, TX9–TX12, TX14, TX19, TX20 |
 | J. Queries | Q1–Q6 |
-| K. Run log | L1, L3, L10, L13, L18, L19, L80, L90, L92, L93, L108, L109, L112, L113 |
+| K. Run log | L1, L3, L10, L13, L18, L19, L80, L90, L92, L93, L108, L109, L111, L112, L113, L128 |
 | L. Vertex and index | VX1–VX3 |
 
-### Open (not yet changed, or not yet verified)
+### Open (not yet changed, not yet verified, or needs a device run)
 
 | group | rows |
 |---|---|
-| A. Present and flip | PF8, PF12 |
-| B. Draw | DR4 (parked), DR5, DR10 |
-| C. Surface | SF8, SF10, SF14 |
-| E. Shader and pipeline | S6 |
-| F. Features | F2, F3, F5, F7–F12, F14 |
-| G. Synchronization | SY4, SY6–SY8, SY10, SY11 |
-| H. Texture and sampler | TX5, TX7, TX8, TX10, TX11, TX14, TX20 |
+| A. Present and flip | PF12 (needs run) |
+| B. Draw | DR4 (parked) |
+| C. Surface | SF10 (needs run) |
+| E. Shader and pipeline | S6 (needs run) |
+| F. Features | F5 (device run pending), F9 |
+| G. Synchronization | SY4 (device pending), SY7, SY8, SY11 (measurement-gated) |
+| H. Texture and sampler | TX8 (needs run) |
 | J. Queries | Q7 |
-| K. Run log | L11, L12, L98, L99, L105, L111, L115 |
-| L. Vertex and index | VX4 |
+| K. Run log | L11, L12, L98, L99, L105, L115, L118, L120, L126, L127, L143 |
+| L. Vertex and index | VX4 (performance) |
 
 ## Batch 1 — landed (built, green)
 
@@ -185,7 +190,7 @@ family adds nine this window. The pending rows are the `open`, `needs run/A/B/ca
 | PF5 | `on_semaphore_acquire_wait` ignored `emu_requested`. | `MTLGSRender.cpp` | `VKGSRender.cpp:1138-1141` | fixed |
 | PF6 | `flip` never called `evaluate_cpu_usage_reduction_limits`. | `MTLGSRender.cpp` | `VKPresent.cpp:586-589` | fixed |
 | PF7 | `bind_framebuffer` never called `check_zcull_status(true)`. | `MTLGSRender.cpp` | `VKGSRender.cpp:2851` | fixed |
-| PF8 | A nil drawable, or a drawable with no texture, drops the frame; the next flip re-acquires. | `MTLPresenter.cpp` | `VKPresent.cpp:596-633` | open |
+| PF8 | A nil drawable, or a drawable with no texture, drops the frame; the next flip re-acquires. The presenter retries a missing drawable a bounded number of times and the flip path falls back to a cleared drawable when none exists. | `MTLPresenter.cpp` | `VKPresent.cpp:596-633` | fixed (unit-tested; device run pending) |
 | PF9 | `flip` never re-synced `resolution_scaling_config`. Slot tags carry the salt, so a mismatch re-allocates. The flip now clones the resident surfaces before the output pass. | `MTLGSRender.cpp` | `VKPresent.cpp:991-1016` | fixed |
 | PF10 | `presenter::acquire` called `update_vsync` on every acquire. | `MTLPresenter.cpp` | `VKPresent.cpp:438-441` | fixed |
 | PF11 | A missing present source presented nothing and left a stale image. | `MTLGSRender.cpp` | `GLPresent.cpp:276-281` | fixed |
@@ -204,7 +209,7 @@ family adds nine this window. The pending rows are the `open`, `needs run/A/B/ca
 | DR7 | A pass-open failure returned without a NOP draw. | `MTLGSRender.cpp` | `VKDraw.cpp:1283-1288` | diagnostic | L | fixed |
 | DR8 | The conditional-render slot is dead ABI; the CPU skip path covers correctness. | `MTLArgumentBinds.h` | `VKVertexProgram.cpp:435-442` | not a deviation | L | no action |
 | DR9 | Pipeline creation blocks on the RSX thread; `compile_async` is ignored. The library and link now use completion handlers; a miss skips and drains later. | `MTLProgramPipeline.cpp` | `VKProgramBuffer.h:51` | performance | M | fixed |
-| DR10 | Every draw clause opens and closes its own render pass. | `MTLGSRender.cpp` | `VKDraw.cpp:1155-1171` | performance | H | open |
+| DR10 | Every draw clause opens and closes its own render pass. A draw now joins the open pass when the target key matches, the encoder is owned, and it does not sample its own attachment (`pass_graph::batch_key`); the store plan and explicit resolves cover the remaining splits. | `MTLDrawPrepare.cpp`; `MTLPassGraph.cpp` | `VKDraw.cpp:1155-1171` | performance | H | fixed (pass absorption unit-tested; pass_restarts measurement pending) |
 | DR11 | Inlined-array `max_index` matches GL, not VK. | `MTLGSRender.cpp` | `GLVertexBuffers.cpp:141` | not a deviation | L | no action |
 
 ## C. Surface, clear, blit, and 2D engine
@@ -218,7 +223,7 @@ family adds nine this window. The pending rows are the `open`, `needs run/A/B/ca
 | SF5 | A partial stencil clear ignores `stencil_mask()`. | `MTLGSRender.cpp`; `MTLFramebuffer.cpp`; `MTLFill.cpp` | `VKGSRender.cpp:1624-1638` | wrong result | M | fixed |
 | SF6 | Surface match compared the guest spp to the host count. | `MTLSurfaceCache.cpp` | `VKRenderTargets.h:595` | performance | M | fixed |
 | SF7 | A surface never sets a native component layout; `b8`, `g8b8`, `x32` reads are wrong. | `MTLSurface.cpp` | `VKRenderTargets.h:290` | wrong result | H | fixed |
-| SF8 | No GPU blit path; `scaled_image_from_memory` still returns false. The CPU fallback now flushes the source and invalidates the destination, so the result is correct but slower. | `MTLGSRender.cpp` | `VKTextureCache.cpp:1686` | performance | L | partial (correctness fixed; GPU blit open) |
+| SF8 | No GPU blit path; `scaled_image_from_memory` returned false. The shared transfer path now runs a GPU blit when Metal can express the copy exactly and keeps the coherent CPU fallback for the rest. | `MTLGSRender.cpp`; `MTLTextureCache.cpp` | `VKTextureCache.cpp:1686` | performance | L | fixed (GPU blit plus CPU fallback) |
 | SF9 | Depth read-back writes the host plane; `z16_float` overruns, `z24s8` loses stencil. | `MTLSurface.cpp` | `VKTexture.cpp:118-229` | wrong result | H | fixed |
 | SF10 | Read-back mixes host extent with guest pitch when resolution scaling is on. | `MTLSurface.cpp` | `VKRenderTargets.h:645-655` | wrong result | M | needs run |
 | SF11 | `is_compatible_surface` compared the guest GCM format. | `MTLSurfaceCache.cpp` | `VKRenderTargets.h:480` | performance | L | fixed |
@@ -263,19 +268,19 @@ impact order.
 | id | item | site | reference | state |
 |---|---|---|---|---|
 | F1 | `output_scaling` is never read; the nearest pass is built but never run, so Metal always samples bilinear. | `MTLPresent.cpp` | `VKPresent.cpp:804-821, :885` | fixed (nearest); FSR open |
-| F2 | RCAS sharpening: `rcas_sharpening_intensity` is never read. | `MTLPresent.cpp` | `VKPresent.cpp` upscale chain | open |
-| F3 | FidelityFX Super Resolution is absent. A faithful port of the FSR compute pass is a separate unit of work. | `MTLPresent.cpp` | `upscalers/fsr_pass.h` | open |
+| F2 | RCAS sharpening: `rcas_sharpening_intensity` is never read. The FSR pass now runs RCAS with `FsrRcasCon` from the setting. | `MTLPresent.cpp`; `MTLUpscaler.cpp` | `VKPresent.cpp` upscale chain | fixed (FSR path; device run pending) |
+| F3 | FidelityFX Super Resolution is absent. The EASU + RCAS compute pass is implemented from the reference CPU helpers and `ffx_fsr1.h`. | `MTLPresent.cpp`; `MTLUpscaler.cpp` | `upscalers/fsr_pass.h` | fixed (unit-tested helpers; device run pending) |
 | F4 | `disable_msl_fast_math` is shown in the GUI and never read by Metal. | `MTLShader.cpp` | Metal compiler options | fixed |
-| F5 | `shadermode` is never read; there is no interpreter fallback for a shader stall. The Vulkan/GL boot bar is interpreter variants, not game-shader precompilation. Design complete and audited: `LLD-shader-interpreter.md` (compact 16-sampler map, separate Metal 4 tables, no-skip policy, set=0 instruction block, output trimming, separate binder, compile-mutex serialization). The 2026-10-21 audit found 26 confirmed defects; all are corrected in the design and listed in LLD §20. | `MTLGSRender.cpp` | `VKGSRender.cpp` | design complete and audited; implementation pending (P2) |
+| F5 | `shadermode` is never read; there is no interpreter fallback for a shader stall. The bounded interpreter now exists (shared GLSL → SPIR-V → MSL, compact textures, separate tables, set=0 block, bounded step count); CPU tests cover its source and fingerprint. | `MTLDrawEmit.cpp`; `MTLShaderInterpreter.cpp` | `VKGSRender.cpp` | fixed (unit-tested; interpreter_only device run pending) |
 | F6 | The preload ignored `shader_compiler_threads_count`. The worker count follows the setting when it is non-zero. | `rsx_cache.h:280-281` | same | fixed |
 | F7 | `host_label_synchronization` is now read: `supports_host_gpu_labels` follows it (`MTLDevice.cpp:381`), so the default (off) takes the shared host store (`nv47_sync.hpp:83`) exactly as VK does, and the GPU label path (L131/L134/L137) runs only when the setting is on. The enabled path's acquire now waits on the commit's completion event (`MTLCommandQueue::signalEvent`, SY14) instead of a feedback condition variable, so the wait is one atomic load when the GPU has already run and otherwise a bounded poll. | `MTLDevice.cpp:381`; `MTLCommandRecorder.cpp` `await_value` | `VKGSRender.cpp:801` | fixed (needs run) |
-| F8 | `disable_vertex_cache` has no effect because Metal uploads vertex data per draw. | `MTLGSRender.cpp` | `VKVertexBuffers.cpp` | open |
-| F9 | `force_high_precision_z_buffer` has no effect; depth is always `Depth32Float`. | `MTLFormats.cpp:82` | `VKRenderTargets.h` | open |
-| F10 | The debug overlay is created but never given text, so the RSX statistics pane is blank. | `MTLOverlays.cpp` | `RSXOverlay.cpp` | open |
-| F11 | No GPU blit path; `scaled_image_from_memory` still returns false, so two blit settings are no-ops. The CPU fallback is now correct (same as SF8). | `MTLGSRender.cpp:3291` | `VKTextureCache.cpp:1686` | partial (same as SF8) |
-| F12 | The RSX sample mask is not applied: no encoder setter exists and the MSL emits no `[[sample_mask]]` test. | `MTLDepthStencil.h:65-70` | `VKPipelineCompiler.cpp:151`; KK `kk_shader.c:552-567` | open (SHADER S02) |
+| F8 | `disable_vertex_cache` has no effect because Metal uploads vertex data per draw. The vertex upload now reads the setting and disables view caching when set. | `MTLDrawEmit.cpp` | `VKVertexBuffers.cpp` | fixed |
+| F9 | `force_high_precision_z_buffer` has no effect; plain z16 surfaces stay `Depth16Unorm`, and the ignored-settings list still reports the setting. VK selects its high-precision depth format when the setting is on. | `MTLFormats.cpp`; `MTLDevice.cpp` | `VKRenderTargets.h` | open |
+| F10 | The debug overlay is created but never given text, so the RSX statistics pane is blank. The frame path now fills the overlay text from the frame and device counters. | `MTLPresentFrame.cpp`; `MTLOverlays.cpp` | `RSXOverlay.cpp` | fixed (device run pending) |
+| F11 | No GPU blit path; `scaled_image_from_memory` still returns false, so two blit settings are no-ops. The shared transfer path now issues the GPU blit and keeps the CPU fallback (same as SF8). | `MTLGSRender.cpp` | `VKTextureCache.cpp:1686` | fixed (same as SF8) |
+| F12 | The RSX sample mask is not applied: no encoder setter exists and the MSL emits no `[[sample_mask]]` test. The fragment path now emits the guest mask in the shader and the interpreter has the matching control bit. | `MTLFragmentProgram.cpp`; `MTLShaderInterpreter.cpp`; `MTLDrawEmit.cpp` | `VKPipelineCompiler.cpp:151`; KK `kk_shader.c:552-567` | fixed (generator unit-tested; device run pending) |
 | F13 | The fragment decompiler hardcoded native fp16 off. `shader_precision = low` now selects the f16 register path; the two depth emulation bits stay off because both paths are native. | `MTLFragmentProgram.cpp` | `VKFragmentProgram.cpp:632-638` | fixed (SHADER S03) |
-| F14 | Depth-bounds emulation is not implemented; the drop is safe but the guest effect is lost. | `MTLDepthStencil.cpp` | `VKDraw.cpp:240-271`; LLD-depth-rop §6 Q3 | open, needs title (REVIEW E7) |
+| F14 | Depth-bounds emulation is not implemented; the drop is safe but the guest effect is lost. Native bounds are used where supported, and the emulated path compares the stored depth through the mirror and the shader control bit. | `MTLDepthStencil.cpp`; `MTLDrawPrepare.cpp`; `MTLFragmentProgram.cpp` | `VKDraw.cpp:240-271` | fixed (interpreter/shader unit-tested; device run pending) |
 
 The remaining audit rows are lower-impact and recorded in `DEVIATIONS-FEATURES.md`; each is either a
 shared-code path that already honours the setting or a setting with no Metal-visible effect.
@@ -293,11 +298,11 @@ are the confirmed gaps, in impact order.
 | SY3 | The timeout path rebuilds a slot without releasing the old objects; shutdown releases allocators with work in flight. | `MTLCommandRecorder.cpp:45-70, :164-176` | `VKGSRenderTypes.hpp:110-129` | M | fixed |
 | SY4 | The binder never writes a zero value, so an unbound texture or buffer slot keeps its earlier entry. The binder now writes the null texture and sampler on a zero transition; device confirmation pending. | `MTLArgumentBinds.cpp:43-80` | `VKDraw.cpp:727` | M | fixed (device pending) |
 | SY5 | The persistent residency set has no removal path; every published allocation is retained forever. | `MTLResourceManager.cpp:206-233, :461` | KK `kk_bo.c:82-89` | M | fixed |
-| SY6 | Dedicated placement heaps are never destroyed and the pool keeps its high-water mark. | `MTLResourceManager.cpp:24-33, :62-77` | `VKPresent.cpp:189-197` | L | open |
+| SY6 | Dedicated placement heaps are never destroyed and the pool keeps its high-water mark. Heaps and pooled blocks now return to the pool, idle blocks are released, and `release_idle_heaps()` drops empty heaps on pressure or trim. | `MTLResourceManager.cpp` | `VKPresent.cpp:189-197` | L | fixed (unit-tested) |
 | SY7 | No hazard record survives a frame boundary, and three frames can be in flight. Hypothesis. | `MTLPassScheduler.cpp:30-37` | `VKPresent.cpp:187-209` | H | needs capture |
 | SY8 | The scheduler has no WAW edge and no read edge for a render-pass load. Hypothesis. | `MTLPassScheduler.cpp:49-80` | `VKGSRender.cpp:1511, :1587` | H | needs capture |
 | SY9 | The slot generation is read under `m_mutex` but written without it. | `MTLCommandRecorder.h:30` | `VKGSRenderTypes.hpp:55-77` | M | fixed |
-| SY10 | Every MSAA colour clause resolves, then the on-demand resolve can run again. | `MTLFramebuffer.cpp:154-158` | KK `kk_cmd_buffer.c:895-922` | M | open |
+| SY10 | Every MSAA colour clause resolves, then the on-demand resolve can run again. Colour attachments now store `StoreActionUnknown`; the pass close applies either the store plan or the explicit resolve, and `surface::resolve` clears `require_resolve` once. | `MTLFramebuffer.cpp`; `MTLCommandRecorder.cpp`; `MTLSurface.cpp` | KK `kk_cmd_buffer.c:895-922` | M | fixed (pass-graph tests) |
 | SY11 | Residency publication is one `commit()` per allocation and never calls `requestResidency`. Hypothesis. | `MTLResourceManager.cpp:206-216` | KK `kk_device.c:430-468` | M | needs capture |
 | SY12 | The unbounded drawable wait matches Vulkan and is not a deviation. | `MTLCommandRecorder.cpp:263-275` | `VKPresent.cpp:591-595` | L | no action |
 | SY13 | The guest label release is written on the GPU, in command-stream order, instead of draining; an acquire on the address commits that buffer and waits for its slot before it re-reads. Built; device confirmation pending. | `MTLGSRender.cpp` `release_GCM_label`/`sync_label`; `MTLCommandRecorder.cpp` `write_label`/`sync_label`; `nv406e.cpp` `semaphore_acquire` | `VKGSRender.cpp:1710-1770` | H | built (device pending) |
@@ -314,13 +319,13 @@ packed-format field order and the format-changing copies.
 | TX2 | A vertex texture never sets `normalizedCoordinates = false`. | `MTLSamplerState.cpp:210-237` | `VKDraw.cpp:594,608,617` | M | fixed |
 | TX3 | The fragment sampler did not force nearest for a shader-side SNORM, sRGB or depth decode. The sampler now carries `force_nearest` from `format_ex` and the depth class. | `MTLSamplerState.cpp` | `VKDraw.cpp:376-479` | M | fixed |
 | TX4 | `setMaxAnisotropy` receives the guest value; Metal requires a power of two. | `MTLSamplerState.cpp:91-106` | `VKDraw.cpp:520-534` | M | fixed |
-| TX5 | A custom border colour is lost. | `MTLSamplerState.cpp:119-134` | `VKDraw.cpp:404-441` | L | open |
+| TX5 | A custom border colour is lost. The sampler maps preset colours and carries a custom colour through `border_value`, the border-axis mask and the shader's per-axis border test. | `MTLSamplerState.cpp`; `MTLDrawEmit.cpp` | `VKDraw.cpp:404-441` | L | fixed (unit-tested) |
 | TX6 | `convolution_min` becomes mipmapped linear. | `MTLSamplerState.cpp:81-85` | `VKFormats.cpp:44` | L | fixed |
 | TX7 | A 3D texture returns the base image; its layout and unit remap are lost. The view path now keeps the source type, 3D included, and applies the composed layout. | `MTLHandles.cpp:15-75` | `VKTextureCache.cpp:843` | M | fixed |
 | TX8 | A cube that needs a view gets a 2D six-slice view. | `MTLHandles.cpp:43-54` | `VKTextureCache.cpp:728-738` | M | needs run |
 | TX9 | A typeless texture copy is skipped; the temporary keeps uninitialised contents. It now stages through a shared buffer with two blits and a blit barrier. | `MTLTextureCache.cpp` | `VKTextureCache.cpp:467-532` | H | fixed (unit-tested texel rule) |
-| TX10 | A scaled texture copy is skipped. | `MTLTextureCache.cpp:358-362` | `VKTextureCache.cpp:537-589` | M | open |
-| TX11 | The surface compatibility test requires the exact host pixel format. | `MTLTextureCache.h:517-520` | `VKTextureCache.cpp:1379-1417` | M | open |
+| TX10 | A scaled texture copy is skipped. The copy now resamples same-format regions through the blitter; depth formats route through the depth scaler; block-compressed formats still log and decline. | `MTLTextureCache.cpp` | `VKTextureCache.cpp:537-589` | M | fixed (format-rule tests; block-compressed declines documented) |
+| TX11 | The surface compatibility test requires the exact host pixel format. `texture_format_is_compatible` now accepts the depth/colour cross-reads and depth packs. | `MTLFormats.cpp`; `MTLTextureCache.h` | `VKTextureCache.cpp:1379-1417` | M | fixed (unit-tested) |
 | TX12 | The texture-cache depth read-back copies the host plane (the second site of SF9). | `MTLTextureCache.cpp` | `VKTexture.cpp:118-229` | M | fixed |
 | TX13 | A 2-sample request folds up to 4. This is the chosen Metal mapping: the guest lattice and `get_spp()` stay at 2, and only the host descriptor uses 4. No guest-visible mismatch. | `MTLResourceManager.cpp:303-309`; `MTLSurface.cpp:36-40` | `VKRenderTargets.h:241-249` | L | no action |
 | TX14 | An unknown guest texture format becomes `BGRA8Unorm` instead of failing the lookup. **Fixed partially:** the lookup still yields `BGRA8Unorm` (a behavioral break was rejected), but it now logs once per distinct format value (32 values max, then a single warning) instead of flooding, and a `texture/unknown format` coverage latch counts every event. Failing the draw was not taken. | `MTLFormats.cpp:462-490`; call sites in `get_texture_format` / `get_texture_component_layout` | `VKFormats.cpp:237-240` | L | fixed (L194) |
@@ -386,7 +391,7 @@ observation has an owner, and they are not Metal-backend defects.
 | L98 | **The car is drawn as a black silhouette.** Geometry, cull and depth accept it; the colour is lost in the fragment inputs or their math. Mid-frame dumps at draws 207 000/207 200/207 400. | `MTLFragmentProgram.cpp`; `MTLTextureCache.cpp` | L98; `/tmp/mtl4-dump/` | H | needs run/probe |
 | L99 | **The present surface holds three panels where the screenshot holds one** (x = 0/427/853, 77 % of bytes differ). The viewport and scissor are the full 1280×720, so the thirding is guest-side. It decides where a car probe must sit. | present surface; probe layout | L99; `host-present-1800-*` | M | needs run (answer from the user) |
 | L105 | **The car-select probes are on background geometry**, which a later draw overwrites (`fp 21 vp 15`, then `fp 67 vp 31`). L99 is a prerequisite. | probe placement | L105 | M | needs L99 |
-| L111 | **Colour alone cannot separate "wrote black" from "never ran".** The depth witness returned garbage for both depth formats and is removed (L112). | the probe facility | L111, L112 | H | open (L114 is the answer) |
+| L111 | **Colour alone cannot separate "wrote black" from "never ran".** The depth witness returned garbage for both depth formats and is removed (L112). Documented as a permanent limitation of the colour patch probe; the forced-output variant is the supported way to separate execution from output. | the probe facility | L111, L112 | H | closed (documented; forced-output variant is the workaround) |
 | L115 | **A FIFO desync still fires with both fixes in**: 53.451 s in run 2, same shape as run 1. Parked by the user with L13. | `RSXFIFO.cpp` | L115 | H | parked |
 
 ### K.2 Metal, fixed
@@ -430,7 +435,7 @@ observation has an owner, and they are not Metal-backend defects.
 | id | finding | site | sev | state |
 |---|---|---|---|---|
 | L110 | **The alpha test is not the video's cause.** Run 2 compiled it out of every program and captured the same draw (frame 879, draw 12262, `fp 100`): full-screen quad, three non-empty B8 planes, blend SRC_COLOR / ONE_MINUS_SRC_COLOR, and all four colour patches left at exactly `0x00000000`. | `MTLFragmentProgram.cpp` | H | evidence |
-| L111 | **The colour probe cannot separate the two survivors.** "Wrote `(0,0,0,0)`" and "no fragment ran" are the same bytes on a `(0,0,0,0)` target. | the probe facility | H | open |
+| L111 | **The colour probe cannot separate the two survivors.** "Wrote `(0,0,0,0)`" and "no fragment ran" are the same bytes on a `(0,0,0,0)` target. | the probe facility | H | closed (documented; forced-output variant separates execution from output) |
 | L112 | **The depth probe never produced depth** (2 924 lines, all garbage, `min -3.7e19`, `written` = every word) for either depth format. Removed rather than repaired. | `MTLGSRender.cpp` | M | removed |
 | L113 | **A capture window can wedge the queue by itself.** The 670-draw race-start window took eight synchronising readbacks per draw: lag 0.416 s median / **94.8 s** max (run 1: 0.147 / 2.9 s), 588 `MTL4CommandQueueErrorDomain` failures, game stalled at the race start. A window now probes at most **64** draws; the per-window budget resets in `diagnostic_reset_window_state()`. | `MTLGSRender.cpp` | H | fixed |
 | L114 | **`MTL_PROBE_FORCE_FP=<id>[,<id>…]`** forces one program's output to magenta after every ROP stage, clears its deferred discard and alpha test/coverage, and writes `archive-…-forcefp.bin`. Targeted by compiled-program id because the draw log prints `fp id`. | `MTLFragmentProgram.cpp`; `RSXROPEpilogue.glsl`; `MTLProgramPipeline.cpp` | H | ready |
@@ -447,7 +452,7 @@ observation has an owner, and they are not Metal-backend defects.
 | L125 | **The parser parks on `put` and is moved off it 50 times in 6 idle seconds** at one fixed address (`0x10a13bc`); each resume re-reads a word the producer owns. | `RSXFIFO.cpp` | H | settled |
 | L126 | **The fatal event is that resume, with the word gone**: `PUT move prev=0x10af0dc put=0xcbca74 parked=1` while GET was `0xcbf580`, `0x2B0C` past the new `put` in the same half; `last_cmd=0x0` right before the bad word. | `RSXFIFO.cpp` | H | open (probes built) |
 | L127 | **Unwritten memory parses as NOPs and the NOP path has no `put` check**: `m_fifo_pos += 4` unconditionally, so a zero-filled region is an unbounded walk; the failing frame reached the bad word through `0x00000000` at `0xcbf57c`. | `RSXFIFO.cpp` | H | open (probes built) |
-| L128 | **`sync_get()` publishes GET up to 1 KB ahead** in the `addr > put` regime, because the cache is a full 1 KB with no `put` bound there. | `RSXFIFO.cpp` | H | open |
+| L128 | **`sync_get()` publishes GET up to 1 KB ahead** in the `addr > put` regime, because the cache is a full 1 KB with no `put` bound there. Closed by L145: `sync_get()` publishes the parsed frontier and the frontier rule caps the cache. | `RSXFIFO.cpp` | H | fixed (L145; device-confirmed run U) |
 | L130 | **The probes were blind: all three tests are numeric against `put`**, and the buffer being read has the lower address, so a jump from A into B satisfies `target <= put`. The discriminator is a slab test, `(addr ^ put) & ~0xffff`, now logged as `jump cross-buffer`. | `RSXFIFO.cpp` | H | fixed |
 | L129 | **VK/GL write the label GPU-side and keep work in flight; Metal drained the GPU on the RSX thread.** The park/catch-up cadence is normal on all backends; what differed is the drain, which held the RSX thread at the GPU's rate. That is why the race is reachable here, not the mechanism of the desync. | `MTLGSRender.cpp`; `VKGSRender.cpp`; `GLGSRender.cpp` | H | settled (L131) |
 | L134 | **The boot label batch was never submitted.** `release_GCM_label` staged the back-end write in the open frame; `commit_pending_labels` ran only from `on_semaphore_acquire_wait`, which this guest never calls. The RSX thread parks in `run_FIFO`/`FIFO_EMPTY`, the producer stays at `0xcb09d4`, and no 3D starts; profile: 2 GPU latches, 1 batch, zero `sync/semaphore waits`. | `MTLGSRender.cpp`; `MTLCommandRecorder.cpp` | H | fixed (needs run) |

@@ -1253,6 +1253,8 @@ What it lacks:
 
 **How.** MS-2's render graph merges adjacent passes with identical attachments and no intervening read of those attachments. It downgrades store actions to `DontCare` for attachments that are never read after the pass (depth in most frames), and allocates those as memoryless. Use programmable blending (framebuffer fetch, `[[color(n)]]` inputs in MSL) for RSX blend modes Metal lacks, and for logic ops (`supports_native_logic_op = false` today) instead of a ROP emulation pass.
 
+**Decision (2026-12-24).** Deferred behind the PF-18 gate. No pass-merging, `MTL4TileRenderPipeline` or imageblock work starts until C-1, C-5, PF-5, PF-6 and PF-17 land and the whole-frame graph decision is revisited. The first step after that gate is measurement: log pass/node counts per segment on Demon's Souls, then pursue programmable blending and tile memory only if the measurement shows pass boundaries dominate.
+
 ### S-3. MetalFX upscaling
 
 **Why.** No emulator ships MetalFX. RPCS3 has FSR1 on Vulkan and OpenGL ([#10664](https://github.com/RPCS3/rpcs3/pull/10664), [#15242](https://github.com/RPCS3/rpcs3/pull/15242)), plus run-time resolution scale ([#18461](https://github.com/RPCS3/rpcs3/pull/18461)). On the Neo, rendering at 1× and upscaling with MetalFX spatial costs a fraction of rendering at 2×.
@@ -1277,6 +1279,8 @@ What it lacks:
 
 Every other mature backend has a public compatibility record; this one has none. See MS-6.
 
+**Decision (2026-12-24).** Pursued as the safety net for later structural work, gated on the T-13/T-14 device upload/sample/readback harness and golden-image comparison. Captures stay out of the repo (private bucket); synthetic hazard captures cover known regressions; CI runs once the Apple-silicon runner exists. No replay code is added in this pass.
+
 ### S-6. Hardware measurements
 
 There are no A18 Pro numbers for frame time, memory peak or thermals after 30 minutes fanless (X-9, X-10, REVIEW-VIII §7.3). Without them, "state of the art" is a claim nobody can check.
@@ -1285,9 +1289,13 @@ There are no A18 Pro numbers for frame time, memory peak or thermals after 30 mi
 
 The pipeline goes GLSL → SPIR-V (glslang) → MSL (SPIRV-Cross) → Metal's compiler. PPSSPP measured its own translation at about 1 ms and Metal's compile at about 100 ms, so the bigger lever is fewer compiles (S-1 plus archives). The translation layers still cost memory (B-14 and M-2 exist because of the retained text) and complexity. MS-3 removes them.
 
+**Decision (2026-12-24).** Deferred. Keep the current translation path and interpreter baseline; revisit direct MSL emission only after the replay harness exists and measurements show translation or front-end cost is material beyond S-1 flexible pipelines and archives. CPU-side bytecode validation and tile-cost work can be evaluated separately without committing to direct emission.
+
 ### S-8. Indirect command buffers for repeated draw streams (optional)
 
 Many RSX titles resubmit identical draw sequences every frame (UI, skyboxes). Encoding them once into an `MTLIndirectCommandBuffer` and replaying it saves CPU encode time on the Neo's two performance cores. It only pays off with stable keys, so do it after MS-2. Treat it as an experiment, not a commitment.
+
+**Decision (2026-12-24).** Deferred optional experiment after S-2/MS-2 and the replay harness. Only evaluate for stable-key repeated draw sequences, and measure the CPU encode saving before committing to any path.
 
 ---
 

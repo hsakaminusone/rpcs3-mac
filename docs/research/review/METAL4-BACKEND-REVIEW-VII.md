@@ -900,6 +900,8 @@ X-8 measured that QoS and `SCHED_RR` are mutually exclusive: whichever is applie
 
 **Recommendation.** Defer until C-1, C-5, PF-5, PF-6 and PF-17 land. If pursued, record `draw_packet`s per pass during the frame (pipeline, argument-table deltas, draw args). At flip or commit, compile loads, stores and barriers from the declared attachment and resource sets, then encode. Put it behind a dev flag, and measure `pass_restarts` and store bytes from the pass-graph stats line.
 
+**Decision (2026-12-24).** Accept the deferral. The whole-frame render graph stays out until C-1, C-5, PF-5, PF-6 and PF-17 land. If taken up after that gate, it begins with per-pass draw-packet recording and a dev-only compile path that reports `pass_restarts` and store bytes from the pass-graph stats before any default change. Store-action compilation at close and memoryless transients remain unchanged.
+
 ### PF-19 · Smaller bandwidth items · **Low**
 
 - Round internal scratch, flip-scratch (`MTLPresentFrame.cpp:480–495`) and temporary allocations up to 8 px with `utils::align(w, 8)`, keeping the logical extent separately (original §8.4).
