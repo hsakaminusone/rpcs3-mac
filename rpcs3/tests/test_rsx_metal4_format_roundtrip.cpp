@@ -13,6 +13,7 @@
 #ifdef RSX_ENABLE_METAL4
 
 #include "Emu/RSX/Common/TextureUtils.h"
+#include "Emu/RSX/Common/gcm_format_desc.h"
 #include "Emu/RSX/gcm_enums.h"
 
 #include <array>
@@ -479,6 +480,248 @@ TEST(MTLFormatRoundTrip, CompatibleHostsServeTheGuestFormatWithoutACopy)
 	if (bc1 != MTL::PixelFormat::PixelFormatBGRA8Unorm)
 	{
 		EXPECT_FALSE(mtl::texture_format_is_compatible(bc1, CELL_GCM_TEXTURE_COMPRESSED_DXT1, false));
+	}
+}
+
+namespace
+{
+	using swizzle4 = std::array<MTL::TextureSwizzle, 4>;
+
+	struct packed_host_field
+	{
+		rsx::gcm_channel channel;
+		u8 bits;
+	};
+
+	// A host packed word names its fields from the least significant end, so
+	// the high-to-low field list is the reverse of the Metal enum name.
+	std::vector<packed_host_field> host_packed_fields(MTL::PixelFormat host)
+	{
+		switch (host)
+		{
+		case MTL::PixelFormat::PixelFormatB5G6R5Unorm:
+			return { {rsx::gcm_channel::red, 5}, {rsx::gcm_channel::green, 6}, {rsx::gcm_channel::blue, 5} };
+		case MTL::PixelFormat::PixelFormatBGR5A1Unorm:
+			return { {rsx::gcm_channel::alpha, 1}, {rsx::gcm_channel::red, 5}, {rsx::gcm_channel::green, 5}, {rsx::gcm_channel::blue, 5} };
+		case MTL::PixelFormat::PixelFormatA1BGR5Unorm:
+			return { {rsx::gcm_channel::red, 5}, {rsx::gcm_channel::green, 5}, {rsx::gcm_channel::blue, 5}, {rsx::gcm_channel::alpha, 1} };
+		case MTL::PixelFormat::PixelFormatABGR4Unorm:
+			return { {rsx::gcm_channel::red, 4}, {rsx::gcm_channel::green, 4}, {rsx::gcm_channel::blue, 4}, {rsx::gcm_channel::alpha, 4} };
+		default:
+			return {};
+		}
+	}
+
+	MTL::TextureSwizzle swizzle_for(rsx::gcm_channel channel)
+	{
+		switch (channel)
+		{
+		case rsx::gcm_channel::alpha: return MTL::TextureSwizzleAlpha;
+		case rsx::gcm_channel::red: return MTL::TextureSwizzleRed;
+		case rsx::gcm_channel::green: return MTL::TextureSwizzleGreen;
+		case rsx::gcm_channel::blue: return MTL::TextureSwizzleBlue;
+		default: return MTL::TextureSwizzleZero;
+		}
+	}
+
+	bool host_has_alpha(MTL::PixelFormat host)
+	{
+		for (const packed_host_field& field : host_packed_fields(host))
+		{
+			if (field.channel == rsx::gcm_channel::alpha)
+			{
+				return true;
+			}
+		}
+
+		return host == MTL::PixelFormat::PixelFormatBGRA8Unorm;
+	}
+
+	// Derive the component map a packed guest format needs from the shared
+	// guest field order and the host word's field order.  A guest field reads
+	// the host component that occupies the same bits; an absent alpha reads
+	// opaque, and a padding alpha uses the format's constant.
+	swizzle4 derive_packed_swizzle(const rsx::gcm_format_desc& desc, MTL::PixelFormat host, MTL::TextureSwizzle padding_alpha)
+	{
+		if (host == MTL::PixelFormat::PixelFormatBGRA8Unorm)
+		{
+			return { MTL::TextureSwizzleAlpha, MTL::TextureSwizzleRed, MTL::TextureSwizzleGreen, MTL::TextureSwizzleBlue };
+		}
+
+		std::array<rsx::gcm_field, 4> guest{};
+		for (u8 i = 0; i < guest.size(); ++i)
+		{
+			guest[i] = rsx::guest_argb_field(desc.guest_argb_bits, i);
+		}
+
+		const std::vector<packed_host_field> host_fields = host_packed_fields(host);
+		swizzle4 result = { MTL::TextureSwizzleZero, MTL::TextureSwizzleZero, MTL::TextureSwizzleZero, MTL::TextureSwizzleZero };
+
+		for (u8 target = 0; target < 4; ++target)
+		{
+			const rsx::gcm_channel wanted = static_cast<rsx::gcm_channel>(target);
+			u32 guest_bit = static_cast<u32>(desc.bpe) * 8;
+			bool found = false;
+
+			for (const rsx::gcm_field& field : guest)
+			{
+				if (field.channel == rsx::gcm_channel::empty)
+				{
+					continue;
+				}
+
+				guest_bit -= field.bits;
+
+				if (field.channel == rsx::gcm_channel::padding && wanted == rsx::gcm_channel::alpha)
+				{
+					result[target] = padding_alpha;
+					found = true;
+					break;
+				}
+
+				if (field.channel != wanted)
+				{
+					continue;
+				}
+
+				u32 host_bit = static_cast<u32>(desc.bpe) * 8;
+				for (const packed_host_field& host_field : host_fields)
+				{
+					host_bit -= host_field.bits;
+
+					if (host_bit == guest_bit && host_field.bits == field.bits)
+					{
+						result[target] = swizzle_for(host_field.channel);
+						found = true;
+						break;
+					}
+				}
+
+				break;
+			}
+
+			if (!found && wanted == rsx::gcm_channel::alpha)
+			{
+				// A three-channel format has no stored alpha and reads opaque.
+				result[target] = host_has_alpha(host) ? MTL::TextureSwizzleAlpha : MTL::TextureSwizzleOne;
+			}
+		}
+
+		return result;
+	}
+
+	std::array<MTL::TextureSwizzle, 4> canonical_swizzle(std::array<MTL::TextureSwizzle, 4> layout, MTL::PixelFormat host)
+	{
+		if (!host_has_alpha(host))
+		{
+			for (MTL::TextureSwizzle& value : layout)
+			{
+				if (value == MTL::TextureSwizzleAlpha)
+				{
+					value = MTL::TextureSwizzleOne;
+				}
+			}
+		}
+
+		return layout;
+	}
+} // namespace
+
+TEST(MTLFormatRoundTrip, SharedDescriptionsDriveBlockSizesAndEndianWidths)
+{
+	EXPECT_EQ(rsx::gcm_format_descs.size(), 27u);
+
+	for (const rsx::gcm_format_desc& desc : rsx::gcm_format_descs)
+	{
+		SCOPED_TRACE(desc.gcm);
+		ASSERT_NE(desc.gcm, 0u);
+		ASSERT_NE(rsx::find_gcm_format_desc(desc.gcm), nullptr);
+		EXPECT_EQ(rsx::get_gcm_format_desc(desc.gcm).gcm, desc.gcm);
+		EXPECT_EQ(rsx::get_gcm_format_desc(desc.gcm).bpe, desc.bpe);
+		EXPECT_EQ(rsx::get_format_block_size_in_bytes(static_cast<int>(desc.gcm)), desc.bpe);
+		EXPECT_GT(desc.bpe, 0u);
+
+		if (desc.guest_argb_bits == 0)
+		{
+			// Compressed blocks carry no channel fields and no word swap.
+			EXPECT_EQ(desc.swap_width, 0u);
+		}
+		else
+		{
+			EXPECT_EQ(desc.swap_width, rsx::guest_swap_width(desc.bpe));
+			EXPECT_EQ(desc.swap_width, mtl::guest_endian_element_size(desc.bpe));
+
+			u32 total_bits = 0;
+			for (u8 i = 0; i < 4; ++i)
+			{
+				const rsx::gcm_field field = rsx::guest_argb_field(desc.guest_argb_bits, i);
+				if (field.channel != rsx::gcm_channel::empty)
+				{
+					EXPECT_GT(field.bits, 0u);
+					total_bits += field.bits;
+				}
+			}
+
+			EXPECT_EQ(total_bits, static_cast<u32>(desc.bpe) * 8u);
+		}
+	}
+
+	EXPECT_EQ(rsx::find_gcm_format_desc(0xDEADBEEFu), nullptr);
+}
+
+TEST(MTLFormatRoundTrip, PackedComponentSwizzlesFollowTheSharedFieldOrder)
+{
+	struct surface_row
+	{
+		rsx::surface_color_format surface;
+		MTL::TextureSwizzle alpha;
+	};
+
+	const surface_row surfaces[] = {
+		{ rsx::surface_color_format::r5g6b5, MTL::TextureSwizzleOne },
+		{ rsx::surface_color_format::x1r5g5b5_z1r5g5b5, MTL::TextureSwizzleZero },
+		{ rsx::surface_color_format::x1r5g5b5_o1r5g5b5, MTL::TextureSwizzleOne },
+	};
+
+	for (const surface_row& row : surfaces)
+	{
+		SCOPED_TRACE(static_cast<u32>(row.surface));
+		const auto [gcm, swap] = rsx::get_compatible_gcm_format(row.surface);
+		const rsx::gcm_format_desc& desc = rsx::get_gcm_format_desc(gcm);
+		const MTL::PixelFormat host = mtl::get_surface_color_format(row.surface);
+
+		EXPECT_EQ(swap, desc.swap_width != 0);
+
+		swizzle4 expected = derive_packed_swizzle(desc, host, row.alpha);
+
+		if (row.surface == rsx::surface_color_format::x1r5g5b5_z1r5g5b5 ||
+			row.surface == rsx::surface_color_format::x1r5g5b5_o1r5g5b5)
+		{
+			// The two X-alpha surfaces reuse the A1R5G5B5 guest layout but
+			// discard the stored bit and report zero or one.
+			expected[0] = row.alpha;
+		}
+
+		const swizzle4 actual = canonical_swizzle(mtl::get_surface_component_layout(row.surface), host);
+		EXPECT_EQ(actual, expected);
+	}
+
+	const u32 packed_textures[] = {
+		CELL_GCM_TEXTURE_R5G6B5,
+		CELL_GCM_TEXTURE_R5G5B5A1,
+		CELL_GCM_TEXTURE_A1R5G5B5,
+		CELL_GCM_TEXTURE_D1R5G5B5,
+		CELL_GCM_TEXTURE_A4R4G4B4,
+	};
+
+	for (const u32 texture : packed_textures)
+	{
+		SCOPED_TRACE(texture);
+		const rsx::gcm_format_desc& desc = rsx::get_gcm_format_desc(texture);
+		const MTL::PixelFormat host = mtl::get_texture_format(texture);
+		const swizzle4 expected = derive_packed_swizzle(desc, host, MTL::TextureSwizzleOne);
+		const swizzle4 actual = canonical_swizzle(mtl::get_texture_component_layout(texture), host);
+		EXPECT_EQ(actual, expected);
 	}
 }
 

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "Emu/Memory/vm.h"
 #include "TextureUtils.h"
+#include "gcm_format_desc.h"
 #include "../RSXThread.h"
 #include "../Utils/rsx_utils.h"
 #include "../Utils/color_utils.hpp"
@@ -1365,39 +1366,13 @@ namespace rsx
 	 */
 	u8 get_format_block_size_in_bytes(int format)
 	{
-		switch (format)
+		if (const gcm_format_desc* desc = find_gcm_format_desc(static_cast<u32>(format)))
 		{
-		case CELL_GCM_TEXTURE_B8: return 1;
-		case CELL_GCM_TEXTURE_X16:
-		case CELL_GCM_TEXTURE_G8B8:
-		case CELL_GCM_TEXTURE_R6G5B5:
-		case CELL_GCM_TEXTURE_R5G6B5:
-		case CELL_GCM_TEXTURE_D1R5G5B5:
-		case CELL_GCM_TEXTURE_R5G5B5A1:
-		case CELL_GCM_TEXTURE_A1R5G5B5:
-		case CELL_GCM_TEXTURE_A4R4G4B4:
-		case CELL_GCM_TEXTURE_DEPTH16:
-		case CELL_GCM_TEXTURE_DEPTH16_FLOAT:
-		case CELL_GCM_TEXTURE_COMPRESSED_HILO8:
-		case CELL_GCM_TEXTURE_COMPRESSED_HILO_S8: return 2;
-		case CELL_GCM_TEXTURE_A8R8G8B8:
-		case CELL_GCM_TEXTURE_D8R8G8B8:
-		case CELL_GCM_TEXTURE_DEPTH24_D8:
-		case CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT:
-		case CELL_GCM_TEXTURE_X32_FLOAT:
-		case CELL_GCM_TEXTURE_Y16_X16:
-		case CELL_GCM_TEXTURE_Y16_X16_FLOAT:
-		case CELL_GCM_TEXTURE_COMPRESSED_B8R8_G8R8:
-		case CELL_GCM_TEXTURE_COMPRESSED_R8B8_R8G8: return 4;
-		case CELL_GCM_TEXTURE_COMPRESSED_DXT1:
-		case CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT: return 8;
-		case CELL_GCM_TEXTURE_COMPRESSED_DXT23:
-		case CELL_GCM_TEXTURE_COMPRESSED_DXT45:
-		case CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT: return 16;
-		default:
-			rsx_log.error("Unimplemented block size in bytes for texture format: 0x%x", format);
-			return 1;
+			return desc->bpe;
 		}
+
+		rsx_log.error("Unimplemented block size in bytes for texture format: 0x%x", format);
+		return 1;
 	}
 
 	u8 get_format_block_size_in_texel(int format)
@@ -1714,42 +1689,53 @@ namespace rsx
 		return encode;
 	}
 
+	namespace
+	{
+		std::pair<u32, bool> compatible_gcm_format(u32 gcm_format)
+		{
+			// The shared description's swap width states whether the GPU byte
+			// swap applies to this guest format.
+			const gcm_format_desc* desc = find_gcm_format_desc(gcm_format);
+			ensure(desc);
+			return{ gcm_format, desc != nullptr && desc->swap_width != 0 };
+		}
+	} // namespace
+
 	std::pair<u32, bool> get_compatible_gcm_format(rsx::surface_color_format format)
 	{
-		// NOTE: HW tests prove that all multibyte formats need to swap bytes
 		switch (format)
 		{
 		case rsx::surface_color_format::r5g6b5:
-			return{ CELL_GCM_TEXTURE_R5G6B5, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_R5G6B5);
 
 		case rsx::surface_color_format::x8r8g8b8_z8r8g8b8:
 		case rsx::surface_color_format::x8r8g8b8_o8r8g8b8:
 		case rsx::surface_color_format::a8r8g8b8:
-			return{ CELL_GCM_TEXTURE_A8R8G8B8, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_A8R8G8B8);
 
 		case rsx::surface_color_format::x8b8g8r8_o8b8g8r8:
 		case rsx::surface_color_format::x8b8g8r8_z8b8g8r8:
 		case rsx::surface_color_format::a8b8g8r8:
-			return{ CELL_GCM_TEXTURE_A8R8G8B8, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_A8R8G8B8);
 
 		case rsx::surface_color_format::w16z16y16x16:
-			return{ CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_W16_Z16_Y16_X16_FLOAT);
 
 		case rsx::surface_color_format::w32z32y32x32:
-			return{ CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_W32_Z32_Y32_X32_FLOAT);
 
 		case rsx::surface_color_format::x1r5g5b5_o1r5g5b5:
 		case rsx::surface_color_format::x1r5g5b5_z1r5g5b5:
-			return{ CELL_GCM_TEXTURE_A1R5G5B5, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_A1R5G5B5);
 
 		case rsx::surface_color_format::b8:
-			return{ CELL_GCM_TEXTURE_B8, false };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_B8);
 
 		case rsx::surface_color_format::g8b8:
-			return{ CELL_GCM_TEXTURE_G8B8, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_G8B8);
 
 		case rsx::surface_color_format::x32:
-			return{ CELL_GCM_TEXTURE_X32_FLOAT, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_X32_FLOAT);
 		default:
 			fmt::throw_exception("Unhandled surface format 0x%x", static_cast<u32>(format));
 		}
@@ -1760,13 +1746,13 @@ namespace rsx
 		switch (format)
 		{
 		case rsx::surface_depth_format2::z16_uint:
-			return{ CELL_GCM_TEXTURE_DEPTH16, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_DEPTH16);
 		case rsx::surface_depth_format2::z24s8_uint:
-			return{ CELL_GCM_TEXTURE_DEPTH24_D8, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_DEPTH24_D8);
 		case rsx::surface_depth_format2::z16_float:
-			return{ CELL_GCM_TEXTURE_DEPTH16_FLOAT, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_DEPTH16_FLOAT);
 		case rsx::surface_depth_format2::z24s8_float:
-			return{ CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT, true };
+			return compatible_gcm_format(CELL_GCM_TEXTURE_DEPTH24_D8_FLOAT);
 		default:
 			fmt::throw_exception("Unreachable");
 		}

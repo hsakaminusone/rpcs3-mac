@@ -6,6 +6,7 @@
 #ifdef RSX_ENABLE_METAL4
 
 #include "Emu/RSX/Common/TextureUtils.h"
+#include "Emu/RSX/Common/gcm_format_desc.h"
 #include "Emu/RSX/Utils/color_utils.hpp"
 #include "Emu/system_config.h"
 
@@ -331,19 +332,9 @@ namespace mtl
 
 	u32 guest_endian_element_size(u32 bpp)
 	{
-		// The guest is big-endian.  A 2-byte surface is one 16-bit word, an
-		// 8-byte surface is four 16-bit channels and a 16-byte surface is four
-		// 32-bit channels, so the word that must be exchanged follows the
-		// channel width rather than the texel width.
-		switch (bpp)
-		{
-		case 1: return 0; // one byte: the byte order is the byte itself
-		case 2:
-		case 8: return 2;
-		case 4:
-		case 16: return 4;
-		default: return 0;
-		}
+		// The guest is big-endian.  The shared format description names the
+		// endian element width for each block or texel size.
+		return rsx::guest_swap_width(bpp);
 	}
 
 	bool is_depth_format(MTL::PixelFormat format)
