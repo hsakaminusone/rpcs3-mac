@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "PPUFunction.h"
 #include "Utilities/JIT.h"
+#include "Utilities/aarch64_jit_cc.h"
 #include "util/serialization.hpp"
 
 #include "PPUModule.h"
@@ -1916,22 +1917,22 @@ auto gen_ghc_cpp_trampoline(ppu_intrp_func_t fn_target)
 	{
 		using namespace asmjit;
 
-		// Take second ghc arg
-		c.mov(args[0], a64::x20);
+		// The block ABI puts the PPU context in arg1.
+		c.mov(args[0], aarch64_jit_cc::ppu_thread);
 
 		Label cia_offset = c.newLabel();
 		c.ldr(a64::x11, arm::Mem(cia_offset));
-		c.ldr(a64::x26, arm::Mem(args[0], a64::x11));
+		c.ldr(a64::x27, arm::Mem(args[0], a64::x11));
 
 		Label base_addr = c.newLabel();
-		c.ldr(a64::x22, arm::Mem(base_addr));
-		c.ldr(a64::x22, arm::Mem(a64::x22));
+		c.ldr(a64::x28, arm::Mem(base_addr));
+		c.ldr(a64::x28, arm::Mem(a64::x28));
 
-		c.add(args[2], a64::x22, a64::x26);
+		c.add(args[2], a64::x28, a64::x27);
 
 		Label jmp_target = c.newLabel();
-		c.ldr(a64::x22, arm::Mem(jmp_target));
-		c.br(a64::x22);
+		c.ldr(a64::x28, arm::Mem(jmp_target));
+		c.br(a64::x28);
 
 		c.bind(base_addr);
 		c.embedUInt64(reinterpret_cast<u64>(&vm::g_base_addr));

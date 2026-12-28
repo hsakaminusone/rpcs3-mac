@@ -47,6 +47,24 @@ namespace mtl
 		// A measurement run has a target of zero pass restarts.  Any restart is
 		// counted here so the stats line names the failed run.
 		std::atomic<u64> pass_restart_failures{0};
+		// Why a draw opened a new render pass instead of joining the open one.
+		// The six causes are the ones the colour-attachment-mapping work can
+		// reduce: a colour subset, a different target set, a depth change, an
+		// upload or copy encoder that closed the pass, a readback, and a sampled
+		// attachment (the feedback-loop copy).  If the colour subset count is
+		// significant, the pass can open with the union of colour targets so
+		// subset switches stop breaking the pass.
+		std::atomic<u64> pass_breaks_color_subset{0};
+		std::atomic<u64> pass_breaks_new_target{0};
+		std::atomic<u64> pass_breaks_depth{0};
+		std::atomic<u64> pass_breaks_upload{0};
+		std::atomic<u64> pass_breaks_readback{0};
+		std::atomic<u64> pass_breaks_feedback{0};
+		// Total per-pass GPU time from the MTL4CounterHeap timestamps, accumulated
+		// on the RSX thread when a completed frame slot is recycled.  A zero
+		// sample count means the timestamps were off for this run.
+		std::atomic<u64> gpu_pass_time_ns{0};
+		std::atomic<u64> gpu_pass_samples{0};
 		std::atomic<u64> draws_skipped{0};
 		std::atomic<u64> ring_drops{0};
 		std::atomic<u64> draws_skipped_compiling{0};
@@ -89,7 +107,9 @@ namespace mtl
 					 &pass_restarts, &pass_restart_failures, &draws_skipped, &ring_drops, &draws_skipped_compiling, &interpreter_draws,
 					 &interpreter_refusals, &latched_failures, &upload_bytes, &readback_bytes, &memory_pressure_events, &section_evictions,
 					 &surfaces_freed, &guest_import_evictions, &unknown_surface_formats, &unknown_texture_formats, &env_uploads,
-					 &state_sets, &table_binds, &pool_waits, &readback_commits, &hint_commits, &deferred_faults, &readbacks})
+					 &state_sets, &table_binds, &pool_waits, &readback_commits, &hint_commits, &deferred_faults, &readbacks,
+					 &pass_breaks_color_subset, &pass_breaks_new_target, &pass_breaks_depth, &pass_breaks_upload, &pass_breaks_readback,
+					 &pass_breaks_feedback, &gpu_pass_time_ns, &gpu_pass_samples})
 			{
 				counter->store(0, std::memory_order_relaxed);
 			}

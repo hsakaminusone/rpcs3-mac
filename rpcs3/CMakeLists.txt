@@ -209,7 +209,9 @@ if(BUILD_RPCS3_TESTS)
             tests/test_fmt.cpp
             tests/test_iso_open.cpp
             tests/test_iso_extent.cpp
+            tests/test_jit_region.cpp
             tests/test_jit_write_guard.cpp
+            tests/test_page_protection_table.cpp
             tests/test_pair.cpp
             tests/test_ppu_default_nan.cpp
             tests/test_rsx_cfg.cpp
@@ -236,6 +238,7 @@ if(BUILD_RPCS3_TESTS)
             tests/test_rsx_metal4_texture_types.cpp
             tests/test_rsx_mm_queue.cpp
             tests/test_rsx_texture_protection.cpp
+            tests/test_ppu_region_length.cpp
             tests/test_simple_array.cpp
             tests/test_spu_analyser.cpp
             tests/test_spu_concurrency.cpp

@@ -130,6 +130,7 @@ void emu_settings::LoadSettings(const std::string& title_id, bool create_config_
 
 		if (config && global_error.empty())
 		{
+			migrate_legacy_config_yaml(global_config);
 			m_current_settings += global_config;
 		}
 		else
@@ -147,6 +148,7 @@ void emu_settings::LoadSettings(const std::string& title_id, bool create_config_
 
 		if (config && error.empty())
 		{
+			migrate_legacy_config_yaml(config);
 			m_current_settings += config;
 		}
 		else
@@ -180,6 +182,7 @@ void emu_settings::LoadSettings(const std::string& title_id, bool create_config_
 
 				if (custom_error.empty())
 				{
+					migrate_legacy_config_yaml(custom_config);
 					m_current_settings += custom_config;
 				}
 				else

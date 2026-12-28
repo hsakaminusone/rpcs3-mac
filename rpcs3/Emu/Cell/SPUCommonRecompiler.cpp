@@ -11,6 +11,7 @@
 #include "Crypto/sha1.h"
 #include "Utilities/StrUtil.h"
 #include "Utilities/JIT.h"
+#include "Utilities/aarch64_jit_cc.h"
 #include "util/init_mutex.hpp"
 #include "util/shared_ptr.hpp"
 
@@ -200,10 +201,14 @@ static void ghc_cpp_trampoline(u64 fn_target, native_asm& c, auto& args)
 {
 	using namespace asmjit;
 
-	c.mov(args[0], a64::x19);
-	c.mov(args[1], a64::x20);
-	c.mov(args[2], a64::x21);
-	c.mov(args[3], a64::x22);
+	c.mov(args[0], aarch64_jit_cc::spu_thread);
+	c.mov(args[1], aarch64_jit_cc::spu_ls);
+	c.mov(args[2], aarch64_jit_cc::spu_pc);
+	c.mov(args[3], aarch64_jit_cc::spu_first_vector);
+
+	// The C++ target may return. The caller has no saved link register, so
+	// return to the gateway instead.
+	c.ldr(a64::x30, arm::Mem(aarch64_jit_cc::spu_thread, ::offset32(&spu_thread::hv_ctx, &rpcs3::hypervisor_context_t::regs)));
 
 	c.mov(a64::x15, Imm(fn_target));
 	c.br(a64::x15);
@@ -373,16 +378,16 @@ DECLARE(spu_runtime::tr_all) = []
 			UNUSED(args);
 
 			// Inputs:
-			// x19 = m_thread a.k.a arg[0]
-			// x20 = ls_base
-			// x21 - x22 = args[2 - 3]
+			// x20 = m_thread a.k.a arg[0]
+			// x21 = ls_base
+			// x22 - x23 = args[2 - 3]
 			//ensure(::offset32(&spu_thread::pc) <= 32760);
 			//ensure(::offset32(&spu_thread::block_hash) <= 32760);
 
 			// Load PC
-			c.ldr(a64::w1, arm::Mem(a64::x19, ::offset32(&spu_thread::pc))); // REG_Base + offset(spu_thread::pc)
+			c.ldr(a64::w1, arm::Mem(aarch64_jit_cc::spu_thread, ::offset32(&spu_thread::pc))); // REG_Base + offset(spu_thread::pc)
 			// Compute LS address = REG_Sp + PC, store into x7 (use later)
-			c.add(a64::x7, a64::x20, a64::x1);
+			c.add(a64::x7, aarch64_jit_cc::spu_ls, a64::x1);
 			// Load 32b from LS address
 			c.ldr(a64::w3, arm::Mem(a64::x7));
 			// shr (32 - 20)
@@ -390,9 +395,11 @@ DECLARE(spu_runtime::tr_all) = []
 			// Load g_dispatcher
 			c.mov(a64::x4, Imm(reinterpret_cast<u64>(g_dispatcher)));
 			// Update block hash
-			c.str(a64::xzr, arm::Mem(a64::x19, ::offset32(&spu_thread::block_hash))); // REG_Base + offset(spu_thread::block_hash)
+			c.str(a64::xzr, arm::Mem(aarch64_jit_cc::spu_thread, ::offset32(&spu_thread::block_hash))); // REG_Base + offset(spu_thread::block_hash)
 			// Jump to [g_dispatcher + idx * 8]
-			c.ldr(a64::x4, arm::Mem(a64::x4, a64::x3, arm::lsl(3)));
+			c.add(a64::x4, a64::x4, a64::x3, arm::lsl(3));
+			c.ldar(a64::x4, arm::Mem(a64::x4));
+			c.isb(Imm(a64::Predicate::ISB::kSY));
 			c.br(a64::x4);
 			// Unreachable guard
 			c.brk(0x42);
@@ -516,10 +523,10 @@ DECLARE(spu_runtime::g_gateway) = build_function_asm<spu_function_t>("spu_gatewa
 	c.str(a64::x30, arm::Mem(a64::x14, 112));
 
 	// Move 4 args (despite spu_function_t def)
-	c.mov(a64::x19, args[0]);
-	c.mov(a64::x20, args[1]);
-	c.mov(a64::x21, args[2]);
-	c.mov(a64::x22, args[3]);
+	c.mov(aarch64_jit_cc::spu_thread, args[0]);
+	c.mov(aarch64_jit_cc::spu_ls, args[1]);
+	c.mov(aarch64_jit_cc::spu_pc, args[2]);
+	c.mov(aarch64_jit_cc::spu_first_vector, args[3]);
 
 	// Inject stack frame for scratchpad. Alternatively use per-function frames but that adds some overhead
 	c.sub(a64::sp, a64::sp, Imm(g_gateway_scratch_size));
@@ -533,9 +540,10 @@ DECLARE(spu_runtime::g_gateway) = build_function_asm<spu_function_t>("spu_gatewa
 	// Cleanup scratchpad (not needed, we'll reload sp shortly)
 	// c.add(a64::sp, a64::sp, Imm(g_gateway_scratch_size));
 
-	// Restore thread context
+	// Restore thread context.  The escape path keeps the thread pointer in
+	// x20 for this block.
 	c.mov(a64::x14, Imm(hv_regs_base));
-	c.add(a64::x14, a64::x14, a64::x19);
+	c.add(a64::x14, a64::x14, aarch64_jit_cc::spu_thread);
 
 	c.ldr(a64::x16, arm::Mem(a64::x14, 8));
 	c.ldp(a64::x18, a64::x19, arm::Mem(a64::x14, 16));
@@ -566,9 +574,9 @@ DECLARE(spu_runtime::g_escape) = build_function_asm<void(*)(spu_thread*)>("spu_e
 	c.sub(x86::rsp, 8);
 	c.ret();
 #elif defined(ARCH_ARM64)
-	// Far ret, jumps to gateway epilogue
+	// Far ret, jumps to gateway epilogue.  Leave the thread pointer in x20.
 	const u32 reg_base = ::offset32(&spu_thread::hv_ctx, &rpcs3::hypervisor_context_t::regs);
-	c.mov(a64::x19, args[0]);
+	c.mov(aarch64_jit_cc::spu_thread, args[0]);
 	c.mov(a64::x15, Imm(reg_base));
 	c.add(a64::x15, a64::x15, args[0]);
 	c.ldr(a64::x30, arm::Mem(a64::x15));
@@ -599,16 +607,16 @@ DECLARE(spu_runtime::g_tail_escape) = build_function_asm<void(*)(spu_thread*, sp
 	// HV pointer
 	const u32 reg_base = ::offset32(&spu_thread::hv_ctx, &rpcs3::hypervisor_context_t::regs);
 
-	// Tail call, GHC CC
-	c.mov(a64::x19, args[0]); // REG_Base
+	// Tail call, AArch64 block ABI
+	c.mov(aarch64_jit_cc::spu_thread, args[0]); // REG_Base
 	c.mov(a64::x15, Imm(::offset32(&spu_thread::ls))); // SPU::ls offset cannot be correctly encoded for ldr as it is too large
-	c.ldr(a64::x20, arm::Mem(a64::x19, a64::x15)); // REG_Sp
-	c.mov(a64::x21, args[2]);  // REG_Hp
-	c.mov(a64::x22, a64::xzr); // REG_R1
+	c.ldr(aarch64_jit_cc::spu_ls, arm::Mem(aarch64_jit_cc::spu_thread, a64::x15)); // REG_Sp
+	c.mov(aarch64_jit_cc::spu_pc, args[2]);  // REG_Hp
+	c.mov(aarch64_jit_cc::spu_first_vector, a64::xzr); // REG_R1
 
 	// Reset sp to patch leaks. Calls to tail escape may leave their stack "dirty" due to optimizations.
 	c.mov(a64::x14, Imm(reg_base + 8));
-	c.ldr(a64::x15, arm::Mem(a64::x19, a64::x14));
+	c.ldr(a64::x15, arm::Mem(aarch64_jit_cc::spu_thread, a64::x14));
 	c.mov(a64::sp, a64::x15);
 
 	// Push context. This gateway can be returned to normally through a ret chain.
@@ -626,8 +634,8 @@ DECLARE(spu_runtime::g_tail_escape) = build_function_asm<void(*)(spu_thread*, sp
 	// Clear scratch allocation
 	c.add(a64::sp, a64::sp, Imm(g_gateway_scratch_size));
 
-	// Restore context. Escape point expects the current thread pointer at x19
-	c.ldr(a64::x19, arm::Mem(a64::sp));
+	// Restore context. Escape point expects the current thread pointer at x20
+	c.ldr(aarch64_jit_cc::spu_thread, arm::Mem(a64::sp));
 	c.add(a64::sp, a64::sp, Imm(16));
 
 	// <Optional> We could technically just emit a return here, but we may not want to for now until support is more mature.
@@ -635,7 +643,7 @@ DECLARE(spu_runtime::g_tail_escape) = build_function_asm<void(*)(spu_thread*, sp
 	// We can't guarantee stack sanity for the C++ code and it's cookies since we're basically treating stack as a scratch playground since we entered the main gateway.
 	// Instead, just fall back to hypervisor here. It also makes debugging easier.
 	c.mov(a64::x15, Imm(reg_base));
-	c.ldr(a64::x30, arm::Mem(a64::x19, a64::x15));
+	c.ldr(a64::x30, arm::Mem(aarch64_jit_cc::spu_thread, a64::x15));
 	c.ret(a64::x30);
 #else
 #error "Unimplemented"
@@ -1968,6 +1976,9 @@ spu_function_t spu_runtime::rebuild_ubertrampoline(u32 id_inst)
 		std::string fname;
 		fmt::append(fname, "__ub%u", m_flat_list.size());
 		jit_announce(wxptr, raw - wxptr, fname);
+
+		// Other SPU threads can enter this as soon as it is published.
+		jit_flush_icache(wxptr, raw - wxptr);
 	}
 
 	if (auto _old = stuff_it->trampoline.compare_and_swap(nullptr, result))
@@ -2104,9 +2115,7 @@ spu_function_t spu_runtime::make_branch_patchpoint(u16 data) const
 	*raw++ = static_cast<u8>(data >> 8);
 	*raw++ = static_cast<u8>(data & 0xff);
 
-	// Flush all cache lines after potentially writing executable code
-	asm("ISB");
-	asm("DSB ISH");
+	jit_flush_icache(patch_fn, raw - patch_fn);
 
 	return reinterpret_cast<spu_function_t>(patch_fn);
 #else
@@ -2169,10 +2178,6 @@ void spu_recompiler_base::dispatch(spu_thread& spu, void*, u8* rip)
 			jit_write_guard _jit_guard;
 			atomic_storage<u128>::release(*reinterpret_cast<u128*>(rip), result);
 		}
-
-		// Flush all cache lines after potentially writing executable code
-		asm("ISB");
-		asm("DSB ISH");
 #else
 #error "Unimplemented"
 #endif
@@ -2226,11 +2231,6 @@ void spu_recompiler_base::dispatch(spu_thread& spu, void*, u8* rip)
 		}
 	}
 
-#if defined(ARCH_ARM64)
-	// Flush all cache lines after potentially writing executable code
-	asm("ISB");
-	asm("DSB ISH");
-#endif
 	spu_runtime::g_tail_escape(&spu, func, nullptr);
 }
 
@@ -2317,10 +2317,6 @@ void spu_recompiler_base::branch(spu_thread& spu, void*, u8* rip)
 		jit_write_guard _jit_guard;
 		atomic_storage<u128>::release(*reinterpret_cast<u128*>(rip), result);
 	}
-
-	// Flush all cache lines after potentially writing executable code
-	asm("ISB");
-	asm("DSB ISH");
 #else
 #error "Unimplemented"
 #endif

@@ -185,6 +185,72 @@ namespace rsx
 		};
 	}
 
+	void reset_host_page_policy()
+	{
+		auto& table = host_page_policy();
+
+		for (u64 index = 0; index < table.page_count; ++index)
+		{
+			table.entries[index].store(0, std::memory_order_relaxed);
+		}
+
+		table.partial_sections.store(0, std::memory_order_relaxed);
+		table.false_share_faults.store(0, std::memory_order_relaxed);
+		table.hash_on_use_pages.store(0, std::memory_order_relaxed);
+	}
+
+	void decay_host_page_policy(const std::function<bool(const address_range32&)>& page_in_use)
+	{
+		auto& table = host_page_policy();
+		const u32 page_size = static_cast<u32>(table.page_size);
+
+		for (u64 index = 0; index < table.page_count; ++index)
+		{
+			auto& entry = table.entries[index];
+			u32 value = entry.load(std::memory_order_relaxed);
+
+			if (value == 0)
+			{
+				continue;
+			}
+
+			for (;;)
+			{
+				const u32 faults = value & page_policy_fault_count_mask;
+				const u32 faults_after = faults >> 1;
+				u32 next = (value & ~page_policy_fault_count_mask) | faults_after;
+				bool return_to_protection = false;
+
+				if ((value & page_policy_hash_on_use_bit) && faults_after < false_share_fault_threshold)
+				{
+					const u32 page_start = static_cast<u32>(index << table.page_shift);
+					const address_range32 page_range = address_range32::start_length(page_start, page_size);
+
+					if (!page_in_use || !page_in_use(page_range))
+					{
+						next &= ~page_policy_hash_on_use_bit;
+						return_to_protection = true;
+					}
+				}
+
+				if (next == value)
+				{
+					break;
+				}
+
+				if (entry.compare_exchange_weak(value, next, std::memory_order_acq_rel))
+				{
+					if (return_to_protection)
+					{
+						table.hash_on_use_pages.fetch_sub(1, std::memory_order_relaxed);
+					}
+
+					break;
+				}
+			}
+		}
+	}
+
 	bool host_page_prefers_hash_on_use(u32 address)
 	{
 		return page_is_hash_on_use(host_page_policy(), address);
@@ -371,7 +437,7 @@ namespace rsx
 		{
 			if (old_mprotect.valid())
 			{
-				rsx::memory_protect(old_mprotect, utils::protection::rw);
+				release_pages(old_mprotect);
 			}
 
 			mprotect_range.invalidate();
@@ -391,20 +457,20 @@ namespace rsx
 		{
 			if (!mprotect_range.valid())
 			{
-				rsx::memory_protect(old_mprotect, utils::protection::rw);
+				release_pages(old_mprotect);
 			}
 			else
 			{
 				if (old_mprotect.start < mprotect_range.start)
 				{
 					const u32 end = std::min(old_mprotect.end, mprotect_range.start - 1);
-					rsx::memory_protect(address_range32::start_end(old_mprotect.start, end), utils::protection::rw);
+					release_pages(address_range32::start_end(old_mprotect.start, end));
 				}
 
 				if (old_mprotect.end > mprotect_range.end)
 				{
 					const u32 start = std::max(old_mprotect.start, mprotect_range.end + 1);
-					rsx::memory_protect(address_range32::start_end(start, old_mprotect.end), utils::protection::rw);
+					release_pages(address_range32::start_end(start, old_mprotect.end));
 				}
 			}
 		}

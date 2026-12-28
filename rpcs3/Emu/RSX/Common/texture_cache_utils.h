@@ -8,6 +8,7 @@
 #include "Emu/RSX/Host/MM.h"
 #include "util/vm.hpp"
 
+#include <functional>
 #include <list>
 #include <unordered_set>
 
@@ -48,6 +49,15 @@ namespace rsx
 
 	section_protection_counters get_section_protection_counters();
 
+	// Clear the per-host-page protection policy and its counters.  Called when
+	// a texture cache is destroyed so the next game starts with clean policy.
+	void reset_host_page_policy();
+
+	// Halve every page's false-sharing fault count and return a retired page to
+	// protection once its count has decayed below the retirement threshold and
+	// `page_in_use` reports that no cached section covers the host page.
+	void decay_host_page_policy(const std::function<bool(const address_range32&)>& page_in_use);
+
 	// A host page that takes repeated false-sharing faults retires from
 	// protect-on-write to hash-on-use.  The fault path calls this with the page
 	// start; the section planner and the fault path both query the result.
@@ -70,6 +80,57 @@ namespace rsx
 #ifdef TEXTURE_CACHE_DEBUG
 		tex_cache_checker.set_protection(range, prot);
 #endif
+	}
+
+	// Compute the host-page protections to apply when `self` releases `range`.
+	// Pages another locked section still holds as `no` stay untouched; pages it
+	// holds as `ro` stay read-only, so releasing under a neighbour never makes
+	// its data writable behind its back.
+	template <typename ForEachOverlapping>
+	void plan_released_protection(
+		const address_range32& range,
+		const void* self,
+		ForEachOverlapping&& for_each_overlapping,
+		address_range_vector32& to_rw,
+		address_range_vector32& to_ro)
+	{
+		address_range_vector32 keep_no;
+		to_rw.merge(range);
+
+		for_each_overlapping([&](const auto& tex)
+		{
+			if (&tex == self || !tex.is_locked(true))
+			{
+				return;
+			}
+
+			address_range32 held = tex.get_locked_range();
+			held.intersect(range);
+
+			if (!held.valid())
+			{
+				return;
+			}
+
+			to_rw.exclude(held);
+
+			if (tex.get_protection() == utils::protection::no)
+			{
+				keep_no.merge(held);
+			}
+			else
+			{
+				to_ro.merge(held);
+			}
+		});
+
+		for (const auto& r : keep_no)
+		{
+			if (r.valid())
+			{
+				to_ro.exclude(r);
+			}
+		}
 	}
 
 	/**
@@ -992,6 +1053,13 @@ namespace rsx
 		void invalidate_range();
 
 	public:
+		// Pages this section no longer needs.  The cache overrides this so that a
+		// page shared with another locked section keeps that section's protection.
+		virtual void release_pages(const address_range32& range)
+		{
+			rsx::memory_protect(range, utils::protection::rw);
+		}
+
 		void protect(utils::protection new_prot, bool force = false);
 		void protect(utils::protection prot, const std::pair<u32, u32>& new_confirm);
 		void unprotect();
@@ -1495,6 +1563,11 @@ namespace rsx
 		}
 
 	public:
+
+		void release_pages(const address_range32& range) override
+		{
+			m_tex_cache->release_protection(range, derived());
+		}
 
 		inline void protect(utils::protection prot)
 		{

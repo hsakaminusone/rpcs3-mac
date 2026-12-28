@@ -335,6 +335,20 @@ namespace mtl
 				return compile_full();
 			}
 
+			const pipeline_full_key full_key{ vertex.id, fragment.id, properties };
+
+			// A tier-two compile that finished while the shared cache no longer
+			// held this key can be used directly instead of specializing again.
+			if (MTL::RenderPipelineState* full = flexible->take_full_state(full_key))
+			{
+				if (flexible)
+				{
+					flexible->note_full_compile();
+				}
+
+				return full;
+			}
+
 			const pipeline_body_key key = make_pipeline_body_key(vertex.id, fragment.id, properties);
 			MTL::RenderPipelineState* body = flexible->get_or_build(key,
 				[&]() -> MTL::RenderPipelineState*
@@ -371,6 +385,44 @@ namespace mtl
 				if (state)
 				{
 					flexible->note_specialized();
+
+					// Queue the full compile for the next frame start.  The closure
+					// holds both programs with job references, so an eviction cannot
+					// free them before the worker finishes.
+					const vertex_program* vertex_ptr = &vertex;
+					const fragment_program* fragment_ptr = &fragment;
+					vertex_ptr->add_job_ref();
+					fragment_ptr->add_job_ref();
+
+					const auto queued = flexible->queue_full_compile(full_key, flexible->specializations(),
+						[vertex_ptr, fragment_ptr, compiler, options, properties, vertex_entry, fragment_entry]() -> MTL::RenderPipelineState*
+						{
+							struct job_ref_guard
+							{
+								const vertex_program* vertex;
+								const fragment_program* fragment;
+
+								~job_ref_guard()
+								{
+									vertex->release_job_ref();
+									fragment->release_job_ref();
+								}
+							} guard{vertex_ptr, fragment_ptr};
+
+							NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+							NS::Error* tier2_error = nullptr;
+							MTL::RenderPipelineState* full = build_render_pipeline_state(compiler, options, *vertex_ptr,
+								*fragment_ptr, properties, vertex_entry, fragment_entry, nullptr, &tier2_error);
+							pool->release();
+							return full;
+						});
+
+					if (!queued)
+					{
+						vertex_ptr->release_job_ref();
+						fragment_ptr->release_job_ref();
+					}
+
 					return state;
 				}
 
@@ -387,6 +439,36 @@ namespace mtl
 
 	flexible_pipeline_cache::~flexible_pipeline_cache()
 	{
+		{
+			std::lock_guard lock(m_tier2_mutex);
+			m_tier2_stop = true;
+			m_first_use_gate = {};
+			m_tier2_queue.clear();
+		}
+
+		m_tier2_condition.notify_all();
+
+		if (m_tier2_worker.joinable())
+		{
+			m_tier2_worker.join();
+		}
+
+		{
+			std::lock_guard lock(m_tier2_mutex);
+
+			for (ready_full& ready : m_tier2_ready)
+			{
+				if (ready.state)
+				{
+					ready.state->release();
+				}
+			}
+
+			m_tier2_ready.clear();
+			m_tier2_keys.clear();
+			m_tier2_pending.store(0, std::memory_order_release);
+		}
+
 		std::lock_guard lock(m_mutex);
 
 		for (auto& [key, entry] : m_entries)
@@ -397,6 +479,16 @@ namespace mtl
 				entry->state = nullptr;
 			}
 		}
+
+		for (auto& [frame, state] : m_retired)
+		{
+			if (state)
+			{
+				state->release();
+			}
+		}
+
+		m_retired.clear();
 	}
 
 	MTL::RenderPipelineState* flexible_pipeline_cache::get_or_build(
@@ -412,6 +504,7 @@ namespace mtl
 				slot = std::make_shared<entry>();
 			}
 
+			m_body_last_use[key] = m_frame_index.load(std::memory_order_relaxed);
 			body_entry = slot;
 		}
 
@@ -422,7 +515,7 @@ namespace mtl
 				return !body_entry->building;
 			});
 
-		if (body_entry->failed)
+		if (body_entry->failures >= 3)
 		{
 			return nullptr;
 		}
@@ -440,10 +533,255 @@ namespace mtl
 
 		lock.lock();
 		body_entry->state = state;
-		body_entry->failed = state == nullptr;
+		if (!state)
+		{
+			++body_entry->failures;
+		}
 		body_entry->building = false;
 		body_entry->ready.notify_all();
 		return body_entry->state;
+	}
+
+	void flexible_pipeline_cache::set_first_use_gate(first_use_gate_fn gate)
+	{
+		std::lock_guard lock(m_tier2_mutex);
+		m_first_use_gate = std::move(gate);
+		m_tier2_condition.notify_all();
+	}
+
+	bool flexible_pipeline_cache::queue_full_compile(const pipeline_full_key& key, u64 priority, full_build_fn build)
+	{
+		std::lock_guard lock(m_tier2_mutex);
+
+		if (m_tier2_stop || !build)
+		{
+			return false;
+		}
+
+		if (m_tier2_keys.find(key) != m_tier2_keys.end())
+		{
+			return false;
+		}
+
+		m_tier2_keys.emplace(key, 0);
+		m_tier2_queue.push_back(tier2_task{ key, priority, m_tier2_sequence++, std::move(build) });
+		m_tier2_pending.fetch_add(1, std::memory_order_release);
+		m_tier2_queued.fetch_add(1, std::memory_order_relaxed);
+
+		if (!m_tier2_started)
+		{
+			m_tier2_started = true;
+			m_tier2_worker = std::thread([this]
+			{
+				tier2_worker_main();
+			});
+		}
+
+		m_tier2_condition.notify_all();
+		return true;
+	}
+
+	bool flexible_pipeline_cache::has_full_state(const pipeline_full_key& key)
+	{
+		std::lock_guard lock(m_tier2_mutex);
+
+		if (m_tier2_keys.find(key) != m_tier2_keys.end())
+		{
+			return true;
+		}
+
+		for (const ready_full& ready : m_tier2_ready)
+		{
+			if (ready.key == key)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	MTL::RenderPipelineState* flexible_pipeline_cache::take_full_state(const pipeline_full_key& key)
+	{
+		std::lock_guard lock(m_tier2_mutex);
+
+		for (auto it = m_tier2_ready.begin(); it != m_tier2_ready.end(); ++it)
+		{
+			if (it->key == key)
+			{
+				MTL::RenderPipelineState* state = it->state;
+				m_tier2_ready.erase(it);
+				m_tier2_keys.erase(key);
+				return state;
+			}
+		}
+
+		return nullptr;
+	}
+
+	std::vector<flexible_pipeline_cache::ready_full> flexible_pipeline_cache::take_ready_full()
+	{
+		std::lock_guard lock(m_tier2_mutex);
+		std::vector<ready_full> result;
+		result.swap(m_tier2_ready);
+
+		for (const ready_full& ready : result)
+		{
+			m_tier2_keys.erase(ready.key);
+		}
+
+		return result;
+	}
+
+	bool flexible_pipeline_cache::tier2_idle() const noexcept
+	{
+		return m_tier2_pending.load(std::memory_order_acquire) == 0 && m_tier2_active.load(std::memory_order_acquire) == 0;
+	}
+
+	void flexible_pipeline_cache::tier2_worker_main()
+	{
+#ifdef __APPLE__
+		pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+#endif
+
+		for (;;)
+		{
+			tier2_task task;
+
+			{
+				std::unique_lock lock(m_tier2_mutex);
+
+				const auto ready_to_run = [this]
+				{
+					if (m_tier2_stop)
+					{
+						return true;
+					}
+
+					if (m_tier2_queue.empty())
+					{
+						return false;
+					}
+
+					// First-use compiles always win.  The gate may need a short
+					// poll because its source changes on other threads.
+					return !(m_first_use_gate && m_first_use_gate());
+				};
+
+				m_tier2_condition.wait_for(lock, std::chrono::milliseconds(2), ready_to_run);
+
+				if (m_tier2_stop)
+				{
+					break;
+				}
+
+				if (!ready_to_run())
+				{
+					continue;
+				}
+
+				auto best = std::max_element(m_tier2_queue.begin(), m_tier2_queue.end(),
+					[](const tier2_task& a, const tier2_task& b)
+					{
+						return a.priority != b.priority ? a.priority < b.priority : a.sequence > b.sequence;
+					});
+
+				task = std::move(*best);
+				m_tier2_queue.erase(best);
+				m_tier2_active.fetch_add(1, std::memory_order_release);
+			}
+
+			MTL::RenderPipelineState* state = task.build ? task.build() : nullptr;
+
+			{
+				std::lock_guard lock(m_tier2_mutex);
+				m_tier2_active.fetch_sub(1, std::memory_order_release);
+				m_tier2_pending.fetch_sub(1, std::memory_order_release);
+				m_tier2_completed.fetch_add(1, std::memory_order_relaxed);
+
+				if (state)
+				{
+					m_tier2_ready.push_back(ready_full{ task.key, state });
+				}
+				else
+				{
+					// A failed full compile must not queue forever.  A later draw
+					// may try again after the shared cache drops the key.
+					m_tier2_keys.erase(task.key);
+				}
+			}
+
+			m_tier2_condition.notify_all();
+		}
+	}
+
+	void flexible_pipeline_cache::begin_frame() noexcept
+	{
+		const u64 now = m_frame_index.fetch_add(1, std::memory_order_relaxed) + 1;
+		m_frame_specializations.store(0, std::memory_order_relaxed);
+
+		for (auto it = m_retired.begin(); it != m_retired.end();)
+		{
+			if (now - it->first >= 3)
+			{
+				if (it->second)
+				{
+					it->second->release();
+				}
+
+				it = m_retired.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+	}
+
+	void flexible_pipeline_cache::evict_idle_bodies()
+	{
+		if (m_tier2_pending.load(std::memory_order_acquire) != 0)
+		{
+			return;
+		}
+
+		const u64 now = m_frame_index.load(std::memory_order_relaxed);
+		std::lock_guard lock(m_mutex);
+
+		for (auto& [key, entry] : m_entries)
+		{
+			if (!entry || entry->state == nullptr)
+			{
+				continue;
+			}
+
+			const auto last = m_body_last_use.find(key);
+			const u64 last_use = last == m_body_last_use.end() ? 0 : last->second;
+
+			if (now - last_use < 600)
+			{
+				continue;
+			}
+
+			std::lock_guard entry_lock(entry->mutex);
+
+			if (entry->building)
+			{
+				continue;
+			}
+
+			entry->state->release();
+			entry->state = nullptr;
+			m_body_last_use.erase(key);
+		}
+	}
+
+	void flexible_pipeline_cache::retire_state(MTL::RenderPipelineState* state)
+	{
+		if (state)
+		{
+			m_retired.emplace_back(m_frame_index.load(std::memory_order_relaxed), state);
+		}
 	}
 
 	void flexible_pipeline_cache::note_specialization_failure(const pipeline_body_key& key, const char* message)
@@ -470,6 +808,10 @@ namespace mtl
 		result.specializations = m_specializations.load(std::memory_order_relaxed);
 		result.full_compiles = m_full_compiles.load(std::memory_order_relaxed);
 		result.fallbacks = m_fallbacks.load(std::memory_order_relaxed);
+		result.tier2_queued = m_tier2_queued.load(std::memory_order_relaxed);
+		result.tier2_completed = m_tier2_completed.load(std::memory_order_relaxed);
+		result.tier2_swaps = m_tier2_swaps.load(std::memory_order_relaxed);
+		result.specialized_draws_this_frame = m_frame_specializations.load(std::memory_order_relaxed);
 		return result;
 	}
 
@@ -1707,6 +2049,11 @@ namespace mtl
 		if (state)
 		{
 			state->release();
+		}
+
+		if (auto* full = tier2_state.load(std::memory_order_acquire))
+		{
+			full->release();
 		}
 	}
 

@@ -2,6 +2,7 @@
 #include "util/sysinfo.hpp"
 #include "Utilities/Thread.h"
 #include "JIT.h"
+#include "jit_region.h"
 #include "StrFmt.h"
 #include "File.h"
 #include "util/logs.hpp"
@@ -219,8 +220,6 @@ struct JITAnnouncer : llvm::JITEventListener
 	}
 };
 
-static atomic_t<usz> s_min_memory_reserve_addr = u64{128} << 32;
-
 namespace
 {
 	// Code written since the last publish point, kept so the flush covers exactly
@@ -291,13 +290,11 @@ struct MemoryManager1 final : llvm::RTDyldMemoryManager, jit_code_publisher
 	MemoryManager1(std::function<u64(const std::string&)> symbols_cement = {}) noexcept
 		: m_symbols_cement(std::move(symbols_cement))
 	{
-		// Reserve in advancing memory to prevent reuse of address space, see jit_announce
-		u8* ptr = nullptr;
-
-		while (!ptr)
-		{
-			ptr = reinterpret_cast<u8*>(utils::memory_reserve(c_max_size * 3, reinterpret_cast<void*>(s_min_memory_reserve_addr.fetch_add(c_max_size * 3)), false, true));
-		}
+		// One block from the process's single MAP_JIT reservation (C7-1).
+		// A freed block returns to the loader's free list and is reused in
+		// place; it is never unmapped.
+		u8* ptr = jit_region::reserve_block(jit_region::module_block_bytes);
+		ensure(ptr);
 
 		m_code_mems = ptr;
 		// ptr += c_max_size;
@@ -312,11 +309,9 @@ struct MemoryManager1 final : llvm::RTDyldMemoryManager, jit_code_publisher
 
 	~MemoryManager1() override
 	{
-		// constexpr auto how_much = [](u64 pos) { return utils::align(pos, pos < c_page_size ? c_page_size / 4 : c_page_size); };
-		// utils::memory_decommit(m_code_mems, how_much(code_ptr));
-		// utils::memory_decommit(m_data_ro_mems, how_much(data_ro_ptr));
-		// utils::memory_decommit(m_data_rw_mems, how_much(data_rw_ptr));
-		utils::memory_release(m_code_mems, c_max_size * 3);
+		// The reservation belongs to the loader.  Hand the block back so a
+		// later module can reuse it without a new MAP_JIT region.
+		jit_region::release_block(static_cast<u8*>(m_code_mems), jit_region::module_block_bytes);
 	}
 
 	llvm::JITSymbol findSymbol(const std::string& name) override

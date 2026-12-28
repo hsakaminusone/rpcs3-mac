@@ -173,6 +173,12 @@ namespace mtl
 		// its last commit, until that commit reports back).  A guest acquire on one
 		// of them must wait for this slot before it reads the old guest word.
 		std::vector<u32> labels;
+		// Per-pass GPU timestamp heap.  Every render pass writes a pair of
+		// timestamps (open, close); the pairs are resolved on the CPU when the
+		// slot is recycled, after its last commit has completed.  Created lazily
+		// only while diagnostics are on.
+		MTL4::CounterHeap* timestamp_heap = nullptr;
+		u32 timestamp_count = 0;
 		// TODO(excise): level 4; the CPU commit time used by the feedback timings.
 		// It is written on the RSX thread and read on the driver's feedback
 		// callback thread, so it is atomic like the generation beside it.
@@ -254,6 +260,29 @@ namespace mtl
 		queue_fault take_queue_fault()
 		{
 			return m_queue_fault.exchange(queue_fault::none, std::memory_order_acq_rel);
+		}
+
+		// Raise a fault without ever replacing a more severe pending one.  The
+		// enum's numeric order is not its severity order.
+		void raise_queue_fault(queue_fault next)
+		{
+			const auto rank = [](queue_fault fault) -> u32
+			{
+				switch (fault)
+				{
+				case queue_fault::ignored: return 3;
+				case queue_fault::hang: return 2;
+				case queue_fault::unsynchronised: return 1;
+				default: return 0;
+				}
+			};
+
+			queue_fault current = m_queue_fault.load(std::memory_order_acquire);
+
+			while (rank(next) > rank(current) &&
+				!m_queue_fault.compare_exchange_weak(current, next, std::memory_order_acq_rel))
+			{
+			}
 		}
 
 		// What one commit owes the guest: the surfaces it writes and the label
@@ -882,6 +911,22 @@ namespace mtl
 		u32 pass_serial() const
 		{
 			return m_pass_serial;
+		}
+
+		// What closed the render encoder behind the caller's back.  It classifies
+		// the next draw's pass break for the counters: a copy or upload encoder,
+		// a readback, or anything else (the draw's own pass boundary, a resolve,
+		// a frame end).
+		enum class boundary_cause : u8
+		{
+			other = 0,
+			upload,
+			readback,
+		};
+
+		boundary_cause last_boundary_cause() const
+		{
+			return m_last_boundary_cause;
 		}
 
 		// EXCISE-BEGIN encoder-provenance allow-control-flow: the provenance arm returns before the encoder is opened
@@ -1569,6 +1614,20 @@ namespace mtl
 		u32 m_encoder_generation = 0;
 		u32 m_pass_serial = 0;
 		MTL4::ComputeCommandEncoder* m_compute_encoder = nullptr;
+
+		// The boundary cause the next pass break reports.  Written when a copy,
+		// upload or readback closes the render encoder; read by the draw path.
+		boundary_cause m_last_boundary_cause = boundary_cause::other;
+		// The heap index of the open render pass's start timestamp, or ~0 when no
+		// pass timestamp is being recorded.
+		u32 m_timestamp_pass = ~0u;
+
+		// One timestamp pair per render pass, two entries each.
+		static constexpr u32 timestamp_capacity = 128;
+		bool ensure_timestamp_heap(frame_slot& slot);
+		void begin_pass_timestamp();
+		void end_pass_timestamp();
+		void read_slot_timestamps(frame_slot& slot);
 
 		// The segment's pass graph.  The successor pass of a boundary is passed
 		// to close_encoder() by open_pass(), not held here across calls.

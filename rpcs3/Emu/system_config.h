@@ -8,8 +8,23 @@ enum CellSysutilLicenseArea : s32;
 enum CellSysutilLang : s32;
 enum CellKbMappingType : s32;
 
+namespace YAML
+{
+	class Node;
+}
+
+// Migrate legacy Metal settings in a parsed config document.  Returns true when
+// the document changed.  Each migrated key logs one line and is removed.
+bool migrate_legacy_config_yaml(YAML::Node& root);
+
+// Migrate legacy Metal settings in a config string.  Returns the input
+// unchanged when it holds no legacy key.
+std::string migrate_legacy_config_string(std::string_view value);
+
 struct cfg_root : cfg::node
 {
+	bool from_string(std::string_view value, bool dynamic = false) override;
+
 	struct node_core : cfg::node
 	{
 		node_core(cfg::node* _this) : cfg::node(_this, "Core") {}
@@ -199,7 +214,6 @@ struct cfg_root : cfg::node
 		cfg::_int<2, 3> metal_frames_in_flight{ this, "Metal Frames In Flight", 3 };
 		cfg::uint<64, 65536> metal_interpreter_step_limit{ this, "Metal Interpreter Step Limit", 4096 };
 		cfg::_bool metal_layer_opaque{ this, "Metal Opaque Present Layer", true };
-		cfg::uint<0, 0x7FFFFFFF> metal_disable_workarounds{ this, "Metal Disable Workarounds", 0 };
 		cfg::uint<0, 4096> metal_upload_ring_cap_mb{ this, "Metal Upload Ring Cap (MB)", 0 };
 		cfg::uint<0, 4096> metal_upload_ring_presize_mb{ this, "Metal Upload Ring Pre-size (MB)", 0 };
 		cfg::_bool disable_async_host_memory_manager{ this, "Disable Asynchronous Memory Manager", false, true };

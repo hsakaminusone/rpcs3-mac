@@ -657,6 +657,11 @@ namespace rsx
 
 		atomic_t<u64> m_cache_update_tag = {0};
 
+		// Frame count since the last host page policy decay.  Only backends
+		// with page-aligned protection use the policy table.
+		static constexpr u32 protection_policy_decay_interval = 600;
+		u32 m_protection_policy_frames = 0;
+
 		address_range32 read_only_range;
 		address_range32 no_access_range;
 
@@ -715,6 +720,30 @@ namespace rsx
 		virtual bool is_depth_texture(u32, u32) = 0;
 		virtual void on_section_destroyed(section_storage_type& /*section*/)
 		{}
+
+		// Caller holds m_cache_mutex for writing.
+		void release_protection(const address_range32& range, const section_storage_type* self)
+		{
+			address_range_vector32 to_rw, to_ro;
+
+			plan_released_protection(range, self, [&](auto&& visit)
+			{
+				for (auto it = m_storage.range_begin(range, locked_range, true); it != m_storage.range_end(); ++it)
+				{
+					visit(*it);
+				}
+			}, to_rw, to_ro);
+
+			for (const auto& r : to_rw)
+			{
+				if (r.valid()) rsx::memory_protect(r, utils::protection::rw);
+			}
+
+			for (const auto& r : to_ro)
+			{
+				if (r.valid()) rsx::memory_protect(r, utils::protection::ro);
+			}
+		}
 
 
 	protected:
@@ -1588,7 +1617,7 @@ namespace rsx
 			{
 				// NOTE: Src address already takes into account the flipped nature of the overlap!
 				const u32 lookup_mask = rsx::texture_upload_context::blit_engine_src | rsx::texture_upload_context::shader_read;
-				auto overlapping_surfaces = cache->find_texture_from_range<false>(address_range32::start_length(src_address, src_payload_length), src.pitch, lookup_mask);
+				auto overlapping_surfaces = cache->find_texture_from_range_unlocked<false>(address_range32::start_length(src_address, src_payload_length), src.pitch, lookup_mask);
 				auto old_src_area = src_area;
 
 				for (const auto& surface : overlapping_surfaces)
@@ -1890,8 +1919,17 @@ namespace rsx
 			on_frame_end();
 
 			// Nuke the permanent storage pool
-			m_storage.clear();
+			{
+				std::lock_guard lock(m_cache_mutex);
+				m_storage.clear();
+			}
 			m_predictor.clear();
+
+			if constexpr (traits::requires_page_aligned_protection)
+			{
+				m_protection_policy_frames = 0;
+				reset_host_page_policy();
+			}
 		}
 
 		// Return whether anything was destroyed, so the caller invalidates the
@@ -1910,11 +1948,32 @@ namespace rsx
 			m_predictor.on_frame_end();
 			reset_frame_statistics();
 
+			if constexpr (traits::requires_page_aligned_protection)
+			{
+				if (++m_protection_policy_frames >= protection_policy_decay_interval)
+				{
+					m_protection_policy_frames = 0;
+					std::lock_guard lock(m_cache_mutex);
+					decay_host_page_policy([this](const address_range32& page_range)
+					{
+						return m_storage.range_begin(page_range, full_range) != m_storage.range_end();
+					});
+				}
+			}
+
 			return m_storage.memory_in_use() != before;
 		}
 
 		template <bool check_unlocked = false>
 		rsx::simple_array<section_storage_type*> find_texture_from_range(const address_range32 &test_range, u32 required_pitch = 0, u32 context_mask = 0xFF)
+		{
+			std::lock_guard lock(m_cache_mutex);
+			return find_texture_from_range_unlocked<check_unlocked>(test_range, required_pitch, context_mask);
+		}
+
+		// Caller holds m_cache_mutex for writing.
+		template <bool check_unlocked = false>
+		rsx::simple_array<section_storage_type*> find_texture_from_range_unlocked(const address_range32 &test_range, u32 required_pitch = 0, u32 context_mask = 0xFF)
 		{
 			rsx::simple_array<section_storage_type*> results;
 
@@ -1943,6 +2002,14 @@ namespace rsx
 
 		template <bool check_unlocked = false>
 		section_storage_type *find_texture_from_dimensions(u32 rsx_address, u32 format, u16 width = 0, u16 height = 0, u16 depth = 0, u16 mipmaps = 0)
+		{
+			std::lock_guard lock(m_cache_mutex);
+			return find_texture_from_dimensions_unlocked<check_unlocked>(rsx_address, format, width, height, depth, mipmaps);
+		}
+
+		// Caller holds m_cache_mutex for writing.
+		template <bool check_unlocked = false>
+		section_storage_type *find_texture_from_dimensions_unlocked(u32 rsx_address, u32 format, u16 width = 0, u16 height = 0, u16 depth = 0, u16 mipmaps = 0)
 		{
 			auto &block = m_storage.block_for(rsx_address);
 			for (auto &tex : block)
@@ -2096,6 +2163,8 @@ namespace rsx
 		template <typename ...Args>
 		void discard_framebuffer_memory_region(commandbuffer_type& /*cmd*/, const address_range32& rsx_range, Args&&... /*extras*/)
 		{
+			std::lock_guard lock(m_cache_mutex);
+
 			auto* region_ptr = find_cached_texture(rsx_range, { .gcm_format = RSX_GCM_FORMAT_IGNORED }, false, false, false);
 			if (region_ptr && region_ptr->is_locked() && region_ptr->get_context() == texture_upload_context::framebuffer_storage)
 			{
@@ -2586,7 +2655,7 @@ namespace rsx
 			if (options.is_compressed_format) [[likely]]
 			{
 				// Most mesh textures are stored as compressed to make the most of the limited memory
-				if (auto cached_texture = find_texture_from_dimensions(attr.address, attr.gcm_format, attr.width, attr.height, attr.depth))
+				if (auto cached_texture = find_texture_from_dimensions_unlocked(attr.address, attr.gcm_format, attr.width, attr.height, attr.depth))
 				{
 					return
 					{
@@ -2675,7 +2744,7 @@ namespace rsx
 
 			// Check shader_read storage. In a given scene, reads from local memory far outnumber reads from the surface cache
 			const u32 lookup_mask = rsx::texture_upload_context::shader_read | rsx::texture_upload_context::blit_engine_dst | rsx::texture_upload_context::blit_engine_src;
-			overlapping_locals = find_texture_from_range<true>(memory_range, attr.height > 1 ? attr.pitch : 0, lookup_mask & options.lookup_mask);
+			overlapping_locals = find_texture_from_range_unlocked<true>(memory_range, attr.height > 1 ? attr.pitch : 0, lookup_mask & options.lookup_mask);
 
 			// Search for exact match if possible
 			for (auto& cached_texture : overlapping_locals)
@@ -3249,6 +3318,10 @@ namespace rsx
 			const auto lookup_range = utils::address_range32::start_length(attributes.address, attributes.pitch * required_surface_height);
 			reader_lock lock(m_cache_mutex);
 
+			// Lookups below validate and may release page protection, which
+			// updates shared host-page state.
+			lock.upgrade();
+
 			auto result = fast_texture_search(cmd, attributes, scale, tex.decoded_remap(),
 				options, lookup_range, extended_dimension, m_rtts,
 				std::forward<Args>(extras)...);
@@ -3658,6 +3731,10 @@ namespace rsx
 
 			reader_lock lock(m_cache_mutex);
 
+			// Blit lookups below validate sections and may release page
+			// protection, which updates shared host-page state.
+			lock.upgrade();
+
 			if (dst_is_render_target)
 			{
 				// Destination dimensions are relaxed (true)
@@ -3674,7 +3751,7 @@ namespace rsx
 			{
 				// Check for any available DMA region that will fit this one and attach to it.
 				// NOTE: Everything else (2D blit destinations) is created as a render target further below.
-				auto overlapping_surfaces = find_texture_from_range(dst_range, dst.pitch, texture_upload_context::dma);
+				auto overlapping_surfaces = find_texture_from_range_unlocked(dst_range, dst.pitch, texture_upload_context::dma);
 				for (const auto &surface : overlapping_surfaces)
 				{
 					if (!surface->is_locked())

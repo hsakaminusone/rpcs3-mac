@@ -3,7 +3,6 @@
 #ifdef RSX_ENABLE_METAL4
 
 #include "MTLArgumentBinds.h"
-#include "MTLWorkarounds.h"
 
 #include "Emu/system_config.h"
 
@@ -42,7 +41,7 @@ namespace mtl
 		case metal_math_mode::fast: return MTL::MathModeFast;
 		case metal_math_mode::safe: return MTL::MathModeSafe;
 		case metal_math_mode::relaxed:
-		default: return workaround_enabled(workaround::relaxed_math) ? MTL::MathModeRelaxed : MTL::MathModeSafe;
+		default: return MTL::MathModeRelaxed;
 		}
 	}
 	namespace

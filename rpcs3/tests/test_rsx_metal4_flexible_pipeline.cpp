@@ -175,7 +175,7 @@ TEST(MTLFlexiblePipelineCache, DisabledCacheAndPackingFragmentsKeepTheFullCompil
 	EXPECT_FALSE(mtl::uses_flexible_pipeline(fragment, &cache));
 }
 
-TEST(MTLFlexiblePipelineCache, ConcurrentRequestsBuildOneBodyAndLatchFailure)
+TEST(MTLFlexiblePipelineCache, ConcurrentRequestsRetryFailureAndThenCapAttempts)
 {
 	mtl::flexible_pipeline_cache cache;
 	const mtl::pipeline_body_key key = mtl::make_pipeline_body_key(1, 2, body_properties());
@@ -199,12 +199,71 @@ TEST(MTLFlexiblePipelineCache, ConcurrentRequestsBuildOneBodyAndLatchFailure)
 		thread.join();
 	}
 
-	EXPECT_EQ(builds.load(), 1u);
+	EXPECT_EQ(builds.load(), 3u);
 	EXPECT_EQ(cache.get_or_build(key, build), nullptr);
-	EXPECT_EQ(builds.load(), 1u);
+	EXPECT_EQ(builds.load(), 3u);
 
 	const mtl::flexible_pipeline_cache::stats state = cache.snapshot();
-	EXPECT_EQ(state.unspecialized_builds, 1u);
+	EXPECT_EQ(state.unspecialized_builds, 3u);
+}
+
+TEST(MTLFlexiblePipelineCache, TierTwoQueueOrdersByPriorityAndPausesForFirstUse)
+{
+	mtl::flexible_pipeline_cache cache;
+	std::atomic<bool> paused{true};
+	cache.set_first_use_gate([&paused] { return paused.load(std::memory_order_acquire); });
+
+	std::mutex order_mutex;
+	std::vector<u32> order;
+	const auto make_key = [](u32 vertex_id)
+	{
+		mtl::pipeline_full_key key;
+		key.vertex_id = vertex_id;
+		key.fragment_id = 99;
+		key.properties = body_properties();
+		return key;
+	};
+
+	for (u32 id = 1; id <= 3; ++id)
+	{
+		EXPECT_TRUE(cache.queue_full_compile(make_key(id), id, [&order, &order_mutex, id]() -> MTL::RenderPipelineState*
+		{
+			std::lock_guard lock(order_mutex);
+			order.push_back(id);
+			return nullptr;
+		}));
+	}
+
+	// A duplicate key is rejected while it is queued or ready.
+	EXPECT_FALSE(cache.queue_full_compile(make_key(2), 10, []() -> MTL::RenderPipelineState* { return nullptr; }));
+	EXPECT_TRUE(cache.has_full_state(make_key(2)));
+
+	// Paused for first use: no task may run yet.
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	{
+		std::lock_guard lock(order_mutex);
+		EXPECT_TRUE(order.empty());
+	}
+
+	paused.store(false, std::memory_order_release);
+
+	for (int i = 0; i < 200 && !cache.tier2_idle(); ++i)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+
+	EXPECT_TRUE(cache.tier2_idle());
+	{
+		std::lock_guard lock(order_mutex);
+		ASSERT_EQ(order.size(), 3u);
+		EXPECT_EQ(order[0], 3u);
+		EXPECT_EQ(order[1], 2u);
+		EXPECT_EQ(order[2], 1u);
+	}
+
+	const mtl::flexible_pipeline_cache::stats state = cache.snapshot();
+	EXPECT_EQ(state.tier2_queued, 3u);
+	EXPECT_EQ(state.tier2_completed, 3u);
 }
 
 TEST(MTLFlexiblePipelineCache, CountersTrackTheTwoLevels)

@@ -648,17 +648,9 @@ namespace mtl
 		const u64 src_bytes = static_cast<u64>(request.count) * request.src_stride;
 		const u64 dst_bytes = static_cast<u64>(request.count) * request.dst_stride;
 
-		u32 src_offset = 0;
-		MTL::Buffer* src = m_resources->guest_buffer_for(request.address, src_bytes, src_offset);
-
-		if (!src)
-		{
-			return false;
-		}
-
-		// Both ranges are guest-derived, so each is clamped to the buffer
-		// that actually backs it before the dispatch is encoded.
-		if (src_offset >= src->length() || src_bytes > src->length() - src_offset)
+		// The source is copied on the CPU below, so the guest range only has to
+		// be readable and inside the guest address space.  It needs no import.
+		if (src_bytes > u32{umax} || !vm::check_addr(request.address, vm::page_readable, static_cast<u32>(src_bytes)))
 		{
 			return false;
 		}
@@ -690,8 +682,7 @@ namespace mtl
 		// record time.  Copy the guest range into the upload ring now and
 		// bind the copy, so a guest rewrite between recording and execution
 		// cannot make the kernel convert different indices than the bounds
-		// describe.  The range was clamped above, so the copy stays inside
-		// the backing that validation accepted.
+		// describe.  The address check above covers the copied range.
 		const upload_allocation src_block = alloc_upload(src_bytes, 16);
 
 		if (!src_block.data)
@@ -2636,6 +2627,14 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 	// the allocator is not.
 	void command_recorder::release_slot(frame_slot& slot)
 	{
+		if (slot.timestamp_heap)
+		{
+			slot.timestamp_heap->release();
+			slot.timestamp_heap = nullptr;
+		}
+
+		slot.timestamp_count = 0;
+
 		if (slot.upload_buffer)
 		{
 			m_resources->defer_release(slot.upload_buffer);
@@ -3539,6 +3538,8 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		// new frame: the surface reuse test needs the value the GPU has reached,
 		// not the one the slot is about to record.
 		const u64 signaled = m_completion_event ? m_completion_event->signaledValue() : 0;
+		m_timestamp_pass = ~0u;
+		m_last_boundary_cause = boundary_cause::other;
 		// A frame boundary retires every resource, so the segment's store
 		// elisions do not carry across it.
 		m_pass_graph.begin_segment();
@@ -4009,6 +4010,12 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return false;
 		}
 
+		// The slot is idle, so the GPU has finished every pass whose timestamps
+		// this slot's heap holds.  Resolve them on the CPU before the heap is
+		// reused for the next frame.
+		read_slot_timestamps(slot);
+		m_timestamp_pass = ~0u;
+		m_last_boundary_cause = boundary_cause::other;
 		slot.allocator->reset();
 		slot.buffer_index = 0;
 		slot.buffer_open = false;
@@ -4161,6 +4168,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 	u64 command_recorder::commit_readback_copy()
 	{
+		m_last_boundary_cause = boundary_cause::readback;
 		// The copy is the boundary.  `commit_open_buffer` closes the compute
 		// encoder the copy used and ends the buffer, so the value names a unit
 		// that contains the copy and nothing this frame encodes afterwards.  The
@@ -4227,6 +4235,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "recorder/readback wait");
+		m_last_boundary_cause = boundary_cause::readback;
 
 		// A readback must observe the copy it encoded.  The commit ends the open
 		// buffer and returns the value the queue will signal; earlier chunks of
@@ -4464,8 +4473,11 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return nullptr;
 		}
 
+		begin_pass_timestamp();
+
 		MTL4::RenderCommandEncoder* encoder =
 			m_slots[m_slot].buffers[m_slots[m_slot].buffer_index - 1]->renderCommandEncoder(descriptor, options);
+		m_last_boundary_cause = boundary_cause::other;
 		m_encoder = encoder;
 		++m_encoder_generation;
 		++m_pass_serial;
@@ -4772,6 +4784,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			return nullptr;
 		}
 
+		m_last_boundary_cause = boundary_cause::upload;
 		close_encoder();
 
 		MTL4::ComputeCommandEncoder* encoder = m_slots[m_slot].buffers[m_slots[m_slot].buffer_index - 1]->computeCommandEncoder();
@@ -5370,6 +5383,143 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		return true;
 	}
 
+	bool command_recorder::ensure_timestamp_heap(frame_slot& slot)
+	{
+		if (slot.timestamp_heap)
+		{
+			return true;
+		}
+
+		if (!m_device)
+		{
+			return false;
+		}
+
+		MTL4::CounterHeapDescriptor* descriptor = MTL4::CounterHeapDescriptor::alloc()->init();
+		descriptor->setType(MTL4::CounterHeapTypeTimestamp);
+		descriptor->setCount(timestamp_capacity);
+		slot.timestamp_heap = m_device->newCounterHeap(descriptor, nullptr);
+		descriptor->release();
+
+		if (!slot.timestamp_heap)
+		{
+			rsx_log.warning("Metal 4: the per-pass timestamp heap could not be created");
+			return false;
+		}
+
+		return true;
+	}
+
+	void command_recorder::begin_pass_timestamp()
+	{
+		m_timestamp_pass = ~0u;
+
+		if (!diagnostics_enabled())
+		{
+			return;
+		}
+
+		frame_slot& slot = m_slots[m_slot];
+
+		if (slot.timestamp_count + 2 > timestamp_capacity)
+		{
+			return;
+		}
+
+		if (!ensure_timestamp_heap(slot))
+		{
+			return;
+		}
+
+		if (!slot.buffer_open || !slot.buffer_index)
+		{
+			return;
+		}
+
+		MTL4::CommandBuffer* buffer = slot.buffers[slot.buffer_index - 1];
+
+		if (buffer)
+		{
+			buffer->writeTimestampIntoHeap(slot.timestamp_heap, slot.timestamp_count);
+			m_timestamp_pass = slot.timestamp_count;
+			slot.timestamp_count += 2;
+		}
+	}
+
+	void command_recorder::end_pass_timestamp()
+	{
+		if (m_timestamp_pass == ~0u)
+		{
+			return;
+		}
+
+		const u32 index = m_timestamp_pass;
+		m_timestamp_pass = ~0u;
+
+		frame_slot& slot = m_slots[m_slot];
+
+		if (!slot.timestamp_heap || !slot.buffer_open || !slot.buffer_index)
+		{
+			return;
+		}
+
+		MTL4::CommandBuffer* buffer = slot.buffers[slot.buffer_index - 1];
+
+		if (buffer)
+		{
+			buffer->writeTimestampIntoHeap(slot.timestamp_heap, index + 1);
+		}
+	}
+
+	void command_recorder::read_slot_timestamps(frame_slot& slot)
+	{
+		const u32 count = slot.timestamp_count & ~1u;
+		slot.timestamp_count = 0;
+
+		if (!slot.timestamp_heap || count < 2 || !m_device)
+		{
+			return;
+		}
+
+		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+		slot.timestamp_heap->invalidateCounterRange(NS::Range::Make(0, count));
+		NS::Data* data = slot.timestamp_heap->resolveCounterRange(NS::Range::Make(0, count));
+
+		if (data)
+		{
+			const u32 available = std::min<u32>(count, static_cast<u32>(data->length() / sizeof(MTL4::TimestampHeapEntry)));
+			const auto* entries = static_cast<const MTL4::TimestampHeapEntry*>(data->bytes());
+
+			if (entries)
+			{
+				const f64 frequency = static_cast<f64>(m_device->queryTimestampFrequency());
+				u64 elapsed = 0;
+				u32 samples = 0;
+
+				for (u32 index = 0; index + 1 < available; index += 2)
+				{
+					const u64 start = entries[index].timestamp;
+					const u64 end = entries[index + 1].timestamp;
+
+					if (end > start)
+					{
+						elapsed += end - start;
+						++samples;
+					}
+				}
+
+				if (samples && frequency > 0.0)
+				{
+					stats::get().gpu_pass_time_ns.fetch_add(
+						static_cast<u64>(static_cast<f64>(elapsed) * 1e9 / frequency), std::memory_order_relaxed);
+					stats::get().gpu_pass_samples.fetch_add(samples, std::memory_order_relaxed);
+				}
+			}
+		}
+
+		pool->release();
+	}
+
 	void command_recorder::close_encoder(const pass_graph::pass_use* next_pass)
 	{
 		// TODO(excise): level 1; block timer.
@@ -5470,6 +5620,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			}
 
 			m_encoder->endEncoding();
+			end_pass_timestamp();
 			m_encoder = nullptr;
 			++m_encoder_generation;
 		}
@@ -5883,7 +6034,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 		{
 			rsx_log.error("Metal 4: %s recorder dropped more than %u fault records in one overflow; forcing recovery", m_debug_name,
 				overflow_record::max_faults);
-			m_queue_fault.store(queue_fault::ignored, std::memory_order_release);
+			raise_queue_fault(queue_fault::ignored);
 		}
 
 		// Successful records dropped by the same overflow owe only their
@@ -5943,8 +6094,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 					note_dropped(completion);
 
 					// Never downgrade a pending hang or ignored fault to this one.
-					queue_fault none = queue_fault::none;
-					m_queue_fault.compare_exchange_strong(none, queue_fault::unsynchronised, std::memory_order_acq_rel);
+					raise_queue_fault(queue_fault::unsynchronised);
 
 					const u32 count = m_unsynchronised_commits.fetch_add(1, std::memory_order_acq_rel) + 1;
 
@@ -6023,8 +6173,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 					note_dropped(completion);
 
 					// Never downgrade a pending hang or ignored fault to this one.
-					queue_fault none = queue_fault::none;
-					m_queue_fault.compare_exchange_strong(none, queue_fault::unsynchronised, std::memory_order_acq_rel);
+					raise_queue_fault(queue_fault::unsynchronised);
 
 					const u32 count = m_unsynchronised_commits.fetch_add(1, std::memory_order_acq_rel) + 1;
 
@@ -6195,7 +6344,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 
 				note_dropped(completion);
 				advance_completion(completion);
-				m_queue_fault.store(repeated ? queue_fault::ignored : queue_fault::hang, std::memory_order_release);
+				raise_queue_fault(repeated ? queue_fault::ignored : queue_fault::hang);
 				rsx_log.error("%s", reason.c_str());
 				break;
 			}
@@ -6210,7 +6359,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 			case gpu_fault::ignored:
 				note_dropped(completion);
 				advance_completion(completion);
-				m_queue_fault.store(queue_fault::ignored, std::memory_order_release);
+				raise_queue_fault(queue_fault::ignored);
 				rsx_log.error("%s", reason.c_str());
 				break;
 			case gpu_fault::access_revoked:
@@ -6224,7 +6373,7 @@ fragment rsx_unresolve_depth_stencil_output rsx_unresolve_depth_stencil(
 				// waiter behind, so it takes the recoverable path.
 				note_dropped(completion);
 				advance_completion(completion);
-				m_queue_fault.store(queue_fault::ignored, std::memory_order_release);
+				raise_queue_fault(queue_fault::ignored);
 				rsx_log.error("%s", reason.c_str());
 				break;
 			}

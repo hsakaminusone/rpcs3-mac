@@ -76,6 +76,56 @@ namespace mtl
 			       input_content_height && input_content_width <= input_width && input_content_height <= input_height &&
 			       compute::valid_extent(output_width, output_height);
 		}
+
+		// A live resize and a dynamic-resolution title can offer a new extent
+		// every frame.  Creating a scaler for each one would cycle through the
+		// whole cache, so a scaler is used only after the input and output extent
+		// have stayed the same for about this many frames.  Until then the
+		// compose filter runs.  The key is the cached scaler key, which includes
+		// the input extent: dynamic-resolution content inside a fixed input image
+		// keeps the same scaler.
+		inline constexpr u32 stable_frames_required = 10;
+
+		class extent_stability
+		{
+		public:
+			// Feed one frame's key.  Returns true once the key has matched for
+			// stable_frames_required consecutive frames.
+			bool observe(const scaler_key& key) noexcept
+			{
+				if (!m_has_key || !(m_key == key))
+				{
+					m_key = key;
+					m_has_key = true;
+					m_frames = 1;
+					return false;
+				}
+
+				if (m_frames < stable_frames_required)
+				{
+					++m_frames;
+				}
+
+				return m_frames >= stable_frames_required;
+			}
+
+			void reset() noexcept
+			{
+				m_key = {};
+				m_has_key = false;
+				m_frames = 0;
+			}
+
+			u32 frames() const noexcept
+			{
+				return m_frames;
+			}
+
+		private:
+			scaler_key m_key{};
+			u32 m_frames = 0;
+			bool m_has_key = false;
+		};
 	} // namespace metalfx
 
 	// MetalFX spatial upscaling of the presented image, corresponding to the
@@ -125,6 +175,7 @@ namespace mtl
 		std::vector<scaler_entry> m_scalers;
 		std::vector<retired_scaler> m_retired;
 		u64 m_use_serial = 0;
+		metalfx::extent_stability m_stability;
 
 		MTL::Texture* m_output = nullptr;
 		u32 m_output_format = 0;

@@ -1,6 +1,7 @@
 #include "util/types.hpp"
 #include "util/sysinfo.hpp"
 #include "JIT.h"
+#include "jit_region.h"
 #include "StrFmt.h"
 #include "File.h"
 #include "util/logs.hpp"
@@ -117,28 +118,24 @@ void jit_announce(uptr func, usz size, std::string_view name)
 	}
 }
 
-static u8* get_jit_memory(bool reset = false)
+static u8* get_jit_memory()
 {
-	// Reserve 2G memory (magic static)
-	auto reserve = [](void* prev) -> void*
+	// The 2 GiB runtime block comes from the process's one MAP_JIT region
+	// (C7-1).  finalize() resets the allocation counters in place; the block is
+	// never unmapped, because a second MAP_JIT reservation is not allowed on a
+	// hardened runtime.
+	static u8* s_memory2 = []() -> u8*
 	{
-		void* ptr = FN(x ? x : utils::memory_reserve(0x80000000, true))(utils::memory_reserve(0x80000000, prev, false, true));
+		u8* ptr = jit_region::reserve_block(jit_region::runtime_bytes);
+		ensure(ptr);
 #ifdef CAN_OVERCOMMIT
 		utils::memory_commit(ptr, 0x80000000);
 		utils::memory_protect(ptr, 0x40000000, utils::protection::wx);
 #endif
 		return ptr;
-	};
+	}();
 
-	static void* s_memory2 = reserve(nullptr);
-
-	if (reset)
-	{
-		utils::memory_release(s_memory2, 0x80000000);
-		s_memory2 = reserve(s_memory2);
-	}
-
-	return static_cast<u8*>(s_memory2);
+	return s_memory2;
 }
 
 // Allocation counters (1G code, 1G data subranges)
@@ -329,9 +326,8 @@ void jit_runtime::finalize() noexcept
 	// the only owner of the toggle.
 	jit_write_guard write_guard;
 
-	// Reset JIT memory
-	get_jit_memory(true);
-
+	// Reset the allocators in place.  The shared MAP_JIT reservation stays
+	// mapped; the snapshot is written over the old bytes.
 	s_code_pos = 0;
 	s_data_pos = 0;
 
@@ -352,7 +348,7 @@ jit_runtime_base& asmjit::get_global_runtime()
 	{
 		custom_runtime() noexcept
 		{
-			ensure(m_pos.raw() = static_cast<uchar*>(utils::memory_reserve(size, true)));
+			ensure(m_pos.raw() = static_cast<uchar*>(jit_region::reserve_block(jit_region::global_runtime_bytes)));
 
 			// Initialize "end" pointer
 			m_max = m_pos + size;

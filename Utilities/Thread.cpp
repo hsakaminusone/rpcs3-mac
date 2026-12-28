@@ -1375,11 +1375,12 @@ a64_mem_info_t decode_a64_mem_inst(u32 inst)
 		}
 	}
 
-	// Scalar load/store unscaled immediate (LDUR/STUR)
+	// LDUR/STUR and LDR/STR (register) share the size and opc fields, and the
+	// address comes from the fault, so the offset itself is not needed.
 	// size[31:30]
 	// V[26]
 	// opc[23:22]
-	if ((inst & 0x3B200C00u) == 0x38000000u)
+	if ((inst & 0x3B200C00u) == 0x38000000u || (inst & 0x3B200C00u) == 0x38200800u)
 	{
 		const u32 size = (inst >> 30) & 3;
 		const u32 opc  = (inst >> 22) & 3;

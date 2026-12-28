@@ -91,6 +91,8 @@ target_sources(rpcs3_emu PRIVATE
     ../../Utilities/File.cpp
     ../../Utilities/JITASM.cpp
     ../../Utilities/JITLLVM.cpp
+    ../../Utilities/jit_region.cpp
+    ../../Utilities/page_protection_table.cpp
     ../../Utilities/LUrlParser.cpp
     ../../Utilities/mutex.cpp
     ../../Utilities/rXml.cpp
@@ -143,6 +145,8 @@ rpcs3_fingerprint(PPU_TRANSLATOR_FP
     ${CMAKE_CURRENT_SOURCE_DIR}/Cell/PPUTranslator.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CPU/CPUTranslator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/CPU/CPUTranslator.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CPU/Backends/AArch64/AArch64JIT.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/CPU/Backends/AArch64/AArch64JIT.h
 )
 
 file(GLOB MTL_GENERATOR_GLSL

@@ -47,6 +47,18 @@ namespace mtl
 		// all require a new descriptor.
 		bool can_absorb() const;
 
+		// Why a new pass does not match the pass that was open.  Used only for the
+		// pass-break counters; the decision itself is can_absorb().
+		enum class pass_break_reason : u8
+		{
+			none,
+			color_subset,
+			new_target,
+			depth,
+		};
+
+		pass_break_reason break_reason() const;
+
 		// Forget the open pass.  Called whenever the bound set is rebuilt.
 		void reset();
 

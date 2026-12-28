@@ -11,6 +11,7 @@
 #include "Emu/RSX/Core/RSXReservationLock.hpp"
 #include "Crypto/sha1.h"
 #include "Utilities/JIT.h"
+#include "Utilities/aarch64_jit_cc.h"
 
 #include "SPUThread.h"
 #include "SPUAnalyser.h"
@@ -297,7 +298,7 @@ class spu_llvm_recompiler : public spu_recompiler_base, public cpu_translator
 		result->addParamAttr(thread_arg, llvm::Attribute::NoAlias);
 		result->addParamAttr(ls_arg, llvm::Attribute::NoAlias);
 #if 1
-		result->setCallingConv(llvm::CallingConv::GHC);
+		result->setCallingConv(aarch64_jit_cc::llvm_convention);
 #endif
 
 		empl.first->second.chunk = result;
@@ -306,8 +307,24 @@ class spu_llvm_recompiler : public spu_recompiler_base, public cpu_translator
 		{
 			// Find good real function
 			const auto ffound = m_funcs.find(addr);
+			bool good = ffound != m_funcs.end() && ffound->second.good;
 
-			if (ffound != m_funcs.end() && ffound->second.good)
+#ifdef ARCH_ARM64
+			// The GHC calling convention does not save the link register, so a
+			// function that returns cannot be called as a real function here.
+			if (good)
+			{
+				static const bool logged = []()
+				{
+					spu_log.warning("SPU Giga mode real functions are disabled on ARM64");
+					return true;
+				}();
+				static_cast<void>(logged);
+				good = false;
+			}
+#endif
+
+			if (good)
 			{
 				// Real functions also receive $SP and $3 by value.
 				const auto func_type = spu_function_type<u32[4], u32, u32[4], u32[4]>();
@@ -319,7 +336,7 @@ class spu_llvm_recompiler : public spu_recompiler_base, public cpu_translator
 				fn->addParamAttr(thread_arg, llvm::Attribute::NoAlias);
 				fn->addParamAttr(ls_arg, llvm::Attribute::NoAlias);
 #if 1
-				fn->setCallingConv(llvm::CallingConv::GHC);
+				fn->setCallingConv(aarch64_jit_cc::llvm_convention);
 #endif
 				empl.first->second.fn = fn;
 			}
@@ -1681,29 +1698,6 @@ public:
 
 			// Initialize transform passes
 			clear_transforms();
-#ifdef ARCH_ARM64
-			{
-				auto should_exclude_function = [](std::string_view fn_name)
-				{
-					return fn_name.starts_with("spu_") || fn_name.starts_with("tr_");
-				};
-
-				aarch64::GHC_frame_preservation_pass::config_t config =
-				{
-					.debug_info = false,         // Set to "true" to insert debug frames on x27
-					.use_stack_frames = false,   // We don't need this since the SPU GW allocates global scratch on the stack
-					.hypervisor_context_offset = ::offset32(&spu_thread::hv_ctx),
-					.exclusion_callback = should_exclude_function,
-					.base_register_lookup = {}   // Unused, always x19 on SPU
-				};
-
-				// Create transform pass
-				std::unique_ptr<translator_pass> ghc_fixup_pass = std::make_unique<aarch64::GHC_frame_preservation_pass>(config);
-
-				// Register it
-				register_transform_pass(ghc_fixup_pass);
-			}
-#endif
 		}
 
 		reset_transforms();
@@ -1865,7 +1859,7 @@ public:
 		// Add entry function (contains only state/code check)
 		const auto main_func = llvm::cast<llvm::Function>(m_module->getOrInsertFunction(m_hash, spu_function_type<void, u64>()).getCallee());
 		const auto patch_addr = main_func->getArg(pc_arg);
-		main_func->setCallingConv(CallingConv::GHC);
+		main_func->setCallingConv(aarch64_jit_cc::llvm_convention);
 		set_function(main_func);
 
 		init_luts();
@@ -2749,10 +2743,10 @@ public:
 			const auto pbfail = spu_ptr(&spu_thread::block_failure);
 			m_ir->CreateStore(m_ir->CreateAdd(m_ir->CreateLoad(get_type<u64>(), pbfail), m_ir->getInt64(1)), pbfail);
 			auto dispatch = m_module->getOrInsertFunction("spu_dispatch", main_func->getFunctionType());
-			llvm::cast<Function>(dispatch.getCallee())->setCallingConv(CallingConv::GHC);
+			llvm::cast<Function>(dispatch.getCallee())->setCallingConv(aarch64_jit_cc::llvm_convention);
 			m_engine->updateGlobalMapping("spu_dispatch", reinterpret_cast<u64>(spu_runtime::tr_dispatch));
 			const auto dispci = m_ir->CreateCall(dispatch, spu_call_args(patch_addr));
-			dispci->setCallingConv(CallingConv::GHC);
+			dispci->setCallingConv(aarch64_jit_cc::llvm_convention);
 			dispci->setTailCall();
 			m_ir->CreateRetVoid();
 		}
@@ -4363,12 +4357,6 @@ public:
 			fs::write_file(m_spurt->get_cache_path() + "spu-ir.log", fs::create + fs::write + fs::append, llvm_log);
 		}
 
-#if defined(ARCH_ARM64)
-		// Flush all cache lines after potentially writing executable code
-		asm("ISB");
-		asm("DSB ISH");
-#endif
-
 		if (auto& cache = g_fxo->get<spu_cache>())
 		{
 			if (add_to_file)
@@ -4438,7 +4426,7 @@ public:
 
 		// Add return function
 		const auto ret_func = cast<Function>(_module->getOrInsertFunction("spu_ret", if_type).getCallee());
-		ret_func->setCallingConv(CallingConv::GHC);
+		ret_func->setCallingConv(aarch64_jit_cc::llvm_convention);
 		ret_func->setLinkage(GlobalValue::InternalLinkage);
 		m_ir->SetInsertPoint(BasicBlock::Create(m_context, "", ret_func));
 		m_thread = ret_func->getArg(1);
@@ -4478,7 +4466,7 @@ public:
 		// Decode (shift) and load function pointer
 		const auto first = m_ir->CreateLoad(get_type<u8*>(), m_ir->CreateGEP(get_type<u8*>(), m_interp_table, m_ir->CreateLShr(m_interp_op, 32u - m_interp_magn)));
 		const auto call0 = m_ir->CreateCall(if_type, first, {m_lsptr, m_thread, m_interp_pc, m_interp_op, m_interp_table, m_interp_7f0, m_interp_regs});
-		call0->setCallingConv(CallingConv::GHC);
+		call0->setCallingConv(aarch64_jit_cc::llvm_convention);
 		m_ir->CreateRetVoid();
 
 		// Create helper globals
@@ -4541,7 +4529,7 @@ public:
 					ifuncs[static_cast<usz>(itype)] = f;
 				}
 
-				f->setCallingConv(CallingConv::GHC);
+				f->setCallingConv(aarch64_jit_cc::llvm_convention);
 
 				m_function = f;
 				m_lsptr  = f->getArg(0);
@@ -4696,7 +4684,7 @@ public:
 
 							const auto arg3 = UndefValue::get(get_type<u32>());
 							const auto _ret = m_ir->CreateCall(if_type, fret, {m_lsptr, m_thread, m_interp_pc, arg3, m_interp_table, m_interp_7f0, m_interp_regs});
-							_ret->setCallingConv(CallingConv::GHC);
+							_ret->setCallingConv(aarch64_jit_cc::llvm_convention);
 							_ret->setTailCall();
 							m_ir->CreateRetVoid();
 						}
@@ -4720,7 +4708,7 @@ public:
 							}
 
 							const auto ncall = m_ir->CreateCall(if_type, next_if, {m_lsptr, m_thread, m_interp_pc, next_op, m_interp_table, m_interp_7f0, m_interp_regs});
-							ncall->setCallingConv(CallingConv::GHC);
+							ncall->setCallingConv(aarch64_jit_cc::llvm_convention);
 							ncall->setTailCall();
 							m_ir->CreateRetVoid();
 							m_ir->SetInsertPoint(_stop);

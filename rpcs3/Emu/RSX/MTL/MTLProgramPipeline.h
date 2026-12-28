@@ -259,10 +259,50 @@ namespace mtl
 	{
 		MTL::RenderPipelineState* state = nullptr;
 
+		// Tier two: the full compile that replaces the specialized state at the
+		// next frame start.  The RSX thread publishes it, draws read the current
+		// pointer atomically.  The old state is retired by the flexible cache.
+		std::atomic<MTL::RenderPipelineState*> tier2_state{nullptr};
+
+		MTL::RenderPipelineState* current_state() const noexcept
+		{
+			auto* full = tier2_state.load(std::memory_order_acquire);
+			return full ? full : state;
+		}
+
+		MTL::RenderPipelineState* install_tier2(MTL::RenderPipelineState* next) noexcept
+		{
+			return tier2_state.exchange(next, std::memory_order_acq_rel);
+		}
+
 		pipeline() = default;
 		~pipeline();
 		pipeline(const pipeline&) = delete;
 		pipeline& operator=(const pipeline&) = delete;
+	};
+
+	// The full key of one pipeline, used by the tier-two compile queue.
+	struct pipeline_full_key
+	{
+		u32 vertex_id = 0;
+		u32 fragment_id = 0;
+		pipeline_properties properties{};
+
+		bool operator==(const pipeline_full_key& other) const
+		{
+			return vertex_id == other.vertex_id && fragment_id == other.fragment_id && properties == other.properties;
+		}
+	};
+
+	struct pipeline_full_key_hash
+	{
+		usz operator()(const pipeline_full_key& key) const noexcept
+		{
+			usz hash = rpcs3::hash_struct<pipeline_properties>(key.properties);
+			hash ^= rpcs3::hash_base<u32>(key.vertex_id) + 0x9e3779b9u + (hash << 6) + (hash >> 2);
+			hash ^= rpcs3::hash_base<u32>(key.fragment_id) + 0x9e3779b9u + (hash << 6) + (hash >> 2);
+			return hash;
+		}
 	};
 
 	// The body-level half of the flexible pipeline cache.  One
@@ -279,6 +319,10 @@ namespace mtl
 			u64 specializations = 0;
 			u64 full_compiles = 0;
 			u64 fallbacks = 0;
+			u64 tier2_queued = 0;
+			u64 tier2_completed = 0;
+			u64 tier2_swaps = 0;
+			u64 specialized_draws_this_frame = 0;
 		};
 
 		flexible_pipeline_cache() = default;
@@ -297,16 +341,18 @@ namespace mtl
 			return m_enabled.load(std::memory_order_acquire);
 		}
 
-		// Return the body for `key`, compiling it through `build` only once.
-		// The returned state is owned by this cache and stays valid for its
-		// lifetime.  Null means the body could not be built (or its compile
-		// already failed), so the caller must fall back to a full pipeline.
+		// Return the body for `key`, compiling it through `build` while no state
+		// is fixed.  The returned state is owned by this cache and stays valid
+		// for its lifetime.  A null result is retried on the next request until
+		// three failures have been recorded, after which requests return null
+		// without compiling again and the caller falls back to a full pipeline.
 		MTL::RenderPipelineState* get_or_build(const pipeline_body_key& key, const std::function<MTL::RenderPipelineState*()>& build);
 
 		void note_specialization_failure(const pipeline_body_key& key, const char* message);
 		void note_specialized() noexcept
 		{
 			m_specializations.fetch_add(1, std::memory_order_relaxed);
+			m_frame_specializations.fetch_add(1, std::memory_order_relaxed);
 		}
 		void note_full_compile() noexcept
 		{
@@ -318,6 +364,41 @@ namespace mtl
 		}
 
 		stats snapshot() const noexcept;
+		u64 specializations() const noexcept
+		{
+			return m_specializations.load(std::memory_order_relaxed);
+		}
+
+		// Tier-two full compiles.  A successful specialization queues one
+		// background build.  The RSX thread calls take_ready_full() at frame
+		// start and installs each state into the matching pipeline with
+		// install_tier2().  A null gate means "not paused".
+		using full_build_fn = std::function<MTL::RenderPipelineState*()>;
+		using first_use_gate_fn = std::function<bool()>;
+
+		struct ready_full
+		{
+			pipeline_full_key key;
+			MTL::RenderPipelineState* state = nullptr;
+		};
+
+		void set_first_use_gate(first_use_gate_fn gate);
+		bool queue_full_compile(const pipeline_full_key& key, u64 priority, full_build_fn build);
+		bool has_full_state(const pipeline_full_key& key);
+		MTL::RenderPipelineState* take_full_state(const pipeline_full_key& key);
+		std::vector<ready_full> take_ready_full();
+		bool tier2_idle() const noexcept;
+
+		// Called at frame start and frame end on the RSX thread.  begin_frame
+		// releases retired states that are old enough and advances the frame;
+		// evict_idle_bodies releases bodies unused for 600 frames.
+		void begin_frame() noexcept;
+		void evict_idle_bodies();
+		void retire_state(MTL::RenderPipelineState* state);
+		void note_tier2_swap() noexcept
+		{
+			m_tier2_swaps.fetch_add(1, std::memory_order_relaxed);
+		}
 
 	private:
 		struct entry
@@ -325,7 +406,7 @@ namespace mtl
 			std::mutex mutex;
 			std::condition_variable ready;
 			bool building = false;
-			bool failed = false;
+			u8 failures = 0;
 			MTL::RenderPipelineState* state = nullptr;
 		};
 
@@ -337,6 +418,37 @@ namespace mtl
 		std::atomic<u64> m_specializations{0};
 		std::atomic<u64> m_full_compiles{0};
 		std::atomic<u64> m_fallbacks{0};
+
+		struct tier2_task
+		{
+			pipeline_full_key key;
+			u64 priority = 0;
+			u64 sequence = 0;
+			full_build_fn build;
+		};
+
+		void tier2_worker_main();
+
+		mutable std::mutex m_tier2_mutex;
+		std::condition_variable m_tier2_condition;
+		std::vector<tier2_task> m_tier2_queue;
+		std::vector<ready_full> m_tier2_ready;
+		std::unordered_map<pipeline_full_key, u8, pipeline_full_key_hash> m_tier2_keys;
+		std::thread m_tier2_worker;
+		bool m_tier2_started = false;
+		bool m_tier2_stop = false;
+		u64 m_tier2_sequence = 0;
+		std::atomic<u32> m_tier2_active{0};
+		std::atomic<u32> m_tier2_pending{0};
+		std::atomic<u64> m_tier2_queued{0};
+		std::atomic<u64> m_tier2_completed{0};
+		std::atomic<u64> m_tier2_swaps{0};
+		first_use_gate_fn m_first_use_gate;
+
+		std::atomic<u64> m_frame_specializations{0};
+		std::atomic<u64> m_frame_index{0};
+		std::unordered_map<pipeline_body_key, u64, pipeline_body_key_hash> m_body_last_use;
+		std::vector<std::pair<u64, MTL::RenderPipelineState*>> m_retired;
 	};
 
 	// Whether a link may use the body/output split.  A disabled cache (the

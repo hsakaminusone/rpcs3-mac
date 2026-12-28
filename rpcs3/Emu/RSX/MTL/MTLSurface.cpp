@@ -1,7 +1,6 @@
 #include "MTLSurface.h"
 #include "MTLInstrumentation.h"
 #include "MTLStats.h"
-#include "MTLWorkarounds.h"
 
 #ifdef RSX_ENABLE_METAL4
 
@@ -137,7 +136,7 @@ namespace mtl
 		// layer aborts creating an X32_Stencil8 view without it.
 		MTL::TextureUsage usage = MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead;
 
-		if (m_depth && rsx::is_depth_stencil_format(get_surface_depth_format()) && workaround_enabled(workaround::depth_pixel_format_view))
+		if (m_depth && rsx::is_depth_stencil_format(get_surface_depth_format()))
 		{
 			usage |= MTL::TextureUsagePixelFormatView;
 		}
@@ -168,7 +167,7 @@ namespace mtl
 				// for no benefit.
 				resolve_usage |= MTL::TextureUsageShaderWrite;
 			}
-			else if (rsx::is_depth_stencil_format(get_surface_depth_format()) && workaround_enabled(workaround::depth_pixel_format_view))
+			else if (rsx::is_depth_stencil_format(get_surface_depth_format()))
 			{
 				resolve_usage |= MTL::TextureUsagePixelFormatView;
 			}
@@ -1055,12 +1054,9 @@ namespace mtl
 			// into the planes with the kernel.  Decided before anything is
 			// encoded, so a refusal leaves the CPU decode below in charge of
 			// guest-order bytes it can still read.
-			u32 source_offset = base_addr;
-			MTL::Buffer* source =
-				(element_size && (guest_bytes % element_size) == 0 && cmd.can_decode_depth_upload() && cmd.can_swap_bytes(element_size)) ?
-					m_resources->guest_buffer_for(base_addr, guest_bytes, source_offset) :
-					nullptr;
-			const bool gpu_decode = source && (source_offset % element_size) == 0;
+			const u8* guest = m_resources->guest_contents_for(base_addr, guest_bytes);
+			const bool gpu_decode = guest && element_size && (guest_bytes % element_size) == 0 &&
+				cmd.can_decode_depth_upload() && cmd.can_swap_bytes(element_size);
 
 			if (gpu_decode)
 			{
@@ -1077,14 +1073,15 @@ namespace mtl
 					return false;
 				}
 
-				encoder->copyFromBuffer(source, source_offset, packed.buffer, packed.offset, guest_bytes);
+				// The guest may reuse this range as soon as RSX reports progress,
+				// which is before the GPU runs this encoder.  Snapshot it now.
+				std::memcpy(packed.data, guest, guest_bytes);
 
 				if (!cmd.swap_bytes(encoder, packed.buffer, packed.offset, guest_bytes, element_size))
 				{
-					// Decided above, so this is a refused edge after the fill:
-					// exchange on the CPU over the same bytes before the kernel
-					// reads them.
-					swap_guest_words(packed.data, guest_bytes, element_size);
+					// A refusal can arrive after the dispatch was encoded, so a CPU
+					// exchange here could swap the bytes twice.
+					return false;
 				}
 
 				if (!cmd.decode_depth_upload(encoder, packed.buffer, packed.offset, rsx_pitch, plane.buffer, plane.offset, plane_pitch,
@@ -1131,8 +1128,6 @@ namespace mtl
 					rsx_log.error("Metal 4: the depth background staging buffer could not be created");
 					return false;
 				}
-
-				const u8* guest = m_resources->guest_contents_for(base_addr, guest_bytes);
 
 				if (!guest)
 				{
@@ -1236,36 +1231,26 @@ namespace mtl
 					return false;
 				}
 
-				// The exchange path is chosen before the fill is encoded.  The
-				// GPU copy would otherwise be in flight when the CPU path discovered
-				// the kernel was unavailable and wrote the same bytes.  A range
-				// with no import (unmapped or not readable) takes the CPU path,
-				// which reports the failure the same way.
-				u32 source_offset = base_addr;
-				MTL::Buffer* source =
-					cmd.can_swap_bytes(element_size) ? m_resources->guest_buffer_for(base_addr, staging_size, source_offset) : nullptr;
+				const u8* guest = m_resources->guest_contents_for(base_addr, staging_size);
 
-				if (source)
+				if (!guest)
 				{
-					encoder->copyFromBuffer(source, source_offset, staging.buffer, staging.offset, staging_size);
-
-					if (!cmd.swap_bytes(encoder, staging.buffer, staging.offset, staging_size, element_size))
-					{
-						rsx_log.error("Metal 4: the surface background byte exchange was refused after the fill was encoded");
-						return false;
-					}
+					return false;
 				}
-				else
+
+				// The guest may reuse this range as soon as RSX reports progress,
+				// which is before the GPU runs this encoder.  Snapshot it now.
+				std::memcpy(staging.data, guest, staging_size);
+
+				if (!cmd.can_swap_bytes(element_size))
 				{
-					const u8* guest = m_resources->guest_contents_for(base_addr, staging_size);
-
-					if (!guest)
-					{
-						return false;
-					}
-
-					std::memcpy(staging.data, guest, staging_size);
 					swap_guest_words(staging.data, staging_size, element_size);
+				}
+				else if (!cmd.swap_bytes(encoder, staging.buffer, staging.offset, staging_size, element_size))
+				{
+					// The refusal can come after the dispatch was encoded, so a CPU
+					// swap here could exchange the bytes twice.
+					return false;
 				}
 
 				encoder->copyFromBuffer(staging.buffer, staging.offset, rsx_pitch, staging_size, MTL::Size::Make(target_w, target_h, 1),
@@ -1276,15 +1261,27 @@ namespace mtl
 				// The guest range resolves through its import (local memory
 				// through the window, main memory through a mapped range).
 				const u64 guest_size = static_cast<u64>(rsx_pitch) * target_h;
-				u32 source_offset = base_addr;
-				MTL::Buffer* source = m_resources->guest_buffer_for(base_addr, guest_size, source_offset);
+				const u8* guest = m_resources->guest_contents_for(base_addr, guest_size);
 
-				if (!source)
+				if (!guest)
 				{
 					return false;
 				}
 
-				encoder->copyFromBuffer(source, source_offset, rsx_pitch, guest_size, MTL::Size::Make(target_w, target_h, 1),
+				const command_recorder::upload_allocation staging =
+					cmd.alloc_upload(guest_size, 4, command_recorder::upload_tag::surface);
+
+				if (!staging.data)
+				{
+					rsx_log.error("Metal 4: the surface background staging buffer could not be created");
+					return false;
+				}
+
+				// The guest may reuse this range as soon as RSX reports progress,
+				// which is before the GPU runs this encoder.  Snapshot it now.
+				std::memcpy(staging.data, guest, guest_size);
+
+				encoder->copyFromBuffer(staging.buffer, staging.offset, rsx_pitch, guest_size, MTL::Size::Make(target_w, target_h, 1),
 					upload->value(), 0, 0, MTL::Origin::Make(0, 0, 0));
 			}
 		}

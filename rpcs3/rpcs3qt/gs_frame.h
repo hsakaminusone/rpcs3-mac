@@ -52,6 +52,8 @@ private:
 #ifdef __APPLE__
 	// The state a native fullscreen transition is heading to while it runs.
 	std::optional<bool> m_native_fullscreen_target;
+	u64 m_fullscreen_serial = 0;
+	void* m_native_fullscreen_observer = nullptr;
 #endif
 
 	std::shared_ptr<utils::video_encoder> m_video_encoder{};
@@ -118,6 +120,11 @@ private:
 	void load_gui_settings();
 	void set_fullscreen(bool fullscreen);
 	bool is_fullscreen_window() const;
+#ifdef __APPLE__
+	void observe_native_fullscreen();
+	void finish_native_fullscreen(bool fullscreen);
+	static void native_fullscreen_callback(void* context);
+#endif
 	void hide_on_close();
 	void toggle_recording();
 	void toggle_mouselock();

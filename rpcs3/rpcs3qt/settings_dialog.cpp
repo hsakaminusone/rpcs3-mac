@@ -1530,8 +1530,6 @@ settings_dialog::settings_dialog(std::shared_ptr<gui_settings> gui_settings, std
 	EnhanceCheckBox(emu_settings_type::MetalLayerOpaque, ui->metalLayerOpaque, tooltips.settings.metal_layer_opaque);
 	m_emu_settings->EnhanceSpinBox(ui->metalInterpreterStepLimit, emu_settings_type::MetalInterpreterStepLimit);
 	SubscribeTooltip(ui->metalInterpreterStepLimit, tooltips.settings.metal_interpreter_step_limit);
-	m_emu_settings->EnhanceSpinBox(ui->metalDisableWorkarounds, emu_settings_type::MetalDisableWorkarounds);
-	SubscribeTooltip(ui->metalDisableWorkarounds, tooltips.settings.metal_disable_workarounds);
 	m_emu_settings->EnhanceSpinBox(ui->metalUploadRingCap, emu_settings_type::MetalUploadRingCap, {}, tr(" MB"));
 	SubscribeTooltip(ui->metalUploadRingCap, tooltips.settings.metal_upload_ring_cap);
 	m_emu_settings->EnhanceSpinBox(ui->metalUploadRingPresize, emu_settings_type::MetalUploadRingPresize, {}, tr(" MB"));

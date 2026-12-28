@@ -12,7 +12,6 @@ static_assert((MTL_GENERATOR_FP[0] >= '0' && MTL_GENERATOR_FP[0] <= '9') || (MTL
 #include "MTLMemoryLedger.h"
 #include "MTLPipeline.h"
 #include "MTLShader.h"
-#include "MTLWorkarounds.h"
 #include "Emu/CacheFlavour.h"
 
 #include "Emu/Memory/vm.h"
@@ -77,16 +76,14 @@ namespace mtl
 
 	u32 msl_math_mode_id()
 	{
-		// The enum is the input; disabling the relaxed-math workaround maps
-		// relaxed to Safe.  The value is part of every archive and shader-cache
-		// key, so a settings experiment cannot load a binary built under another
-		// mode.
+		// The value is part of every archive and shader-cache key, so a settings
+		// change cannot load a binary built under another mode.
 		switch (g_cfg.video.metal_math_mode.get())
 		{
 		case metal_math_mode::fast: return 1;
 		case metal_math_mode::safe: return 2;
 		case metal_math_mode::relaxed:
-		default: return workaround_enabled(workaround::relaxed_math) ? 0 : 2;
+		default: return 0;
 		}
 	}
 
@@ -255,29 +252,6 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		return fmt::format("%s (%s, code %lld)", text, domain, static_cast<long long>(error->code()));
 	}
 
-	// The largest texture-buffer width the device accepts.  Metal exposes it as
-	// `maxTextureBufferWidth`; the vendored bindings predate that property, so
-	// the selector is resolved once.
-	static u64 max_texture_buffer_length(MTL::Device* device)
-	{
-		if (!device)
-		{
-			return 0;
-		}
-
-		static const SEL selector = sel_registerName("maxTextureBufferWidth");
-		static const SEL responds = sel_registerName("respondsToSelector:");
-		using responds_type = bool (*)(const void*, SEL, SEL);
-
-		if (!reinterpret_cast<responds_type>(objc_msgSend)(device, responds, selector))
-		{
-			return 0;
-		}
-
-		using send_type = NS::UInteger (*)(const void*, SEL);
-		return static_cast<u64>(reinterpret_cast<send_type>(objc_msgSend)(device, selector));
-	}
-
 	// The OS build, not only its major version.  A point release can carry a
 	// different Metal compiler, and an archive keyed only on "27" would then load
 	// binaries another build produced.
@@ -325,11 +299,36 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		return hash;
 	}
 
+	// The fixed-pipeline archive sits beside the rotating one with the same
+	// device, OS and code-generation key.  Diagnostic switches carry through to
+	// both prefixes, so a probe run never writes either archive a normal run
+	// loads.
+	static std::string fixed_archive_prefix(const std::string& rotating_prefix)
+	{
+		if (rotating_prefix.empty())
+		{
+			return {};
+		}
+
+		const auto slash = rotating_prefix.find_last_of('/');
+		const usz name_start = slash == std::string::npos ? 0 : slash + 1;
+		static constexpr char rotating_name[] = "archive-";
+
+		if (rotating_prefix.compare(name_start, sizeof(rotating_name) - 1, rotating_name) != 0)
+		{
+			return {};
+		}
+
+		return rotating_prefix.substr(0, name_start) + "interpreter-" + rotating_prefix.substr(name_start + sizeof(rotating_name) - 1);
+	}
+
 	// An archive whose key does not match this device, OS build and code
 	// generation can never be loaded, and nothing else prunes it.  A stale
 	// archive is not just wasted disk: an old one can hold a pipeline this build
-	// no longer generates.
-	static void prune_stale_archives(const std::string& directory, const std::string& keep_prefix)
+	// no longer generates.  Both archive namespaces are pruned against their
+	// own base key, so a diagnostic suffix on the kept run is not deleted.
+	static void prune_stale_archives(
+		const std::string& directory, const std::string& keep_archive_prefix, const std::string& keep_interpreter_prefix)
 	{
 		fs::dir entries(directory);
 
@@ -342,12 +341,20 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		for (auto&& entry : entries)
 		{
-			if (entry.is_directory || entry.name.rfind("archive-", 0) != 0)
+			if (entry.is_directory)
 			{
 				continue;
 			}
 
-			if (entry.name.rfind(keep_prefix, 0) == 0)
+			const bool rotating = entry.name.rfind("archive-", 0) == 0;
+			const bool fixed = entry.name.rfind("interpreter-", 0) == 0;
+
+			if (!rotating && !fixed)
+			{
+				continue;
+			}
+
+			if (entry.name.rfind(rotating ? keep_archive_prefix : keep_interpreter_prefix, 0) == 0)
 			{
 				continue;
 			}
@@ -675,9 +682,11 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			const u64 name_key = device_name_key(m_device);
 			const std::string build = macos_build();
 
-			const std::string archive_key_prefix =
-				fmt::format("archive-%llx-%llx-%s-%s", static_cast<unsigned long long>(m_device->registryID()),
-					static_cast<unsigned long long>(name_key), build, code_generation_key());
+			const std::string archive_key_tail = fmt::format("%llx-%llx-%s-%s",
+				static_cast<unsigned long long>(m_device->registryID()), static_cast<unsigned long long>(name_key), build,
+				code_generation_key());
+			const std::string archive_key_prefix = "archive-" + archive_key_tail;
+			const std::string fixed_key_prefix = "interpreter-" + archive_key_tail;
 
 			m_archive_prefix = archive_directory + "/" + archive_key_prefix + "-";
 
@@ -718,10 +727,14 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			}
 			// EXCISE-END archive-diagnostic-suffix
 
+			// The fixed-pipeline archive shares the diagnostic suffix the run
+			// chose above, so both archives stay in the same namespace.
+			m_fixed_archive_prefix = fixed_archive_prefix(m_archive_prefix);
+
 			// The key, not the full name: a diagnostic variant is a suffix on the
 			// same key, and pruning with the variant's own name would delete the
 			// normal archive a probe run still wants to keep.
-			prune_stale_archives(archive_directory, archive_key_prefix);
+			prune_stale_archives(archive_directory, archive_key_prefix, fixed_key_prefix);
 
 			// The PID separates two sessions that start in the same second,
 			// which the previous one-second stamp could not.  A restart within a
@@ -780,12 +793,34 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		m_next_rotation = std::chrono::steady_clock::now() + std::chrono::minutes(5);
 
 		// The interpreter and the fixed internal pipelines compile once and keep
-		// their compiler for the whole session, so they get a compiler without a
-		// serializer.  The archived compiler is then free to be retired at a
-		// rotation, and only idle generations are ever flushed.
+		// their compiler for the whole session, so they get a compiler separate
+		// from the rotating generations.  The archived compiler is then free to
+		// be retired at a rotation, and only idle generations are ever flushed.
+		// The fixed compiler records into its own archive, written once at
+		// teardown, so interpreter pipelines survive an archive window wipe
+		// without being rotated with the rest.
 		if (m_rotation_enabled)
 		{
 			MTL4::CompilerDescriptor* fixed_descriptor = MTL4::CompilerDescriptor::alloc()->init();
+
+			if (!m_fixed_archive_prefix.empty())
+			{
+				MTL4::PipelineDataSetSerializerDescriptor* serializer_descriptor =
+					MTL4::PipelineDataSetSerializerDescriptor::alloc()->init();
+				serializer_descriptor->setConfiguration(MTL4::PipelineDataSetSerializerConfigurationCaptureBinaries);
+				m_fixed_serializer = m_device->newPipelineDataSetSerializer(serializer_descriptor);
+				serializer_descriptor->release();
+
+				if (m_fixed_serializer)
+				{
+					fixed_descriptor->setPipelineDataSetSerializer(m_fixed_serializer.get());
+				}
+				else
+				{
+					rsx_log.error("Metal: the fixed-pipeline data set serializer was not created; fixed pipelines are not archived");
+				}
+			}
+
 			m_fixed_compiler = m_device->newCompiler(fixed_descriptor, nullptr);
 			fixed_descriptor->release();
 
@@ -795,6 +830,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 				// generation zero, so rotation has to stay off.
 				rsx_log.error("Metal: the fixed-pipeline compiler was not created; archive rotation is off");
 				m_rotation_enabled = false;
+				m_fixed_serializer.reset();
 			}
 		}
 
@@ -803,12 +839,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		m_features.metal4_family = true;
 		m_features.compiler_ok = true;
 		m_features.supports_flexible_pipelines = supports_flexible_pipelines;
-		workaround_platform platform;
-		platform.family =
-			m_device->supportsFamily(MTL::GPUFamily::GPUFamilyApple10) ? gpu_family::apple10_or_later : gpu_family::apple9_or_earlier;
-		platform.macos_major = macos_major();
-		m_features.native_depth_bounds = !workaround_enabled(workaround::depth_bounds_family_gate, platform);
-		m_features.max_texture_buffer_length = max_texture_buffer_length(m_device);
+		// The native depth-bounds setter exists from Apple10 onward.  Earlier
+		// families emulate it.
+		m_features.native_depth_bounds = m_device->supportsFamily(MTL::GPUFamily::GPUFamilyApple10);
 
 		if (!import_guest_window())
 		{
@@ -836,10 +869,15 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		}
 
 		// Load every archive of this device, OS and code generation, newest first,
-		// so a crash only loses the last flush.  The session that wrote an
-		// archive may have been killed, so nothing beyond the file name is assumed.
+		// so a crash only loses the last flush.  The fixed-pipeline archive joins
+		// the same lookup, with its own small window because it is written once
+		// per session and changes rarely.  The session that wrote an archive may
+		// have been killed, so nothing beyond the file name is assumed.
 		const std::filesystem::path directory = std::filesystem::path(m_archive_prefix).parent_path();
 		const std::string file_prefix = std::filesystem::path(m_archive_prefix).filename().string();
+		const std::string fixed_prefix = m_fixed_archive_prefix.empty()
+			? std::string()
+			: std::filesystem::path(m_fixed_archive_prefix).filename().string();
 
 		struct archive_file
 		{
@@ -848,6 +886,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		};
 
 		std::vector<archive_file> files;
+		std::vector<archive_file> fixed_files;
 		std::error_code error_code;
 
 		// A `.tmp` is only an interrupted write when its session is gone.
@@ -860,9 +899,9 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		const std::string current_time = m_session_stamp.substr(0, m_session_stamp.find('-'));
 		const long current_pid = static_cast<long>(::getpid());
 
-		const auto session_is_live = [&](const std::string& name)
+		const auto session_is_live = [&](const std::string& name, const std::string& prefix)
 		{
-			std::string rest = name.substr(file_prefix.size());
+			std::string rest = name.substr(prefix.size());
 			const auto time_dash = rest.find('-');
 
 			if (time_dash == std::string::npos)
@@ -918,18 +957,23 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 			}
 
 			const std::string name = entry.path().filename().string();
+			const bool rotating = name.size() > file_prefix.size() && name.compare(0, file_prefix.size(), file_prefix) == 0;
+			const bool fixed = !fixed_prefix.empty() && name.size() > fixed_prefix.size() &&
+				name.compare(0, fixed_prefix.size(), fixed_prefix) == 0;
 
-			if (name.size() <= file_prefix.size() || name.compare(0, file_prefix.size(), file_prefix) != 0)
+			if (!rotating && !fixed)
 			{
 				continue;
 			}
+
+			const std::string& prefix = rotating ? file_prefix : fixed_prefix;
 
 			// A `.tmp` is a write that a crash interrupted.  It is not a
 			// loadable archive; drop it instead of letting the directory grow, but
 			// leave a live instance's in-progress flush alone.
 			if (entry.path().extension() == ".tmp")
 			{
-				if (!session_is_live(name))
+				if (!session_is_live(name, prefix))
 				{
 					std::filesystem::remove(entry.path(), error_code);
 				}
@@ -942,62 +986,78 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 				continue;
 			}
 
-			files.push_back({entry.path().string(), entry.last_write_time(error_code)});
+			(rotating ? files : fixed_files).push_back({entry.path().string(), entry.last_write_time(error_code)});
 		}
 
-		if (files.empty())
+		if (files.empty() && fixed_files.empty())
 		{
 			// TODO(excise): level 2; a cold start, so the archive has no shaders.
 			MTL_PROBE_LATCH(2, "session/archive absent");
 			return false;
 		}
 
-		std::sort(files.begin(), files.end(),
-			[](const archive_file& a, const archive_file& b)
-			{
-				return a.time > b.time;
-			});
+		const auto newest_first = [](const archive_file& a, const archive_file& b)
+		{
+			return a.time > b.time;
+		};
+		std::sort(files.begin(), files.end(), newest_first);
+		std::sort(fixed_files.begin(), fixed_files.end(), newest_first);
 
-		// Keep the newest thirty-two and load every one of them.  There is no
-		// compaction here: archives past the window are deleted outright, so a
-		// pipeline that only they carry is compiled again rather than recovered.
-		// The old comment claimed compaction never lost a pipeline, which this
-		// path never did.  Each generation is flushed when it retires, so a
-		// session's boot storm lands in its own file rather than needing a
-		// larger window.
+		// Keep the newest thirty-two rotating archives and load every one of
+		// them.  There is no compaction here: archives past the window are
+		// deleted outright, so a pipeline that only they carry is compiled again
+		// rather than recovered.  Each generation is flushed when it retires, so
+		// a session's boot storm lands in its own file rather than needing a
+		// larger window.  The fixed archive is written once per session and
+		// changes rarely, so its window is much smaller.
 		constexpr usz keep = 32;
+		constexpr usz fixed_keep = 4;
 		std::vector<ref<MTL4::Archive>> archives;
+		std::string newest_path;
+		std::filesystem::file_time_type newest_time{};
 
 		// The URL and array objects are autoreleased; the RSX thread has no pool.
 		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
 
-		for (usz index = 0; index < files.size(); ++index)
+		const auto load_files = [&](std::vector<archive_file>& list, usz window)
 		{
-			if (index >= keep)
+			for (usz index = 0; index < list.size(); ++index)
 			{
-				std::filesystem::remove(files[index].path, error_code);
-				continue;
+				if (index >= window)
+				{
+					std::filesystem::remove(list[index].path, error_code);
+					continue;
+				}
+
+				NS::Error* error = nullptr;
+				MTL4::Archive* archive = m_device->newArchive(
+					NS::URL::fileURLWithPath(NS::String::string(list[index].path.c_str(), NS::UTF8StringEncoding)), &error);
+
+				if (!archive)
+				{
+					// A rejected archive is a cold start, not a failure.
+					// TODO(excise): level 2; the archive was rejected.
+					MTL_PROBE_LATCH(2, "session/archive rejected");
+					rsx_log.error("Metal: the pipeline archive %s was rejected: %s", list[index].path, archive_error_text(error));
+
+					// A file the driver rejects will be rejected on every boot, so
+					// it is deleted rather than retried forever.
+					std::filesystem::remove(list[index].path, error_code);
+					continue;
+				}
+
+				archives.emplace_back(archive);
+
+				if (newest_path.empty() || list[index].time > newest_time)
+				{
+					newest_path = list[index].path;
+					newest_time = list[index].time;
+				}
 			}
+		};
 
-			NS::Error* error = nullptr;
-			MTL4::Archive* archive = m_device->newArchive(
-				NS::URL::fileURLWithPath(NS::String::string(files[index].path.c_str(), NS::UTF8StringEncoding)), &error);
-
-			if (!archive)
-			{
-				// A rejected archive is a cold start, not a failure.
-				// TODO(excise): level 2; the archive was rejected.
-				MTL_PROBE_LATCH(2, "session/archive rejected");
-				rsx_log.error("Metal: the pipeline archive %s was rejected: %s", files[index].path, archive_error_text(error));
-
-				// A file the driver rejects will be rejected on every boot, so
-				// it is deleted rather than retried forever.
-				std::filesystem::remove(files[index].path, error_code);
-				continue;
-			}
-
-			archives.emplace_back(archive);
-		}
+		load_files(files, keep);
+		load_files(fixed_files, fixed_keep);
 
 		if (archives.empty())
 		{
@@ -1021,7 +1081,7 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 
 		// TODO(excise): level 2; a warm start, so the archive supplies shaders.
 		MTL_PROBE_LATCH(2, "session/archive loaded");
-		rsx_log.notice("Metal: %zu pipeline archive(s) loaded, newest %s", archives.size(), files.front().path);
+		rsx_log.notice("Metal: %zu pipeline archive(s) loaded, newest %s", archives.size(), newest_path);
 		pool->release();
 		return true;
 	}
@@ -1184,6 +1244,28 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		{
 			flush_generation(generation);
 		}
+
+		// The fixed-pipeline archive holds the interpreter and helper pipelines
+		// and is written once, after their compilers have stopped creating
+		// pipelines.  It never rotates; the write is destructive.
+		if (m_fixed_serializer && !m_fixed_archive_prefix.empty())
+		{
+			const std::string path = fmt::format("%s%s-%u.bin", m_fixed_archive_prefix, m_session_stamp, m_flush_index);
+			++m_flush_index;
+
+			flush_task task;
+			task.path = path;
+			task.serializer = std::move(m_fixed_serializer);
+
+			start_flush_worker();
+
+			{
+				std::lock_guard lock(m_flush_mutex);
+				m_flush_queue.push_back(std::move(task));
+			}
+
+			m_flush_wake.notify_one();
+		}
 	}
 
 	void device::maybe_rotate_archive(u64 compiled_pipelines, bool jobs_idle)
@@ -1210,8 +1292,8 @@ fragment float4 probe_fragment(ProbeVaryings in [[stage_in]])
 		// The new serializer and compiler record the next window.  The retired
 		// generation is idle, so no link can still be using its compiler; its
 		// serializer is flushed now, which is the crash-safe window.  The
-		// interpreter and fixed pipelines hold the serializer-less compiler, so
-		// generation zero retires like any other.
+		// interpreter and fixed pipelines use the separate fixed compiler and its
+		// own archive, so generation zero retires like any other.
 		archive_generation next;
 
 		if (!m_archive_prefix.empty())

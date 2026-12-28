@@ -6,11 +6,65 @@
 #ifdef RSX_ENABLE_METAL4
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <mutex>
 
 namespace mtl
 {
+	// Estimate the guest flip period from the flips themselves.  The display link
+	// stays at the refresh rate; only the pacer is driven by the cadence this
+	// measures, so a 30 fps game is paced to its own period instead of the vblank
+	// rate.
+	class flip_cadence
+	{
+	public:
+		// Returns a period in seconds, or 0 while there is no stable answer.
+		f64 observe(f64 now, f64 refresh)
+		{
+			const f64 interval = m_last > 0.0 ? now - m_last : 0.0;
+			m_last = now;
+
+			if (!(refresh > 0.0) || interval <= 0.0 || interval > 0.25)
+			{
+				// A pause or a load screen is not a cadence.
+				m_count = 0;
+				m_streak = 0;
+				return m_stable;
+			}
+
+			m_window[m_count++ % m_window.size()] = interval;
+
+			if (m_count < m_window.size())
+			{
+				return m_stable;
+			}
+
+			auto sorted = m_window;
+			std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+
+			const u32 multiple = std::max<u32>(1, static_cast<u32>(std::lround(sorted[sorted.size() / 2] / refresh)));
+
+			// Several agreeing answers in a row, so one slow scene does not re-pace.
+			m_streak = multiple == m_candidate ? m_streak + 1 : 0;
+			m_candidate = multiple;
+
+			if (m_streak >= 8)
+			{
+				m_stable = multiple * refresh;
+			}
+
+			return m_stable;
+		}
+
+	private:
+		std::array<f64, 9> m_window{};
+		usz m_count = 0;
+		f64 m_last = 0.0;
+		f64 m_stable = 0.0;
+		u32 m_candidate = 0;
+		u32 m_streak = 0;
+	};
 	// The presentation contract for ProMotion and variable-refresh displays.
 	// The display link supplies drawables at the guest flip rate; this controller
 	// supplies the minimum hold duration for presentAfterMinimumDuration and

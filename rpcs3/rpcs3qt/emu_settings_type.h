@@ -119,7 +119,6 @@ enum class emu_settings_type
 	MetalFramesInFlight,
 	MetalInterpreterStepLimit,
 	MetalLayerOpaque,
-	MetalDisableWorkarounds,
 	MetalUploadRingCap,
 	MetalUploadRingPresize,
 	OutputScalingMode,

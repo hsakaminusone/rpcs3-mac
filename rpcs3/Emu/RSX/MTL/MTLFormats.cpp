@@ -1,7 +1,6 @@
 #include "MTLFormats.h"
 #include "MTLInstrumentation.h"
 #include "MTLStats.h"
-#include "MTLWorkarounds.h"
 
 #ifdef RSX_ENABLE_METAL4
 
@@ -135,12 +134,7 @@ namespace mtl
 
 		report_unknown_surface_format(static_cast<u32>(format));
 
-		if (workaround_enabled(workaround::unknown_format_bgra8_fallback))
-		{
-			return MTL::PixelFormat::PixelFormatBGRA8Unorm;
-		}
-
-		return MTL::PixelFormat::PixelFormatInvalid;
+		return MTL::PixelFormat::PixelFormatBGRA8Unorm;
 	}
 
 	// The surface analogue of get_texture_component_layout.  The two agree wherever
@@ -1041,12 +1035,7 @@ namespace mtl
 
 		report_unknown_texture_format(gcm_format);
 
-		if (workaround_enabled(workaround::unknown_format_bgra8_fallback))
-		{
-			return MTL::PixelFormat::PixelFormatBGRA8Unorm;
-		}
-
-		return MTL::PixelFormat::PixelFormatInvalid;
+		return MTL::PixelFormat::PixelFormatBGRA8Unorm;
 	}
 
 	bool texture_format_is_compatible(MTL::PixelFormat host, u32 gcm_format, bool supports_bc)

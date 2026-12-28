@@ -51,6 +51,7 @@ namespace mtl
 
 	void metalfx_spatial_pass::shutdown()
 	{
+		m_stability.reset();
 		for (scaler_entry& entry : m_scalers)
 		{
 			if (entry.scaler)
@@ -273,6 +274,15 @@ namespace mtl
 
 		++m_use_serial;
 		collect_retired();
+
+		const metalfx::scaler_key key =
+			metalfx::make_scaler_key(input_width, input_height, width, height, static_cast<u32>(pixel_format), static_cast<u32>(pixel_format));
+		if (!m_stability.observe(key))
+		{
+			// The extent is still moving.  The compose filter handles this frame;
+			// do not create a scaler that the next frame would replace.
+			return nullptr;
+		}
 
 		MTL4FX::SpatialScaler* scaler = acquire_scaler(static_cast<u32>(pixel_format), input_width, input_height, width, height);
 

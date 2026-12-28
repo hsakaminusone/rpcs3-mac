@@ -469,6 +469,10 @@ namespace mtl
 		//
 		m_frame_resources = std::make_unique<frame_resources>();
 		m_frame_resources->flexible_pipelines.set_enabled(m_device->f().supports_flexible_pipelines);
+		m_frame_resources->flexible_pipelines.set_first_use_gate([jobs = &m_frame_resources->jobs]
+		{
+			return !jobs->idle();
+		});
 		m_frame_resources->vertex_cache.set_full_range_hash(m_config.supports_full_range_vertex_fingerprint);
 		m_flush_queue = std::make_unique<flush_queue>();
 		// Published only once the caches the guest fault path needs exist.
@@ -745,6 +749,10 @@ namespace mtl
 			// The compiler is the first owner that can outlive the renderer.  A
 			// timeout here leaves the frame resources and the device alive; the
 			// completion handler may still hold a program address.
+			// Clear the tier-two gate before the job registry goes away; its
+			// worker calls the gate from another thread.
+			m_frame_resources->flexible_pipelines.set_first_use_gate({});
+
 			if (!m_frame_resources->jobs.shutdown())
 			{
 				// TODO(excise): level 1; the shader registry did not drain.
@@ -1202,6 +1210,36 @@ namespace mtl
 		// A new frame may grow the rings that the previous one exhausted.
 		m_ring_drop_reported = false;
 
+		// Tier-two pipelines are adopted only here, at the start of a frame and
+		// never mid-pass.  A state whose pipeline left the cache is released.
+		m_frame_resources->flexible_pipelines.begin_frame();
+		m_frame_resources->flexible_pipelines.evict_idle_bodies();
+		{
+			auto ready = m_frame_resources->flexible_pipelines.take_ready_full();
+
+			for (auto& item : ready)
+			{
+				auto* target = m_frame_resources->programs.find_graphics_pipeline(item.key.vertex_id, item.key.fragment_id, item.key.properties);
+
+				if (!target)
+				{
+					if (item.state)
+					{
+						item.state->release();
+					}
+
+					continue;
+				}
+
+				if (auto* old = target->install_tier2(item.state))
+				{
+					m_frame_resources->flexible_pipelines.retire_state(old);
+				}
+
+				m_frame_resources->flexible_pipelines.note_tier2_swap();
+			}
+		}
+
 		const u32 slot = m_frame_resources->recorder.slot();
 		m_frame_resources->output.on_slot_complete(slot);
 		m_frame_resources->zcull_control.on_frame_complete();
@@ -1245,7 +1283,10 @@ namespace mtl
 		// registry is idle and that the count or time threshold is reached.
 		if (m_device)
 		{
-			m_device->maybe_rotate_archive(m_frame_resources->jobs.published_total(), m_frame_resources->jobs.idle());
+			// A tier-two compile still holds the compiler it was submitted to,
+			// so it keeps the archive generation alive as well.
+			const bool jobs_idle = m_frame_resources->jobs.idle() && m_frame_resources->flexible_pipelines.tier2_idle();
+			m_device->maybe_rotate_archive(m_frame_resources->jobs.published_total(), jobs_idle);
 		}
 
 #if MTL_DEBUG_LOGS

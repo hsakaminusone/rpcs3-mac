@@ -407,13 +407,14 @@ namespace mtl
 		// paces the present to one refresh interval, which is the closest available
 		// behaviour to a sync that yields when a frame is late.
 		const f64 refresh_interval = metal_layer_refresh_interval(m_view);
-		m_present_interval = (mode == vsync_mode::adaptive) ? refresh_interval : 0.0;
-
-		// The pacer owns the hold duration for the display link's guest-rate
-		// cadence.  Off means the drawable presents as soon as it is ready.
-		const f64 target_hz = std::max<f64>(1.0, static_cast<f64>(g_cfg.video.vblank_rate.get()));
 		const f64 refresh_hz = refresh_interval > 0.0 ? 1.0 / refresh_interval : 60.0;
-		m_target_rate.store(target_hz, std::memory_order_release);
+		const f64 vblank_hz = std::max<f64>(1.0, static_cast<f64>(g_cfg.video.vblank_rate.get()));
+
+		// The pacer holds each frame to the measured flip period; the display link
+		// stays at the vblank rate so a frame that misses a tick does not wait a
+		// further whole flip period.
+		const f64 target_hz = m_flip_period > 0.0 ? 1.0 / m_flip_period : vblank_hz;
+		m_target_rate.store(mode == vsync_mode::off ? refresh_hz : vblank_hz, std::memory_order_release);
 		m_pacer->configure(target_hz, refresh_hz, mode != vsync_mode::off);
 
 		if (m_sync_applied && sync == m_sync_enabled)
@@ -426,10 +427,14 @@ namespace mtl
 		m_sync_applied = true;
 	}
 
-	void presenter::present(command_recorder& recorder)
+	void presenter::present(command_recorder& recorder, f64 flip_time)
 	{
 		// TODO(excise): level 1; block timer.
 		MTL_PERF_SCOPE(1, "present/display");
+
+		// The cadence uses the RSX-thread flip stamp, not this thread's timing,
+		// which would measure the display.
+		m_flip_period = m_cadence.observe(flip_time, metal_layer_refresh_interval(m_view));
 
 		// Apply a vsync change the RSX thread posted, under the lock the
 		// present thread already holds.
@@ -450,7 +455,7 @@ namespace mtl
 
 		// TODO(excise): level 3; per-event trace line.
 		MTL_NOTE(3, "Metal 4: present at %.3f, drawable %p, paced %d", debug_now_seconds(), static_cast<void*>(drawable),
-			m_present_interval > 0.0 ? 1 : 0);
+			m_pacer->active() ? 1 : 0);
 
 #if MTL_DIAGNOSTICS
 		// The measured interval between presents, sampled here so the next acquire

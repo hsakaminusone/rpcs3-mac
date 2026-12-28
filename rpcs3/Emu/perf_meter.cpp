@@ -6,6 +6,7 @@
 #include "util/tsc.hpp"
 #include "Utilities/Thread.h"
 #include "Utilities/mutex.h"
+#include "Utilities/ppu_region_length.h"
 
 #include <map>
 #include <mutex>
@@ -152,6 +153,11 @@ void perf_stat_base::report() noexcept
 	}
 
 	s_perf_acc.clear();
+
+	if (const std::string ppu_histogram = ppu_region_length::summary(); !ppu_histogram.empty())
+	{
+		perf_log.notice("%s", ppu_histogram);
+	}
 
 	perf_log.notice("Performance report end.");
 }

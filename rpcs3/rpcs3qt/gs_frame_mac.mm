@@ -6,6 +6,15 @@
 #import <AppKit/AppKit.h>
 #pragma GCC diagnostic pop
 
+namespace
+{
+	struct fullscreen_observer
+	{
+		id enter = nil;
+		id exit = nil;
+	};
+} // namespace
+
 // Game Mode only engages when the game window enters the system's native
 // fullscreen space.  Qt's window-state call fullscreens the content inside the
 // existing window instead, so the game frame routes its fullscreen requests
@@ -34,6 +43,60 @@ extern "C" int rpcs3_gs_frame_set_fullscreen(void* view, bool fullscreen)
 	[window setCollectionBehavior:[window collectionBehavior] | NSWindowCollectionBehaviorFullScreenPrimary];
 	[window toggleFullScreen:nil];
 	return 1;
+}
+
+extern "C" void* rpcs3_gs_frame_observe_fullscreen(void* view, void (*callback)(void*), void* context)
+{
+	NSView* ns_view = static_cast<NSView*>(view);
+	NSWindow* window = ns_view ? [ns_view window] : nil;
+
+	if (!window || !callback)
+	{
+		return nullptr;
+	}
+
+	NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+	NSOperationQueue* queue = [NSOperationQueue mainQueue];
+	auto* observer = new fullscreen_observer();
+
+	observer->enter = [center addObserverForName:NSWindowDidEnterFullScreenNotification object:window queue:queue
+		usingBlock:^(NSNotification* notification)
+		{
+			(void)notification;
+			callback(context);
+		}];
+	observer->exit = [center addObserverForName:NSWindowDidExitFullScreenNotification object:window queue:queue
+		usingBlock:^(NSNotification* notification)
+		{
+			(void)notification;
+			callback(context);
+		}];
+
+	return observer;
+}
+
+extern "C" void rpcs3_gs_frame_unobserve_fullscreen(void* handle)
+{
+	auto* observer = static_cast<fullscreen_observer*>(handle);
+
+	if (!observer)
+	{
+		return;
+	}
+
+	NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+
+	if (observer->enter)
+	{
+		[center removeObserver:observer->enter];
+	}
+
+	if (observer->exit)
+	{
+		[center removeObserver:observer->exit];
+	}
+
+	delete observer;
 }
 
 extern "C" bool rpcs3_gs_frame_is_fullscreen(void* view)

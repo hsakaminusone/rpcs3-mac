@@ -65,7 +65,8 @@ namespace mtl
 		// Submit the frame and present the acquired drawable.  This is the only way a
 		// frame ends, because a drawable the queue signalled must reach the display or
 		// the layer keeps it for good, so every acquired drawable is presented.
-		void present(command_recorder& recorder);
+		// `flip_time` is the RSX-thread flip stamp the cadence estimate observes.
+		void present(command_recorder& recorder, f64 flip_time);
 
 		// Apply the vsync setting to the layer and to the present.  Metal has no swap
 		// interval and the setting changes at run time, so it is re-read on an emu
@@ -99,15 +100,16 @@ namespace mtl
 		u32 m_height = 0;
 		MTL::PixelFormat m_format = MTL::PixelFormatBGRA8Unorm;
 
-		// The display-sync state the layer carries, and the interval the present
-		// paces to.  The interval is non-zero only for a mode that paces.
+		// The display-sync state the layer carries.
 		bool m_sync_enabled = true;
 		bool m_sync_applied = false;
-		f64 m_present_interval = 0.0;
 		// The presentation controller shared with the drawable's presented
 		// handler.  The handler runs on the display's thread after this presenter
 		// may have been destroyed, so it holds its own reference.
 		std::shared_ptr<present_pacer> m_pacer = std::make_shared<present_pacer>();
+		// The guest flip period measured from the RSX-thread flip stamps.
+		flip_cadence m_cadence;
+		f64 m_flip_period = 0.0;
 		// The guest flip rate the display link should tick at.  Updated by the
 		// present thread and read by the acquire thread's run loop, which owns the
 		// link's configuration.

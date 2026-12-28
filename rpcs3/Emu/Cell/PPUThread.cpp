@@ -1,8 +1,10 @@
 #include "stdafx.h"
+#include "Utilities/aarch64_jit_cc.h"
 #include "Utilities/Thread.h"
 
 #include "Emu/CacheFlavour.h"
 #include "Utilities/ppu_patch.h"
+#include "Utilities/ppu_region_length.h"
 #include "Utilities/JIT.h"
 #include "Utilities/StrUtil.h"
 #include "util/serialization.hpp"
@@ -303,12 +305,12 @@ const auto ppu_gateway = build_function_asm<void(*)(ppu_thread*)>("ppu_gateway",
 	// and https://developer.arm.com/documentation/den0024/a/The-ABI-for-ARM-64-bit-Architecture/Register-use-in-the-AArch64-Procedure-Call-Standard/Parameters-in-general-purpose-registers
 	// for AArch64 calling convention
 
-	// PPU function argument layout:
-	// x19 = m_exec
-	// x20 = m_thread,
-	// x21 = seg0
-	// x22 = m_base
-	// x23 - x25 = gpr[0] - gpr[3]
+	// PPU function argument layout (AArch64 preserve_none):
+	// x20 = m_exec
+	// x21 = m_thread
+	// x22 = seg0
+	// x23 = m_base
+	// x24 - x26 = gpr[0] - gpr[2]
 
 	// Push callee saved registers to the hv context
 	// Assume our LLVM compiled code is unsafe and can clobber our stack. GHC on aarch64 treats stack as scratch.
@@ -342,10 +344,10 @@ const auto ppu_gateway = build_function_asm<void(*)(ppu_thread*)>("ppu_gateway",
 	c.str(a64::x30, arm::Mem(a64::x14, 112));
 
 	// Load REG_Base - use absolute jump target to bypass rel jmp range limits
-	c.mov(a64::x19, Imm(reinterpret_cast<u64>(&vm::g_exec_addr)));
-	c.ldr(a64::x19, arm::Mem(a64::x19));
+	c.mov(aarch64_jit_cc::ppu_exec, Imm(reinterpret_cast<u64>(&vm::g_exec_addr)));
+	c.ldr(aarch64_jit_cc::ppu_exec, arm::Mem(aarch64_jit_cc::ppu_exec));
 	// Load PPUThread struct base -> REG_Sp
-	const arm::GpX ppu_t_base = a64::x20;
+	const arm::GpX ppu_t_base = aarch64_jit_cc::ppu_thread;
 	c.mov(ppu_t_base, args[0]);
 	// Load PC
 	const arm::GpX pc = a64::x15;
@@ -360,32 +362,28 @@ const auto ppu_gateway = build_function_asm<void(*)(ppu_thread*)>("ppu_gateway",
 
 	// Load call target
 	const arm::GpX call_target = a64::x13;
-	c.ldr(call_target, arm::Mem(a64::x19, pc));
-	// Compute REG_Hp
-	const arm::GpX reg_hp = a64::x21;
+	c.ldr(call_target, arm::Mem(aarch64_jit_cc::ppu_exec, pc));
+	// Compute seg0
+	const arm::GpX reg_hp = aarch64_jit_cc::ppu_seg0;
 	c.mov(reg_hp, Imm(vm::g_exec_addr_seg_offset));
 	c.add(reg_hp, reg_hp, pc, arm::Shift(arm::ShiftOp::kLSR, 2));
-	c.ldrh(reg_hp.w(), arm::Mem(a64::x19, reg_hp));
+	c.ldrh(reg_hp.w(), arm::Mem(aarch64_jit_cc::ppu_exec, reg_hp));
 	c.lsl(reg_hp.w(), reg_hp.w(), 13);
 
 	// Load registers
-	c.mov(a64::x22, Imm(reinterpret_cast<u64>(&vm::g_base_addr)));
-	c.ldr(a64::x22, arm::Mem(a64::x22));
+	c.mov(aarch64_jit_cc::ppu_base, Imm(reinterpret_cast<u64>(&vm::g_base_addr)));
+	c.ldr(aarch64_jit_cc::ppu_base, arm::Mem(aarch64_jit_cc::ppu_base));
 
 	const arm::GpX gpr_addr_reg = a64::x9;
 	c.mov(gpr_addr_reg, Imm(static_cast<u64>(::offset32(&ppu_thread::gpr))));
 	c.add(gpr_addr_reg, gpr_addr_reg, ppu_t_base);
-	c.ldr(a64::x23, arm::Mem(gpr_addr_reg));
-	c.ldr(a64::x24, arm::Mem(gpr_addr_reg, 8));
-	c.ldr(a64::x25, arm::Mem(gpr_addr_reg, 16));
+	c.ldr(aarch64_jit_cc::ppu_gpr0, arm::Mem(gpr_addr_reg));
+	c.ldr(aarch64_jit_cc::ppu_gpr1, arm::Mem(gpr_addr_reg, 8));
+	c.ldr(aarch64_jit_cc::ppu_gpr2, arm::Mem(gpr_addr_reg, 16));
 
-	// Thread context save. This is needed for PPU because different functions can switch between x19 and x20 for the base register.
-	// We need a different solution to ensure that no matter which version, we get the right vaue on far return.
-	c.mov(a64::x26, ppu_t_base);
-
-	// Save thread pointer to stack. SP is the only register preserved across GHC calls.
+	// Save thread pointer to stack. SP is the only register preserved across JIT calls.
 	c.sub(a64::sp, a64::sp, Imm(16));
-	c.str(a64::x20, arm::Mem(a64::sp));
+	c.str(ppu_t_base, arm::Mem(a64::sp));
 
 	// GHC scratchpad mem. If managed correctly (i.e no returns ever), GHC functions should never require a stack frame.
 	// We allocate a slab to use for all functions as they tail-call into each other.
@@ -400,12 +398,12 @@ const auto ppu_gateway = build_function_asm<void(*)(ppu_thread*)>("ppu_gateway",
 	// Clear scratchpad allocation
 	c.add(a64::sp, a64::sp, Imm(g_gateway_scratch_size));
 
-	c.ldr(a64::x20, arm::Mem(a64::sp));
+	c.ldr(a64::x21, arm::Mem(a64::sp));
 	c.add(a64::sp, a64::sp, Imm(16));
 
-	// We either got here through normal "ret" which keeps our x20 intact, or we jumped here and the escape reset our x20 reg
-	// Either way, x26 contains our thread base and we forcefully reset the stack pointer
-	c.add(a64::x14, a64::x20, Imm(hv_register_array_offset));  // Per-thread context save
+	// We either got here through a normal return or through the escape path.
+	// Reload the thread pointer from the stack slot every path prepares.
+	c.add(a64::x14, a64::x21, Imm(hv_register_array_offset));  // Per-thread context save
 
 	c.ldr(a64::x15, arm::Mem(a64::x14, 8));
 	c.ldp(a64::x18, a64::x19, arm::Mem(a64::x14, 16));
@@ -463,14 +461,14 @@ const auto ppu_recompiler_fallback_ghc = build_function_asm<void(*)(ppu_thread& 
 	Label fallback_fn = c.newLabel();
 	Label escape_fn = c.newLabel();
 
-	// This is called as GHC so the first arg is in x20.
+	// This is called as a JIT block, so the thread argument is in arg1.
 	// Fix up the arg registers and call the real function.
-	c.mov(args[0], a64::x20);
+	c.mov(args[0], aarch64_jit_cc::ppu_thread);
 	c.ldr(a64::x13, arm::ptr(fallback_fn));
 	c.blr(a64::x13);
 
-	// There is no call-stack to return to in arm64 GHC. Escape to host.
-	c.mov(a64::x0, a64::x20);
+	// There is no call-stack to return to in the block ABI. Escape to host.
+	c.mov(a64::x0, aarch64_jit_cc::ppu_thread);
 	c.ldr(a64::x13, arm::ptr(escape_fn));
 	c.br(a64::x13);
 
@@ -1076,7 +1074,11 @@ struct ppu_far_jumps_t
 
 				if (g_cfg.core.ppu_decoder == ppu_decoder_type::llvm)
 				{
-					c.mov(args[0], a64::x20);
+					c.mov(args[0], aarch64_jit_cc::ppu_thread);
+
+					// ppu_far_jump returns after updating CIA. Return to the gateway, which
+					// resumes at the new CIA, and not to the one-way-call trap in the caller.
+					c.ldr(a64::x30, arm::Mem(aarch64_jit_cc::ppu_thread, ::offset32(&ppu_thread::hv_ctx)));
 				}
 
 				c.ldr(args[2], arm::ptr(this_op_address));
@@ -2663,12 +2665,6 @@ void ppu_thread::cpu_task()
 
 			spu_cache::initialize();
 
-#ifdef ARCH_ARM64
-			// Flush all cache lines after potentially writing executable code
-			asm("ISB");
-			asm("DSB ISH");
-#endif
-
 			// Wait until the progress dialog is closed.
 			// We don't want to open a cell dialog while a native progress dialog is still open.
 			while (u32 v = g_progr_ptotal)
@@ -2895,12 +2891,6 @@ ppu_thread::ppu_thread(const ppu_thread_params& param, std::string_view name, u3
 	call_history.data.resize(g_cfg.core.ppu_call_history ? call_history_max_size : 1);
 	syscall_history.data.resize(g_cfg.core.ppu_call_history ? syscall_history_max_size : 1);
 	syscall_history.count_debug_arguments = static_cast<u32>(g_cfg.core.ppu_call_history ? std::size(syscall_history.data[0].args) : 0);
-
-#ifdef ARCH_ARM64
-	// Flush all cache lines after potentially writing executable code
-	asm("ISB");
-	asm("DSB ISH");
-#endif
 }
 
 struct disable_precomp_t
@@ -5236,6 +5226,7 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 			{ "__read_maybe_mmio32", reinterpret_cast<u64>(+ppu_read_mmio_aware_u32) },
 			{ "__write_maybe_mmio32", reinterpret_cast<u64>(+ppu_write_mmio_aware_u32) },
 			{ "__subpage_fault", reinterpret_cast<u64>(+vm::handle_guest_subpage_fault) },
+			{ "__ppu_block_length", reinterpret_cast<u64>(&ppu_region_length::note) },
 			{ "__vrefp", reinterpret_cast<u64>(&ppu_vec_estimate<ppu_vrefp>) },
 			{ "__vrsqrtefp", reinterpret_cast<u64>(&ppu_vec_estimate<ppu_vrsqrtefp>) },
 			{ "__vexptefp", reinterpret_cast<u64>(&ppu_vec_estimate<ppu_vexptefp>) },
@@ -5534,11 +5525,9 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 			c.jmp(x86::rcx);
 #else
 			// Load REG_Base - use absolute jump target to bypass rel jmp range limits
-			// X19 contains vm::g_exec_addr
-			const arm::GpX exec_addr = a64::x19;
+			const arm::GpX exec_addr = aarch64_jit_cc::ppu_exec;
 
-			// X20 contains ppu_thread*
-			const arm::GpX ppu_t_base = a64::x20;
+			const arm::GpX ppu_t_base = aarch64_jit_cc::ppu_thread;
 
 			// Load PC
 			const arm::GpX pc = a64::x15;
@@ -5566,7 +5555,7 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 			c.ldr(call_target, arm::Mem(exec_addr, pc));
 
 			// Compute REG_Hp
-			const arm::GpX reg_hp = a64::x21;
+			const arm::GpX reg_hp = aarch64_jit_cc::ppu_seg0;
 			c.mov(reg_hp, Imm(vm::g_exec_addr_seg_offset));
 			c.add(reg_hp, reg_hp, pc, arm::Shift(arm::ShiftOp::kLSR, 2));
 			c.ldrh(reg_hp.w(), arm::Mem(exec_addr, reg_hp));
@@ -5837,6 +5826,10 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 					// The sub-page guard changes emitted IR, so it belongs in
 					// the cache key like every other emitted-code choice.
 					subpage_guard,
+					// The executed block-length histogram (Review XII C2-1) adds a call
+					// to every translated block, so an instrumented object must not be
+					// shared with a shipping one.
+					region_length_histogram,
 
 					__bitset_enum_max
 			};
@@ -5880,6 +5873,8 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 
 			if (g_cfg.core.ppu_subpage_guard)
 				settings += ppu_settings::subpage_guard;
+			if (ppu_region_length::enabled())
+				settings += ppu_settings::region_length_histogram;
 
 			// Write version, hash, CPU, settings.  The hash covers the guest
 			// module bytes, not the translator, so this literal must be bumped
@@ -6379,7 +6374,7 @@ static void ppu_initialize2(jit_compiler& jit, const ppu_module<lv2_obj>& module
 			}
 
 			const auto f = cast<Function>(_module->getOrInsertFunction(fmt::format("__0x%x", func.addr - reloc), _func).getCallee());
-			f->setCallingConv(CallingConv::GHC);
+			f->setCallingConv(aarch64_jit_cc::llvm_convention);
 			f->addParamAttr(1, llvm::Attribute::NoAlias);
 			f->addFnAttr(Attribute::NoUnwind);
 		}

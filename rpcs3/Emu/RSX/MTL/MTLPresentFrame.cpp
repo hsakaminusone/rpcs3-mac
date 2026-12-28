@@ -1504,6 +1504,7 @@ namespace mtl
 		request.source = handover_source;
 		request.release_fence = &resources.resources;
 		request.release_ticket = handover_ticket;
+		request.flip_time = std::chrono::duration<f64>(std::chrono::steady_clock::now().time_since_epoch()).count();
 
 		// The composition draws this snapshot instead of reaching into the
 		// RSX overlay manager from the present thread.
@@ -1530,6 +1531,7 @@ namespace mtl
 			// The segment's pass accounting.  A segment ends at a readback
 			// or a frame boundary, so this is the work since the last of either.
 			const mtl::pass_graph& graph = resources.recorder.graph();
+			const mtl::stats& counters = mtl::stats::get();
 
 			rsx::overlays::set_debug_overlay_text(fmt::format("Internal Resolution:      %s\n"
 															  "RSX Load:                 %3u%%\n"
@@ -1547,6 +1549,8 @@ namespace mtl
 															  "guest import evictions: %6llu\n"
 															  "pass graph: %u passes, %u copies\n"
 															  "attach load/store/elided KB: %llu/%llu/%llu\n"
+															  "gpu pass avg: %6lluus (%llu samples)\n"
+															  "pass breaks cs/nt/d/up/rb/fb: %llu/%llu/%llu/%llu/%llu/%llu\n"
 															  "Program cache lookup ellision: %u/%u",
 				info.stats.framebuffer_stats.to_string(RSX(m_ctx)->resolution_scaling_config, !m_config.supports_hw_msaa),
 				RSX(m_ctx)->get_load(), info.stats.draw_calls, info.stats.submit_count, static_cast<long long>(info.stats.setup_time),
@@ -1558,8 +1562,18 @@ namespace mtl
 				static_cast<unsigned long long>(mtl::stats::get().guest_import_evictions.load(std::memory_order_relaxed)), graph.passes(),
 				graph.copies(), static_cast<unsigned long long>(graph.load_bytes() / 1024),
 				static_cast<unsigned long long>(graph.store_bytes() / 1024),
-				static_cast<unsigned long long>(graph.elided_store_bytes() / 1024), info.stats.program_cache_lookups_ellided,
-				info.stats.program_cache_lookups_total));
+				static_cast<unsigned long long>(graph.elided_store_bytes() / 1024),
+				static_cast<unsigned long long>(counters.gpu_pass_samples.load(std::memory_order_relaxed)
+						? counters.gpu_pass_time_ns.load(std::memory_order_relaxed) / counters.gpu_pass_samples.load(std::memory_order_relaxed) / 1000
+						: 0),
+				static_cast<unsigned long long>(counters.gpu_pass_samples.load(std::memory_order_relaxed)),
+				static_cast<unsigned long long>(counters.pass_breaks_color_subset.load(std::memory_order_relaxed)),
+				static_cast<unsigned long long>(counters.pass_breaks_new_target.load(std::memory_order_relaxed)),
+				static_cast<unsigned long long>(counters.pass_breaks_depth.load(std::memory_order_relaxed)),
+				static_cast<unsigned long long>(counters.pass_breaks_upload.load(std::memory_order_relaxed)),
+				static_cast<unsigned long long>(counters.pass_breaks_readback.load(std::memory_order_relaxed)),
+				static_cast<unsigned long long>(counters.pass_breaks_feedback.load(std::memory_order_relaxed)),
+				info.stats.program_cache_lookups_ellided, info.stats.program_cache_lookups_total));
 		}
 
 		// The present side runs on its own queue, so queue order no longer
@@ -1708,6 +1722,21 @@ namespace mtl
 					static_cast<unsigned long long>(flexible.specializations), static_cast<unsigned long long>(flexible.full_compiles),
 					static_cast<unsigned long long>(flexible.fallbacks));
 
+				{
+					const u64 gpu_samples = counters.gpu_pass_samples.load(std::memory_order_relaxed);
+					const u64 gpu_average_us =
+						gpu_samples ? counters.gpu_pass_time_ns.load(std::memory_order_relaxed) / gpu_samples / 1000 : 0;
+					rsx_log.notice("Metal 4 pass stats: breaks color subset %llu, new target %llu, depth %llu, upload %llu, readback %llu, "
+					               "feedback %llu, gpu pass avg %llu us (%llu samples)",
+						static_cast<unsigned long long>(counters.pass_breaks_color_subset.load(std::memory_order_relaxed)),
+						static_cast<unsigned long long>(counters.pass_breaks_new_target.load(std::memory_order_relaxed)),
+						static_cast<unsigned long long>(counters.pass_breaks_depth.load(std::memory_order_relaxed)),
+						static_cast<unsigned long long>(counters.pass_breaks_upload.load(std::memory_order_relaxed)),
+						static_cast<unsigned long long>(counters.pass_breaks_readback.load(std::memory_order_relaxed)),
+						static_cast<unsigned long long>(counters.pass_breaks_feedback.load(std::memory_order_relaxed)),
+						static_cast<unsigned long long>(gpu_average_us), static_cast<unsigned long long>(gpu_samples));
+				}
+
 				// The ledger's per-class totals beside the driver total.  The
 				// difference between the two is the part a trim can return:
 				// idle heap reservations and any import the driver does not
@@ -1850,9 +1879,9 @@ namespace mtl
 		// queue.  The RSX thread only queues the request, so the drawable wait can
 		// never sit in front of an RSX commit.
 		//
-		// The queue is the back pressure: two requests, one composing and one
-		// waiting.  A full queue means the present side is behind, and the RSX
-		// thread waits here rather than on the display.
+		// The queue holds two requests, one composing and one waiting.  A full
+		// queue means the present side is behind; the ring policy below drops the
+		// oldest queued flip rather than blocking the RSX thread on the display.
 		//
 		// A backend whose present thread did not come up has no composition path;
 		// dropping the flip is the only safe outcome, because the request holds a
@@ -2023,10 +2052,10 @@ namespace mtl
 		return m_frame_resources->present.acquire(recorder, width, height, target);
 	}
 
-	void MTLGSRender::present_submit(command_recorder& recorder)
+	void MTLGSRender::present_submit(command_recorder& recorder, f64 flip_time)
 	{
 		std::lock_guard lock(m_presenter_mutex);
-		m_frame_resources->present.present(recorder);
+		m_frame_resources->present.present(recorder, flip_time);
 	}
 
 	void MTLGSRender::present_drain()
@@ -2246,7 +2275,7 @@ namespace mtl
 			// EXCISE-BEGIN fault-witness-present-source
 			resources.recorder.note_present_source(diagnostic_composed_source, request.wait_value);
 			// EXCISE-END fault-witness-present-source
-			present_submit(resources.recorder);
+			present_submit(resources.recorder, request.flip_time);
 		}
 
 		return drawable != nullptr;

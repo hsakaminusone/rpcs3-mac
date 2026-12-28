@@ -454,6 +454,17 @@ public:
 		return { result, &vertex_program, &fragment_program };
 	}
 
+	// Look up an installed pipeline without building one.  Used by the tier-two
+	// pipeline adoption at frame start.  The returned object stays alive for the
+	// cache's lifetime; the caller must not replace the unique_ptr's contents.
+	pipeline_type* find_graphics_pipeline(u32 vertex_program_id, u32 fragment_program_id, const pipeline_properties& properties)
+	{
+		const pipeline_key key = { vertex_program_id, fragment_program_id, properties };
+		reader_lock lock(m_pipeline_mutex);
+		const auto it = m_storage.find(key);
+		return it == m_storage.end() ? nullptr : it->second.get();
+	}
+
 	void fill_fragment_constants_buffer(std::span<f32> dst_buffer, const fragment_program_type& fragment_program, const RSXFragmentProgram& rsx_prog, bool sanitize = false) const
 	{
 		if (dst_buffer.size_bytes() < (fragment_program.constant_offsets.size() * 16))

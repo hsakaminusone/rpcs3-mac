@@ -84,6 +84,54 @@ namespace mtl
 		return m_has_pass_key && m_pass_key.matches(current_key());
 	}
 
+	framebuffer::pass_break_reason framebuffer::break_reason() const
+	{
+		if (!m_has_pass_key)
+		{
+			return pass_break_reason::new_target;
+		}
+
+		const pass_key next = current_key();
+
+		if (m_pass_key.matches(next))
+		{
+			return pass_break_reason::none;
+		}
+
+		if (m_pass_key.depth != next.depth || m_pass_key.scratch_depth != next.scratch_depth || m_pass_key.dummy_color != next.dummy_color)
+		{
+			return pass_break_reason::depth;
+		}
+
+		if (m_pass_key.visibility != next.visibility || m_pass_key.sample_count != next.sample_count || m_pass_key.width != next.width ||
+			m_pass_key.height != next.height)
+		{
+			return pass_break_reason::new_target;
+		}
+
+		// bind() compacts the bound colour targets into slots 0..count-1, so a set
+		// that is a subset or a superset of the previous one shares the prefix and
+		// differs only in the count.  That is the MRT -> colour 0 -> MRT switch.
+		const u32 shared = std::min<u32>(m_pass_key.color_count, next.color_count);
+		bool prefix_equal = true;
+
+		for (u32 index = 0; index < shared; ++index)
+		{
+			if (m_pass_key.color[index] != next.color[index])
+			{
+				prefix_equal = false;
+				break;
+			}
+		}
+
+		if (prefix_equal && m_pass_key.color_count != next.color_count)
+		{
+			return pass_break_reason::color_subset;
+		}
+
+		return pass_break_reason::new_target;
+	}
+
 	void framebuffer::reset()
 	{
 		m_color = {};

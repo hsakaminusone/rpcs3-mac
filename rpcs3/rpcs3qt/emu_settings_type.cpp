@@ -120,7 +120,6 @@ const std::map<emu_settings_type, cfg_location> settings_location =
 	{ emu_settings_type::MetalFramesInFlight,        get_cfg_location(local_cfg.video.metal_frames_in_flight) },
 	{ emu_settings_type::MetalInterpreterStepLimit,  get_cfg_location(local_cfg.video.metal_interpreter_step_limit) },
 	{ emu_settings_type::MetalLayerOpaque,           get_cfg_location(local_cfg.video.metal_layer_opaque) },
-	{ emu_settings_type::MetalDisableWorkarounds,    get_cfg_location(local_cfg.video.metal_disable_workarounds) },
 	{ emu_settings_type::MetalUploadRingCap,         get_cfg_location(local_cfg.video.metal_upload_ring_cap_mb) },
 	{ emu_settings_type::MetalUploadRingPresize,     get_cfg_location(local_cfg.video.metal_upload_ring_presize_mb) },
 	{ emu_settings_type::OutputScalingMode,          get_cfg_location(local_cfg.video.output_scaling) },

@@ -58,10 +58,6 @@ namespace mtl
 		// is set the bounds are also applied to the encoder, so the draw no longer
 		// depends on the mirror for the test itself.
 		bool native_depth_bounds = false;
-		// The largest texture-buffer width the device accepts.  A no-copy guest
-		// import larger than this cannot be wrapped in a texture-buffer view, so a
-		// vertex stream over it keeps the ring copy.
-		u64 max_texture_buffer_length = 0;
 	};
 
 	// The RSX address space is 32-bit, so the guest projection is 4 GiB.
@@ -212,9 +208,11 @@ namespace mtl
 		}
 
 		// The compiler the fixed internal pipelines and the interpreter use.
-		// They live for the whole session, so they get a compiler without a
-		// serializer and the archived compiler can be rotated and retired.  On a
-		// system without rotation there is only one compiler and this is it.
+		// They live for the whole session, so on a rotation-capable system they
+		// get a compiler without the rotating serializer.  Its own serializer
+		// records the fixed set into a separate archive that is written once at
+		// teardown and never rotates.  On a system without rotation there is
+		// only one compiler and this is it.
 		MTL4::Compiler* fixed_compiler() const
 		{
 			return m_fixed_compiler ? m_fixed_compiler.get() : m_compiler;
@@ -255,7 +253,8 @@ namespace mtl
 
 		// Write the captured pipelines to the archive of this device and OS
 		// Safe to call once, at teardown; a no-op when the
-		// on-disk shader cache is off or nothing was captured.
+		// on-disk shader cache is off or nothing was captured.  The rotating
+		// generations and the fixed-pipeline archive are both flushed here.
 		void flush_pipeline_archive();
 
 		// Crash-safe archive rotation.  A crash loses at most the pipelines
@@ -337,10 +336,13 @@ namespace mtl
 		void stop_flush_worker();
 		static void run_flush_task(flush_task& task);
 
-		// The archive directory entry prefix, empty when the on-disk shader cache
-		// is off or the PPU cache has no root.  Keyed by GPU, OS and generator
-		// inputs, because an archive is a device slice.
+		// The rotating archive directory entry prefix, empty when the on-disk
+		// shader cache is off or the PPU cache has no root.  Keyed by GPU, OS and
+		// generator inputs, because an archive is a device slice.
 		std::string m_archive_prefix;
+		// The fixed-pipeline archive prefix beside the rotating one.  Its files
+		// carry the interpreter and helper pipelines and never rotate.
+		std::string m_fixed_archive_prefix;
 		// This session's stamp, so a flush lands in a new file rather than
 		// overwriting an earlier one.
 		std::string m_session_stamp;
@@ -354,7 +356,7 @@ namespace mtl
 		std::vector<ref<MTL4::CommandQueue>> m_retired_queues;
 		// The generation new work uses.  Generation zero is the archived
 		// compiler until the first rotation; after that it retires like any
-		// other because the interpreter holds `m_fixed_compiler` instead.
+		// other because the interpreter uses `m_fixed_compiler` instead.
 		std::vector<archive_generation> m_generations;
 		u32 m_current_generation = 0;
 		std::chrono::steady_clock::time_point m_next_rotation{};
@@ -373,6 +375,7 @@ namespace mtl
 		// load.  They are reassigned only on the RSX thread.
 		MTL4::Compiler* m_compiler = nullptr;
 		ref<MTL4::Compiler> m_fixed_compiler;
+		ref<MTL4::PipelineDataSetSerializer> m_fixed_serializer;
 		MTL4::PipelineDataSetSerializer* m_serializer = nullptr;
 
 		ref<MTL4::Archive> m_archive;

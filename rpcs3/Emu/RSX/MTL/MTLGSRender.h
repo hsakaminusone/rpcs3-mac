@@ -252,7 +252,7 @@ namespace mtl
 		// on the RSX thread while the present thread composes, so both reach it
 		// through this pair, which serializes them.
 		bool present_acquire(command_recorder& recorder, u32 width, u32 height, MTL::Texture*& target);
-		void present_submit(command_recorder& recorder);
+		void present_submit(command_recorder& recorder, f64 flip_time);
 		std::mutex m_presenter_mutex;
 
 		// The worker is a named thread so its CPU time and state show up in

@@ -55,6 +55,8 @@ LOG_CHANNEL(mark_log, "MARK");
 #ifdef __APPLE__
 extern "C" int rpcs3_gs_frame_set_fullscreen(void* view, bool fullscreen);
 extern "C" bool rpcs3_gs_frame_is_fullscreen(void* view);
+extern "C" void* rpcs3_gs_frame_observe_fullscreen(void* view, void (*callback)(void*), void* context);
+extern "C" void rpcs3_gs_frame_unobserve_fullscreen(void* observer);
 #endif
 
 LOG_CHANNEL(gui_log, "GUI");
@@ -165,6 +167,14 @@ gs_frame::gs_frame(QScreen* screen, const QRect& geometry, const QIcon& appIcon,
 
 gs_frame::~gs_frame()
 {
+#ifdef __APPLE__
+	if (m_native_fullscreen_observer)
+	{
+		rpcs3_gs_frame_unobserve_fullscreen(m_native_fullscreen_observer);
+		m_native_fullscreen_observer = nullptr;
+	}
+#endif
+
 	g_user_asked_for_screenshot = false;
 	g_user_asked_for_recording = false;
 	g_user_asked_for_frame_capture = false;
@@ -468,6 +478,38 @@ bool gs_frame::is_fullscreen_window() const
 	return visibility() == FullScreen;
 }
 
+#ifdef __APPLE__
+void gs_frame::observe_native_fullscreen()
+{
+	m_native_fullscreen_observer = rpcs3_gs_frame_observe_fullscreen(
+		reinterpret_cast<void*>(winId()), &gs_frame::native_fullscreen_callback, this);
+}
+
+void gs_frame::finish_native_fullscreen(bool fullscreen)
+{
+	if (!m_native_fullscreen_target)
+	{
+		return;
+	}
+
+	const bool target = *m_native_fullscreen_target;
+	m_native_fullscreen_target.reset();
+	++m_fullscreen_serial;
+
+	if (fullscreen != target)
+	{
+		// A request arrived while the transition was running.
+		set_fullscreen(target);
+	}
+}
+
+void gs_frame::native_fullscreen_callback(void* context)
+{
+	auto* frame = static_cast<gs_frame*>(context);
+	frame->finish_native_fullscreen(rpcs3_gs_frame_is_fullscreen(reinterpret_cast<void*>(frame->winId())));
+}
+#endif
+
 void gs_frame::set_fullscreen(bool fullscreen)
 {
 #ifdef __APPLE__
@@ -478,10 +520,26 @@ void gs_frame::set_fullscreen(bool fullscreen)
 		return;
 	}
 
+	if (!m_native_fullscreen_observer)
+	{
+		observe_native_fullscreen();
+	}
+
 	switch (rpcs3_gs_frame_set_fullscreen(reinterpret_cast<void*>(winId()), fullscreen))
 	{
 	case 1:
 		m_native_fullscreen_target = fullscreen;
+		QTimer::singleShot(3000, this, [this, serial = ++m_fullscreen_serial]()
+		{
+			if (serial != m_fullscreen_serial || !m_native_fullscreen_target)
+			{
+				return;
+			}
+
+			// AppKit reports a refused transition only to the window delegate, which Qt
+			// owns.  Drop the pending target so the next request is not swallowed.
+			m_native_fullscreen_target.reset();
+		});
 		return;
 	case 0:
 		return;
@@ -1322,17 +1380,7 @@ bool gs_frame::event(QEvent* ev)
 	else if (ev->type() == QEvent::WindowStateChange)
 	{
 #ifdef __APPLE__
-		if (m_native_fullscreen_target)
-		{
-			const bool target = *m_native_fullscreen_target;
-			m_native_fullscreen_target.reset();
-
-			if (((windowState() & Qt::WindowFullScreen) != 0) != target)
-			{
-				// A request arrived while the transition was running.
-				set_fullscreen(target);
-			}
-		}
+		finish_native_fullscreen((windowState() & Qt::WindowFullScreen) != 0);
 #endif
 	}
 	else if (ev->type() == QEvent::MouseMove && (!m_show_mouse || m_mousehide_timer.isActive()))

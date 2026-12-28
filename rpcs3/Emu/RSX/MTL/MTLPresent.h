@@ -100,6 +100,10 @@ namespace mtl
 		// the present thread.
 		u64 present_index = 0;
 		u64 frame_index = 0;
+
+		// The game's flip time, stamped on the RSX thread.  Measuring on the
+		// present thread would measure the display instead of the game.
+		f64 flip_time = 0.0;
 	};
 
 	// The output tier of the present.  It owns the scale, calibration

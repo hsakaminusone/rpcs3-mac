@@ -1400,6 +1400,12 @@ namespace mtl
 		frame_resources& frame = *m_frame_resources;
 		auto& draw_call = m_ctx->register_state->current_draw_clause;
 
+		// Why the recorder closed the pass that was open before this draw.  It is
+		// read only when this draw cannot join the open pass, to classify the
+		// pass break for the counters.
+		bool previous_pass_closed = false;
+		mtl::command_recorder::boundary_cause previous_close_cause = mtl::command_recorder::boundary_cause::other;
+
 		// A draw that can write depth invalidates the depth-input mirror.
 		// The shared write serial only bumps once per framebuffer bind, so it
 		// cannot serve as a depth generation.  Bump per depth-writing draw.
@@ -1444,6 +1450,8 @@ namespace mtl
 		if (frame.encoder && static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
 		{
 			frame.encoder = nullptr;
+			previous_pass_closed = true;
+			previous_close_cause = frame.recorder.last_boundary_cause();
 		}
 
 		// The pre-pass below resolves every guest range the encode reads, so
@@ -1997,7 +2005,7 @@ namespace mtl
 		interpreter_status interpreter_state = interpreter_status::refused;
 		pipeline_properties interpreter_properties = properties;
 
-		if (interpreter_only || !program || !program->state)
+		if (interpreter_only || !program || !program->current_state())
 		{
 			// Only a miss reaches the interpreter.  `try_get` queues a first-use
 			// library or link on the compiler and reports `pending` without
@@ -2030,7 +2038,7 @@ namespace mtl
 		// skipped for this frame and drawn once the link publishes.  The 16 ms
 		// bound this replaces still stalled the FIFO reader at spawn, when every
 		// draw of a heavy frame is a first-use miss.
-		if (interpreter_only && !(program && program->state) && interpreter_state != interpreter_status::ready)
+		if (interpreter_only && !(program && program->current_state()) && interpreter_state != interpreter_status::ready)
 		{
 			// Interpreter-only has no real pipeline to fall back to, so it
 			// keeps its no-skip guarantee with the one synchronous build the mode
@@ -2042,7 +2050,7 @@ namespace mtl
 		// thread.  The async job was already queued by the cache miss, so skip
 		// this draw and let end()/begin() publish the link, which is plain
 		// async's contract.  Interpreter-only keeps its no-skip guarantee below.
-		if (!interpreter_only && interpreter_enabled && !interpreted && !(program && program->state))
+		if (!interpreter_only && interpreter_enabled && !interpreted && !(program && program->current_state()))
 		{
 			// TODO(excise): level 2; a refusal the async link will cover.
 			MTL_PROBE_LATCH(2, "draw/skipped interpreter refusal");
@@ -2051,11 +2059,11 @@ namespace mtl
 			return false;
 		}
 
-		if (interpreted && !(program && program->state))
+		if (interpreted && !(program && program->current_state()))
 		{
 			use_interpreter = true;
 		}
-		else if (program && program->state)
+		else if (program && program->current_state())
 		{
 			// The real pipeline won.
 		}
@@ -2431,6 +2439,8 @@ namespace mtl
 		if (frame.encoder && static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
 		{
 			frame.encoder = nullptr;
+			previous_pass_closed = true;
+			previous_close_cause = frame.recorder.last_boundary_cause();
 		}
 
 		// The emulated depth compare and the emulated depth-bounds test both
@@ -2509,6 +2519,8 @@ namespace mtl
 				if (frame.encoder && static_cast<MTL4::CommandEncoder*>(frame.encoder) != frame.recorder.current_encoder())
 				{
 					frame.encoder = nullptr;
+					previous_pass_closed = true;
+					previous_close_cause = frame.recorder.last_boundary_cause();
 				}
 
 				if (!mirror._impl)
@@ -2559,6 +2571,47 @@ namespace mtl
 		}
 		else
 		{
+			// The open pass, if one was open, is not absorbed.  Classify why for
+			// the pass-break counters before open_pass() resets the boundary cause.
+			{
+				auto& counters = mtl::stats::get();
+
+				if (policy.samples_attachment)
+				{
+					counters.pass_breaks_feedback.fetch_add(1, std::memory_order_relaxed);
+				}
+				else if (policy.encoder_open && !policy.pass_key_matches)
+				{
+					switch (frame.attachments.break_reason())
+					{
+					case mtl::framebuffer::pass_break_reason::color_subset:
+						counters.pass_breaks_color_subset.fetch_add(1, std::memory_order_relaxed);
+						break;
+					case mtl::framebuffer::pass_break_reason::depth:
+						counters.pass_breaks_depth.fetch_add(1, std::memory_order_relaxed);
+						break;
+					default:
+						counters.pass_breaks_new_target.fetch_add(1, std::memory_order_relaxed);
+						break;
+					}
+				}
+				else if (previous_pass_closed)
+				{
+					if (previous_close_cause == mtl::command_recorder::boundary_cause::upload)
+					{
+						counters.pass_breaks_upload.fetch_add(1, std::memory_order_relaxed);
+					}
+					else if (previous_close_cause == mtl::command_recorder::boundary_cause::readback)
+					{
+						counters.pass_breaks_readback.fetch_add(1, std::memory_order_relaxed);
+					}
+					else
+					{
+						counters.pass_breaks_new_target.fetch_add(1, std::memory_order_relaxed);
+					}
+				}
+			}
+
 			encoder = frame.attachments.open_pass(frame.recorder, 0, surface);
 
 			if (!encoder)
@@ -2632,7 +2685,7 @@ namespace mtl
 			emit_queue_barrier(encoder, barrier_spec{MTL::StageBlit, MTL::StageFragment, MTL4::VisibilityOptionDevice, true});
 		}
 
-		MTL::RenderPipelineState* const pipeline = use_interpreter ? interpreted->state : program->state;
+		MTL::RenderPipelineState* const pipeline = use_interpreter ? interpreted->state : program->current_state();
 
 		// A draw that joins the open pass re-applies only the state the
 		// previous draw did not already leave on this encoder.
@@ -2700,7 +2753,7 @@ namespace mtl
 		// the lookups per subdraw.
 		if (probe::at_least(5))
 		{
-			frame.current_pipeline_state = use_interpreter ? interpreted->state : program->state;
+			frame.current_pipeline_state = use_interpreter ? interpreted->state : program->current_state();
 			frame.current_pipeline_key =
 				static_cast<u32>(m_ctx->program.vp_metadata.ucode_hash ^ (m_ctx->program.fp_metadata.ucode_hash * 0x9e3779b1ull));
 			frame.current_vp_id = frame.compiled_vertex ? frame.compiled_vertex->id : 0;

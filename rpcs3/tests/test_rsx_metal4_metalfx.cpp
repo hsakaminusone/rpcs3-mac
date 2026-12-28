@@ -49,4 +49,32 @@ TEST(MTLMetalFx, ScalerCacheIsBounded)
 	EXPECT_LE(mtl::metalfx::max_cached_scalers, 16u);
 }
 
+TEST(MTLMetalFx, ExtentStabilityWaitsForTenIdenticalFrames)
+{
+	const mtl::metalfx::scaler_key key = mtl::metalfx::make_scaler_key(1280, 720, 1920, 1080, 80, 80);
+	mtl::metalfx::extent_stability stability;
+
+	for (u32 frame = 0; frame + 1 < mtl::metalfx::stable_frames_required; ++frame)
+	{
+		EXPECT_FALSE(stability.observe(key)) << "frame " << frame;
+	}
+
+	EXPECT_TRUE(stability.observe(key));
+	EXPECT_EQ(stability.frames(), mtl::metalfx::stable_frames_required);
+
+	// A new extent starts the wait again.
+	const mtl::metalfx::scaler_key moved = mtl::metalfx::make_scaler_key(1280, 720, 1920, 1081, 80, 80);
+	EXPECT_FALSE(stability.observe(moved));
+	EXPECT_EQ(stability.frames(), 1u);
+	for (u32 frame = 1; frame + 1 < mtl::metalfx::stable_frames_required; ++frame)
+	{
+		EXPECT_FALSE(stability.observe(moved)) << "frame " << frame;
+	}
+	EXPECT_TRUE(stability.observe(moved));
+
+	// Dynamic-resolution content moves inside the same input/output extent:
+	// the scaler key, and therefore the stability gate, does not change.
+	EXPECT_EQ(key, mtl::metalfx::make_scaler_key(1280, 720, 1920, 1080, 80, 80));
+}
+
 #endif // RSX_ENABLE_METAL4

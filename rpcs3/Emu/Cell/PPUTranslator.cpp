@@ -5,6 +5,8 @@
 #include "Emu/Cell/Common.h"
 #include "Emu/Cell/lv2/sys_sync.h"
 #include "PPUTranslator.h"
+#include "Utilities/aarch64_jit_cc.h"
+#include "Utilities/ppu_region_length.h"
 #include "Utilities/subpage_map.h"
 #include "PPUThread.h"
 #include "SPUThread.h"
@@ -46,55 +48,6 @@ PPUTranslator::PPUTranslator(LLVMContext& context, Module* _module, const ppu_mo
 	// Initialize transform passes
 	clear_transforms();
 
-#ifdef ARCH_ARM64
-	{
-		// Base reg table definition
-		// Assume all functions named __0x... are PPU functions and take the m_exec as the first arg
-		std::vector<std::pair<std::string, aarch64::gpr>> base_reg_lookup = {
-			{ "__0x", aarch64::x20 }, // PPU blocks
-			{ "__indirect", aarch64::x20 }, // Indirect jumps
-			{ "ppu_", aarch64::x19 }, // Fixed JIT helpers (e.g ppu_gateway)
-			{ "__", aarch64::x19 }    // Probably link table entries
-		};
-
-		// Build list of imposter functions built by the patch manager.  The
-		// patch path creates the registry before the module it patches is
-		// translated, so reading it is enough; nothing here creates it.
-		//
-		// The typemap is only touched while the emulator runs.  Outside one
-		// (a unit test builds a translator to exercise an emission) its type
-		// registration never completes, so even a lookup would wait forever
-		// for an initialisation that is not coming.
-		std::vector<std::string> faux_functions_list;
-
-		if (!Emu.IsStopped(true))
-		{
-			if (const auto* registry = g_fxo->try_get<ppu_patch_block_registry_t>())
-			{
-				for (const auto& a : registry->block_addresses)
-				{
-					faux_functions_list.push_back(fmt::format("__0x%x", a));
-				}
-			}
-		}
-
-		aarch64::GHC_frame_preservation_pass::config_t config =
-		{
-			.debug_info = false,         // Set to "true" to insert debug frames on x27
-			.use_stack_frames = false,   // We don't need this since the PPU GW allocates global scratch on the stack
-			.hypervisor_context_offset = ::offset32(&ppu_thread::hv_ctx),
-			.exclusion_callback = {},    // Unused, we don't have special exclusion functions on PPU
-			.base_register_lookup = base_reg_lookup,
-			.faux_function_list = std::move(faux_functions_list)
-		};
-
-		// Create transform pass
-		std::unique_ptr<translator_pass> ghc_fixup_pass = std::make_unique<aarch64::GHC_frame_preservation_pass>(config);
-
-		// Register it
-		register_transform_pass(ghc_fixup_pass);
-	}
-#endif
 
 	reset_transforms();
 
@@ -222,10 +175,18 @@ Function* PPUTranslator::Translate(const ppu_function& info)
 	bool need_check = info.size >= 16;
 	bool has_scalar_fp = false;
 	bool has_vector_fp_result = false;
+	bool has_negated_fp_result = false;
 
 	for (u64 addr = m_addr; addr < m_addr + info.size; addr += 4)
 	{
 		const u32 op = *ensure(m_info.get_ptr<u32>(::narrow<u32>(addr + base)));
+
+		if (s_ppu_decoder.decode(op) == &PPUTranslator::VNMSUBFP)
+		{
+			// The result is negated after the FP unit has produced its default NaN,
+			// so the hardware mode cannot give the PowerPC sign.
+			has_negated_fp_result = true;
+		}
 
 		const u32 primary = op >> 26;
 
@@ -278,7 +239,7 @@ Function* PPUTranslator::Translate(const ppu_function& info)
 		}
 	}
 
-	m_use_default_nan_scope = gv_has_default_nan_mode && g_cfg.core.ppu_fix_vnan && has_vector_fp_result && !has_scalar_fp;
+	m_use_default_nan_scope = gv_has_default_nan_mode && g_cfg.core.ppu_fix_vnan && has_vector_fp_result && !has_scalar_fp && !has_negated_fp_result;
 
 	m_thread = m_function->getArg(1);
 	m_base = m_function->getArg(3);
@@ -316,6 +277,14 @@ Function* PPUTranslator::Translate(const ppu_function& info)
 	}
 
 	m_ir->SetInsertPoint(body);
+
+	if (ppu_region_length::enabled())
+	{
+		// Review XII C2-1: count this block's length on every execution.  The
+		// count is a constant and the histogram is off unless the environment
+		// switch is set, so shipping code emits nothing.
+		Call(GetType<void>(), "__ppu_block_length", m_ir->getInt32(info.size / 4));
+	}
 
 	// Process blocks
 	const auto block = std::make_pair(info.addr, info.size);
@@ -780,7 +749,7 @@ void PPUTranslator::CallFunction(u64 target, Value* indirect)
 			if (!indirect)
 			{
 				callee = m_module->getOrInsertFunction(fmt::format("__0x%x", target_last - base), type);
-				cast<Function>(callee.getCallee())->setCallingConv(CallingConv::GHC);
+				cast<Function>(callee.getCallee())->setCallingConv(aarch64_jit_cc::llvm_convention);
 
 				if (g_cfg.core.ppu_prof)
 				{
@@ -806,7 +775,7 @@ void PPUTranslator::CallFunction(u64 target, Value* indirect)
 		{
 			const auto c = m_ir->CreateCall(target_callee, {m_exec, m_thread, target_seg0, m_base, GetGpr(0), GetGpr(1), GetGpr(2)});
 			c->setTailCallKind(llvm::CallInst::TCK_Tail);
-			c->setCallingConv(CallingConv::GHC);
+			c->setCallingConv(aarch64_jit_cc::llvm_convention);
 			m_ir->CreateRetVoid();
 		};
 
@@ -829,7 +798,7 @@ void PPUTranslator::CallFunction(u64 target, Value* indirect)
 	m_ir->SetInsertPoint(block);
 	const auto c = m_ir->CreateCall(callee, {m_exec, m_thread, seg0, m_base, GetGpr(0), GetGpr(1), GetGpr(2)});
 	c->setTailCallKind(llvm::CallInst::TCK_Tail);
-	c->setCallingConv(CallingConv::GHC);
+	c->setCallingConv(aarch64_jit_cc::llvm_convention);
 	m_ir->CreateRetVoid();
 }
 
