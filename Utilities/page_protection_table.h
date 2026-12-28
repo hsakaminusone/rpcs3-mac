@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <unordered_map>
 
 // One owner for page protection (design §7.2, C4-4).
@@ -31,6 +32,12 @@ public:
 	void acquire(const utils::address_range32& pages, utils::protection prot);
 	void release(const utils::address_range32& pages, utils::protection prot);
 
+	// Release a hold while leaving the current host protection untouched on
+	// pages that belong to `preserve`.  The hold is still forgotten so a later
+	// acquire applies the next effective protection.  Used for the unmap and
+	// reprotect paths, where the faulting page must not be passed to mprotect.
+	void release_preserving(const utils::address_range32& pages, utils::protection prot, const utils::address_range32& preserve);
+
 	// One client changes its own hold from one protection to another.
 	void change(const utils::address_range32& pages, utils::protection from, utils::protection to);
 
@@ -54,8 +61,10 @@ private:
 	static utils::protection effective_of(const entry& e) noexcept;
 	static bool is_empty(const entry& e) noexcept;
 
-	void update(const utils::address_range32& pages, utils::protection from, utils::protection to);
+	void update(const utils::address_range32& pages, utils::protection from, utils::protection to,
+		const utils::address_range32* preserve_apply = nullptr);
 
 	std::unordered_map<u32, entry> m_entries;
 	apply_fn m_apply;
+	mutable std::mutex m_mutex;
 };

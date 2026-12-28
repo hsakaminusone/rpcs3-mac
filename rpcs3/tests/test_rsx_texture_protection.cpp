@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include "Emu/RSX/Common/texture_cache_utils.h"
+#include "Utilities/page_protection_table.h"
 #include "util/vm.hpp"
 
 // The Metal backend's 16 KB host pages are larger than the guest's 4 KB unit.
@@ -26,40 +27,6 @@ namespace
 		return rsx::address_range32::start_end(start, end);
 	}
 
-	struct probe_section
-	{
-		utils::protection prot = utils::protection::ro;
-		rsx::address_range32 locked;
-		bool locked_flag = true;
-
-		bool is_locked(bool = false) const { return locked_flag; }
-		const rsx::address_range32& get_locked_range() const { return locked; }
-		utils::protection get_protection() const { return prot; }
-	};
-
-	struct release_plan
-	{
-		std::vector<rsx::address_range32> to_rw;
-		std::vector<rsx::address_range32> to_ro;
-	};
-
-	template <typename ForEach>
-	release_plan plan_release(const rsx::address_range32& released, const void* self, ForEach&& for_each)
-	{
-		rsx::address_range_vector32 to_rw, to_ro;
-		rsx::plan_released_protection(released, self, std::forward<ForEach>(for_each), to_rw, to_ro);
-
-		release_plan plan;
-		for (const auto& r : to_rw)
-		{
-			if (r.valid()) plan.to_rw.push_back(r);
-		}
-		for (const auto& r : to_ro)
-		{
-			if (r.valid()) plan.to_ro.push_back(r);
-		}
-		return plan;
-	}
 }
 
 TEST(TextureProtection, AWholeHostPageRangeIsProtected)
@@ -186,25 +153,24 @@ TEST(TextureProtection, ReleasingAPageUnderARoNeighbourKeepsItProtected)
 	const u32 base = addr(0x8000000);
 	const rsx::address_range32 shared_page = range(base, static_cast<u32>(base + s_page - 1));
 
-	probe_section releaser;
-	releaser.prot = utils::protection::ro;
-	releaser.locked = shared_page;
+	std::vector<std::pair<rsx::address_range32, utils::protection>> calls;
+	page_protection_table table([&](rsx::address_range32 r, utils::protection p) { calls.push_back({ r, p }); });
 
-	// The neighbour still relies on the shared page; shrinking the releaser
+	table.acquire(shared_page, utils::protection::ro);
+	table.acquire(shared_page, utils::protection::ro);
+	calls.clear();
+
+	// The neighbour still relies on the shared page; releasing one client
 	// must leave the page read-only, never rewrite it to rw.
-	probe_section neighbour;
-	neighbour.prot = utils::protection::ro;
-	neighbour.locked = shared_page;
+	table.release(shared_page, utils::protection::ro);
 
-	const release_plan plan = plan_release(shared_page, &releaser, [&](auto&& visit)
-	{
-		visit(releaser);
-		visit(neighbour);
-	});
+	EXPECT_TRUE(calls.empty());
+	EXPECT_EQ(table.effective(shared_page.start), utils::protection::ro);
 
-	EXPECT_TRUE(plan.to_rw.empty());
-	ASSERT_EQ(plan.to_ro.size(), 1u);
-	EXPECT_EQ(plan.to_ro[0], shared_page);
+	table.release(shared_page, utils::protection::ro);
+	ASSERT_EQ(calls.size(), 1u);
+	EXPECT_EQ(calls[0].first, shared_page);
+	EXPECT_EQ(calls[0].second, utils::protection::rw);
 }
 
 TEST(TextureProtection, ReleasingAPageUnderANoNeighbourKeepsItNoAccess)
@@ -212,22 +178,16 @@ TEST(TextureProtection, ReleasingAPageUnderANoNeighbourKeepsItNoAccess)
 	const u32 base = addr(0x8100000);
 	const rsx::address_range32 shared_page = range(base, static_cast<u32>(base + s_page - 1));
 
-	probe_section releaser;
-	releaser.prot = utils::protection::ro;
-	releaser.locked = shared_page;
+	std::vector<std::pair<rsx::address_range32, utils::protection>> calls;
+	page_protection_table table([&](rsx::address_range32 r, utils::protection p) { calls.push_back({ r, p }); });
 
-	probe_section neighbour;
-	neighbour.prot = utils::protection::no;
-	neighbour.locked = shared_page;
+	table.acquire(shared_page, utils::protection::no);
+	table.acquire(shared_page, utils::protection::ro);
+	calls.clear();
 
-	const release_plan plan = plan_release(shared_page, &releaser, [&](auto&& visit)
-	{
-		visit(releaser);
-		visit(neighbour);
-	});
-
-	EXPECT_TRUE(plan.to_rw.empty());
-	EXPECT_TRUE(plan.to_ro.empty());
+	table.release(shared_page, utils::protection::ro);
+	EXPECT_TRUE(calls.empty());
+	EXPECT_EQ(table.effective(shared_page.start), utils::protection::no);
 }
 
 TEST(TextureProtection, AHybridHashFailureReleasesOnlyPagesNoNeighbourHolds)
@@ -237,24 +197,19 @@ TEST(TextureProtection, AHybridHashFailureReleasesOnlyPagesNoNeighbourHolds)
 	const rsx::address_range32 neighbour_page = range(static_cast<u32>(base + s_page), static_cast<u32>(base + 2 * s_page - 1));
 	const rsx::address_range32 hybrid_locked_range = range(base, static_cast<u32>(base + 2 * s_page - 1));
 
-	probe_section hybrid;
-	hybrid.prot = utils::protection::ro;
-	hybrid.locked = hybrid_locked_range;
+	std::vector<std::pair<rsx::address_range32, utils::protection>> calls;
+	page_protection_table table([&](rsx::address_range32 r, utils::protection p) { calls.push_back({ r, p }); });
 
-	probe_section neighbour;
-	neighbour.prot = utils::protection::ro;
-	neighbour.locked = neighbour_page;
+	table.acquire(hybrid_locked_range, utils::protection::ro);
+	table.acquire(neighbour_page, utils::protection::ro);
+	calls.clear();
 
 	// A hybrid section that fails its hash drops its whole protected set.  The
 	// page shared with a locked neighbour has to stay protected.
-	const release_plan plan = plan_release(hybrid_locked_range, &hybrid, [&](auto&& visit)
-	{
-		visit(hybrid);
-		visit(neighbour);
-	});
+	table.release(hybrid_locked_range, utils::protection::ro);
 
-	ASSERT_EQ(plan.to_rw.size(), 1u);
-	EXPECT_EQ(plan.to_rw[0], free_page);
-	ASSERT_EQ(plan.to_ro.size(), 1u);
-	EXPECT_EQ(plan.to_ro[0], neighbour_page);
+	ASSERT_EQ(calls.size(), 1u);
+	EXPECT_EQ(calls[0].first, free_page);
+	EXPECT_EQ(calls[0].second, utils::protection::rw);
+	EXPECT_EQ(table.effective(neighbour_page.start), utils::protection::ro);
 }

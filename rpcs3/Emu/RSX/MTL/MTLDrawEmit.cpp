@@ -47,6 +47,7 @@
 #include "MTLShader.h"
 #include "MTLShaderInterpreter.h"
 #include "MTLStats.h"
+#include "util/fnv_hash.hpp"
 #include "MTLSurfaceCache.h"
 #include "MTLSurfaceState.h"
 #include "MTLTextureCache.h"
@@ -1176,6 +1177,26 @@ namespace mtl
 // EXCISE-END freeze-fs-offset
 #endif
 
+	// The conversion contract a snapshot key carries.  A span is only
+	// interchangeable with an earlier copy when the interleaved layout that
+	// reads it is the same.
+	static u64 vertex_snapshot_contract(const rsx::interleaved_range_info& block)
+	{
+		usz hash = rpcs3::fnv_seed;
+		hash = rpcs3::hash64(hash, static_cast<u64>(block.attribute_stride));
+		hash = rpcs3::hash64(hash, static_cast<u64>(block.base_offset));
+		hash = rpcs3::hash64(hash, static_cast<u64>(block.single_vertex ? 1u : 0u));
+
+		for (const rsx::interleaved_attribute_t& attrib : block.locations)
+		{
+			hash = rpcs3::hash64(hash, static_cast<u64>(attrib.index));
+			hash = rpcs3::hash64(hash, static_cast<u64>(attrib.modulo ? 1u : 0u));
+			hash = rpcs3::hash64(hash, static_cast<u64>(attrib.frequency));
+		}
+
+		return static_cast<u64>(hash);
+	}
+
 	vertex_input_state MTLGSRender::build_draw_command(bool& ring_dropped, std::vector<index_conversion>* conversions)
 	{
 		frame_resources& frame = *m_frame_resources;
@@ -1219,6 +1240,13 @@ namespace mtl
 		bool cacheable = required.first && !g_cfg.video.disable_vertex_cache &&
 		                 frame.vertex_layout.interleaved_blocks.size() == 1 && draw_call.command != rsx::draw_command::inlined_array;
 
+		// A snapshot is the same raw span the ring would receive, kept across
+		// frames.  A valid one skips the reservation and the copy entirely.
+		stream_snapshot_key snapshot_key{};
+		bool snapshot_key_valid = false;
+		bool snapshot_hit = false;
+		u64 snapshot_stream_id = 0;
+
 		if (cacheable)
 		{
 			const auto& block = *frame.vertex_layout.interleaved_blocks[0];
@@ -1243,7 +1271,31 @@ namespace mtl
 			}
 		}
 
-		if (required.first && !persistent_cached)
+		if (cacheable && !persistent_cached)
+		{
+			auto& block = *frame.vertex_layout.interleaved_blocks[0];
+			const draw::vertex_span span = draw::vertex_block_span(block.real_offset_address, block.attribute_stride,
+				block.calculate_required_range(vertex_base, vertex_count));
+
+			if (span.valid() && frame.snapshots.enabled())
+			{
+				snapshot_key.address = span.address;
+				snapshot_key.length = span.length;
+				snapshot_key.contract = vertex_snapshot_contract(block);
+				snapshot_key_valid = true;
+
+				const stream_snapshot_lookup snapshot = frame.snapshots.lookup(snapshot_key);
+
+				if (snapshot.hit)
+				{
+					persistent_base = snapshot.offset;
+					snapshot_stream_id = snapshot.resource_id;
+					snapshot_hit = true;
+				}
+			}
+		}
+
+		if (required.first && !persistent_cached && !snapshot_hit)
 		{
 			persistent_data = frame.constants.persistent_stream().alloc(required.first, persistent_base);
 
@@ -1256,7 +1308,7 @@ namespace mtl
 				return {};
 			}
 
-			if (cacheable)
+			if (cacheable && !snapshot_hit)
 			{
 				frame.vertex_cache.store_range(cache_address, required.first, persistent_base);
 			}
@@ -1290,7 +1342,7 @@ namespace mtl
 		// The rings can grow between subdraws, so each subdraw carries the
 		// resource id its own reservation was made in.  A retired ring
 		// lives until the next begin_frame.
-		const u64 persistent_stream_id = frame.constants.persistent_stream().resource_id()._impl;
+		const u64 persistent_stream_id = snapshot_hit ? snapshot_stream_id : frame.constants.persistent_stream().resource_id()._impl;
 		const u64 volatile_stream_id = frame.constants.volatile_stream().resource_id()._impl;
 
 		// The transform constants this subdraw reads, uploaded now,
@@ -1336,6 +1388,13 @@ namespace mtl
 			MTL_PERF_SCOPE(1, "draw/vertex upload");
 			RSX(m_ctx)->GRAPH_frontend().write_vertex_data_to_memory(
 				frame.vertex_layout, vertex_base, vertex_count, persistent_data, volatile_data);
+		}
+
+		if (snapshot_key_valid && !snapshot_hit)
+		{
+			// This draw stays on the ring.  A promotion that completes here is
+			// bound from the next frame, once its bytes are in place.
+			frame.snapshots.observe(snapshot_key);
 		}
 
 		m_ctx->stats.vertex_upload_time += m_profiler.duration();

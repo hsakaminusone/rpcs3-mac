@@ -235,6 +235,7 @@ if(BUILD_RPCS3_TESTS)
             tests/test_rsx_metal4_ref.cpp
             tests/test_rsx_metal4_scheduler.cpp
             tests/test_rsx_metal4_state.cpp
+            tests/test_rsx_metal4_stream_snapshot.cpp
             tests/test_rsx_metal4_texture_types.cpp
             tests/test_rsx_mm_queue.cpp
             tests/test_rsx_texture_protection.cpp

@@ -5,6 +5,7 @@
 
 #include "Emu/RSX/Common/simple_array.hpp"
 #include "Utilities/address_range.h"
+#include "Utilities/page_protection_table.h"
 
 namespace rsx
 {
@@ -45,6 +46,10 @@ namespace rsx
 	};
 
 	void mm_protect(void* start, u64 length, utils::protection prot);
+
+	// The single owner for host-page protection requests shared by the RSX
+	// clients (texture sections, ZCULL report pages, snapshot streams).
+	page_protection_table& host_page_protection();
 	void mm_flush_lazy();
 	void mm_flush(u32 vm_address);
 	void mm_flush(const rsx::simple_array<utils::address_range64>& ranges);

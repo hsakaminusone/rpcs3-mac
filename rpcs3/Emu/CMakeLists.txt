@@ -820,6 +820,7 @@ if(TARGET 3rdparty_metal)
         RSX/MTL/MTLEncoderState.cpp
         RSX/MTL/MTLArgumentBinds.cpp
         RSX/MTL/MTLConstants.cpp
+        RSX/MTL/MTLStreamSnapshot.cpp
         RSX/MTL/MTLHandles.cpp
         RSX/MTL/MTLTextureCache.cpp
         RSX/MTL/MTLGSRender.cpp

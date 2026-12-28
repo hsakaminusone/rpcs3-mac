@@ -10,6 +10,7 @@ page_protection_table::page_protection_table(apply_fn apply)
 
 void page_protection_table::set_apply(apply_fn apply)
 {
+	std::lock_guard lock(m_mutex);
 	m_apply = std::move(apply);
 }
 
@@ -35,20 +36,30 @@ bool page_protection_table::is_empty(const entry& e) noexcept
 
 void page_protection_table::acquire(const utils::address_range32& pages, utils::protection prot)
 {
+	std::lock_guard lock(m_mutex);
 	update(pages, utils::protection::rw, prot);
 }
 
 void page_protection_table::release(const utils::address_range32& pages, utils::protection prot)
 {
+	std::lock_guard lock(m_mutex);
 	update(pages, prot, utils::protection::rw);
+}
+
+void page_protection_table::release_preserving(const utils::address_range32& pages, utils::protection prot, const utils::address_range32& preserve)
+{
+	std::lock_guard lock(m_mutex);
+	update(pages, prot, utils::protection::rw, preserve.valid() ? &preserve : nullptr);
 }
 
 void page_protection_table::change(const utils::address_range32& pages, utils::protection from, utils::protection to)
 {
+	std::lock_guard lock(m_mutex);
 	update(pages, from, to);
 }
 
-void page_protection_table::update(const utils::address_range32& pages, utils::protection from, utils::protection to)
+void page_protection_table::update(const utils::address_range32& pages, utils::protection from, utils::protection to,
+	const utils::address_range32* preserve_apply)
 {
 	if (!pages.valid() || from == to)
 	{
@@ -139,10 +150,12 @@ void page_protection_table::update(const utils::address_range32& pages, utils::p
 		}
 
 		const utils::protection new_prot = effective_of(after);
+		const u32 page_address = static_cast<u32>(address);
+		const bool preserved = preserve_apply && preserve_apply->overlaps(page_address);
 
-		if (new_prot != old_prot)
+		if (new_prot != old_prot && !preserved)
 		{
-			flush(page, static_cast<u32>(address + page_size - 1), new_prot);
+			flush(page_address, static_cast<u32>(address + page_size - 1), new_prot);
 		}
 	}
 
@@ -157,6 +170,7 @@ void page_protection_table::update(const utils::address_range32& pages, utils::p
 
 utils::protection page_protection_table::effective(u32 page_start) const
 {
+	std::lock_guard lock(m_mutex);
 	const u32 page = utils::page_start(page_start);
 	const auto it = m_entries.find(page);
 	return it != m_entries.end() ? effective_of(it->second) : utils::protection::rw;
@@ -164,10 +178,12 @@ utils::protection page_protection_table::effective(u32 page_start) const
 
 usz page_protection_table::blocked_pages() const
 {
+	std::lock_guard lock(m_mutex);
 	return m_entries.size();
 }
 
 void page_protection_table::reset()
 {
+	std::lock_guard lock(m_mutex);
 	m_entries.clear();
 }

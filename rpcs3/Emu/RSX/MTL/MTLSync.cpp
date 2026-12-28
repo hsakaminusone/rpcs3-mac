@@ -389,6 +389,10 @@ namespace mtl
 		// The guest bytes behind a cached vertex range changed, so the
 		// converted copy is stale.
 		m_frame_resources->vertex_cache.purge_range(memory_address, memory_range);
+
+		// The bytes a snapshot copied came from this range, so the copy no
+		// longer matches the guest image.
+		m_frame_resources->snapshots.invalidate_range(utils::address_range32::start_length(memory_address, memory_range), false);
 	}
 
 	// A guest access to a locked page invalidates the sections that overlap it
@@ -515,6 +519,11 @@ namespace mtl
 			rsx::mm_flush(address);
 		}
 
+		// A write that reached a page a snapshot copied must drop that snapshot.
+		// The clear is a state change only: the renderer thread owns every
+		// encode and every free.
+		const bool snapshot_handled = is_writing && frame->snapshots.invalidate_write_address(address);
+
 		auto result = [&]
 		{
 			// TODO(excise): level 1; block timer.
@@ -533,6 +542,13 @@ namespace mtl
 
 		if (!result.violation_handled)
 		{
+			// Releasing a snapshot's page hold can be all the fault needed.
+			if (snapshot_handled)
+			{
+				MTL_PERF_COUNT(1, "fault/handled", 1);
+				return true;
+			}
+
 			// The fault is not the texture cache's; the thread then asks ZCULL.
 			// TODO(excise): level 1; running total.
 			MTL_PERF_COUNT(1, "fault/unhandled", 1);

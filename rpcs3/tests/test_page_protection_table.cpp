@@ -130,3 +130,26 @@ TEST(PageProtectionTable, ResetForgetsEveryHold)
 	EXPECT_EQ(table.blocked_pages(), 0u);
 	EXPECT_EQ(table.effective(20 * s_page), utils::protection::rw);
 }
+
+TEST(PageProtectionTable, ReleasePreservingForgetsHoldsWithoutTouchingPreservedPages)
+{
+	std::vector<applied> calls;
+	page_protection_table table([&](utils::address_range32 r, utils::protection p) { calls.push_back({ r, p }); });
+
+	const auto all = range(30, 3);
+	const auto keep = range(31, 1);
+
+	table.acquire(all, utils::protection::no);
+	calls.clear();
+
+	table.release_preserving(all, utils::protection::no, keep);
+	EXPECT_EQ(table.effective(30 * s_page), utils::protection::rw);
+	EXPECT_EQ(table.effective(31 * s_page), utils::protection::rw);
+	EXPECT_EQ(table.blocked_pages(), 0u);
+
+	ASSERT_EQ(calls.size(), 2u);
+	EXPECT_EQ(calls[0].range, range(30, 1));
+	EXPECT_EQ(calls[0].prot, utils::protection::rw);
+	EXPECT_EQ(calls[1].range, range(32, 1));
+	EXPECT_EQ(calls[1].prot, utils::protection::rw);
+}

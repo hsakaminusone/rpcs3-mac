@@ -94,6 +94,13 @@ namespace mtl
 		// run that a title is sampling a layout the backend does not know.
 		std::atomic<u64> unknown_surface_formats{0};
 		std::atomic<u64> unknown_texture_formats{0};
+		// Promoted vertex-stream snapshots: a hit served a draw without a ring
+		// reservation, a promotion copied a new stable span, and an invalidation
+		// dropped one after a guest write.  All zero on the default ring path.
+		std::atomic<u64> stream_snapshot_hits{0};
+		std::atomic<u64> stream_snapshot_misses{0};
+		std::atomic<u64> stream_snapshot_promotions{0};
+		std::atomic<u64> stream_snapshot_invalidations{0};
 
 		static stats& get()
 		{
@@ -107,6 +114,7 @@ namespace mtl
 					 &pass_restarts, &pass_restart_failures, &draws_skipped, &ring_drops, &draws_skipped_compiling, &interpreter_draws,
 					 &interpreter_refusals, &latched_failures, &upload_bytes, &readback_bytes, &memory_pressure_events, &section_evictions,
 					 &surfaces_freed, &guest_import_evictions, &unknown_surface_formats, &unknown_texture_formats, &env_uploads,
+					 &stream_snapshot_hits, &stream_snapshot_misses, &stream_snapshot_promotions, &stream_snapshot_invalidations,
 					 &state_sets, &table_binds, &pool_waits, &readback_commits, &hint_commits, &deferred_faults, &readbacks,
 					 &pass_breaks_color_subset, &pass_breaks_new_target, &pass_breaks_depth, &pass_breaks_upload, &pass_breaks_readback,
 					 &pass_breaks_feedback, &gpu_pass_time_ns, &gpu_pass_samples})

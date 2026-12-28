@@ -83,6 +83,11 @@ TEST_F(ledger_fixture, charges_track_each_class_and_the_total)
 	EXPECT_EQ(ledger.total(mtl::mem_class::heap_private), 100);
 	EXPECT_EQ(ledger.total(mtl::mem_class::upload_ring), 100);
 	EXPECT_EQ(ledger.total(mtl::mem_class::present), 0);
+	EXPECT_EQ(mtl::mem_class_name(mtl::mem_class::stream_snapshot), "stream-snapshot");
+	ledger.charge(mtl::mem_class::stream_snapshot, 120);
+	EXPECT_EQ(ledger.total(mtl::mem_class::stream_snapshot), 120);
+	ledger.charge(mtl::mem_class::stream_snapshot, -120);
+	EXPECT_EQ(ledger.total(mtl::mem_class::stream_snapshot), 0);
 	EXPECT_EQ(ledger.charged_total(), 200);
 
 	// A release carries the same class as the charge.

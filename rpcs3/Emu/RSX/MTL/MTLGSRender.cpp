@@ -497,6 +497,8 @@ namespace mtl
 			return false;
 		}
 
+		m_frame_resources->snapshots.init(m_frame_resources->resources, memory_ledger::get().recommended());
+
 		// EXCISE-BEGIN fault-witness-name
 		// A loss report must say which recorder it came from: the present queue's
 		// timeout is the canary, and the RSX recorder is the one holding the scene.
@@ -850,6 +852,7 @@ namespace mtl
 				thread->set_guest_memory_mapped_handler({});
 			}
 
+			m_frame_resources->snapshots.shutdown();
 			m_frame_resources->resources.shutdown();
 			m_frame_resources.reset();
 		}
@@ -1244,6 +1247,7 @@ namespace mtl
 		m_frame_resources->output.on_slot_complete(slot);
 		m_frame_resources->zcull_control.on_frame_complete();
 		m_frame_resources->constants.begin_frame(m_frame_resources->recorder.slot());
+		m_frame_resources->snapshots.begin_frame(m_frame_resources->resources.frame_serial());
 		// The persistent ring restarts its cursor with the new frame, so the
 		// offsets of the previous frame no longer name the data they staged.
 		m_frame_resources->vertex_cache.purge();
@@ -1559,6 +1563,7 @@ namespace mtl
 			// A cached view of this range, and every scaled or cropped view derived
 			// from it, is stale the moment the range becomes an attachment.
 			textures.notify_surface_changed(range);
+			m_frame_resources->snapshots.invalidate_range(range, false);
 
 			if (g_cfg.video.write_color_buffers)
 			{
@@ -1641,6 +1646,7 @@ namespace mtl
 
 				const auto range = m_ctx->fb.depth_surface_info.get_memory_range(m_ctx->fb.layout.aa_factors);
 				textures.notify_surface_changed(range);
+				m_frame_resources->snapshots.invalidate_range(range, false);
 
 				if (g_cfg.video.write_depth_buffer)
 				{
@@ -2718,6 +2724,14 @@ namespace mtl
 		MTL_NOTE(3, "Metal 4: invalidate memory range");
 
 		const auto data = m_frame_resources->textures.invalidate_range(m_frame_resources->recorder, range, cause);
+
+		// The guest bypasses the page protection when a write-back lands, and
+		// an unmap removes the bytes outright; both make a snapshot stale.  Reads
+		// and a protection change leave the bytes as they were.
+		if (!cause.is_read())
+		{
+			m_frame_resources->snapshots.invalidate_range(range, cause == rsx::invalidation_cause::unmap);
+		}
 
 		if (cause == rsx::invalidation_cause::unmap && data.violation_handled)
 		{

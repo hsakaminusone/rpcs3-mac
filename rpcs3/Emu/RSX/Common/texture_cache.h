@@ -721,29 +721,6 @@ namespace rsx
 		virtual void on_section_destroyed(section_storage_type& /*section*/)
 		{}
 
-		// Caller holds m_cache_mutex for writing.
-		void release_protection(const address_range32& range, const section_storage_type* self)
-		{
-			address_range_vector32 to_rw, to_ro;
-
-			plan_released_protection(range, self, [&](auto&& visit)
-			{
-				for (auto it = m_storage.range_begin(range, locked_range, true); it != m_storage.range_end(); ++it)
-				{
-					visit(*it);
-				}
-			}, to_rw, to_ro);
-
-			for (const auto& r : to_rw)
-			{
-				if (r.valid()) rsx::memory_protect(r, utils::protection::rw);
-			}
-
-			for (const auto& r : to_ro)
-			{
-				if (r.valid()) rsx::memory_protect(r, utils::protection::ro);
-			}
-		}
 
 
 	protected:
@@ -949,47 +926,21 @@ namespace rsx
 		}
 
 
-		// Merges the protected ranges of the sections in "sections" into "result"
-		void merge_protected_ranges(address_range_vector32 &result, const std::vector<section_storage_type*> &sections)
-		{
-			result.reserve(result.size() + sections.size());
-
-			// Copy ranges to result, merging them if possible
-			for (const auto &section : sections)
-			{
-				ensure(section->is_locked(true));
-				const auto &new_range = section->get_locked_range();
-				AUDIT(new_range.is_page_range());
-
-				result.merge(new_range);
-			}
-		}
-
 		// NOTE: It is *very* important that data contains exclusions for *all* sections that overlap sections_to_unprotect/flush
 		//       Otherwise the page protections will end up incorrect and things will break!
 		void unprotect_set(thrashed_set& data)
 		{
-			auto protect_ranges = [](address_range_vector32& _set, utils::protection _prot)
+			auto discard_set = [&](std::vector<section_storage_type*>& _set)
 			{
-				//u32 count = 0;
-				for (auto &range : _set)
-				{
-					if (range.valid())
-					{
-						rsx::memory_protect(range, _prot);
-						//count++;
-					}
-				}
-				//rsx_log.error("Set protection of %d blocks to 0x%x", count, static_cast<u32>(prot));
-			};
-
-			auto discard_set = [](std::vector<section_storage_type*>& _set)
-			{
+				const bool keep_fault_range = data.cause.keep_fault_range_protection();
 				for (auto* section : _set)
 				{
 					ensure(section->is_flushed() || section->is_dirty());
 
-					section->discard(/*set_dirty*/ false);
+					// Each section owns its own hold in the protection table.
+					// Releasing it leaves any overlapping section's protection
+					// intact without needing range exclusions here.
+					section->discard(/*set_dirty*/ false, keep_fault_range ? data.fault_range : address_range32{});
 				}
 			};
 
@@ -998,86 +949,6 @@ namespace rsx
 			AUDIT(data.invalidate_range.is_page_range());
 			AUDIT(data.is_flushed());
 
-			// Merge ranges to unprotect
-			address_range_vector32 ranges_to_unprotect;
-			address_range_vector32 ranges_to_protect_ro;
-			ranges_to_unprotect.reserve(data.sections_to_unprotect.size() + data.sections_to_flush.size() + data.sections_to_exclude.size());
-
-			merge_protected_ranges(ranges_to_unprotect, data.sections_to_unprotect);
-			merge_protected_ranges(ranges_to_unprotect, data.sections_to_flush);
-			AUDIT(!ranges_to_unprotect.empty());
-
-			// Apply exclusions and collect ranges of excluded pages that need to be reprotected RO (i.e. only overlap RO regions)
-			if (!data.sections_to_exclude.empty())
-			{
-				ranges_to_protect_ro.reserve(data.sections_to_exclude.size());
-
-				u32 no_access_count = 0;
-				for (const auto &excluded : data.sections_to_exclude)
-				{
-					ensure(excluded->is_locked(true));
-					address_range32 exclusion_range = excluded->get_locked_range();
-
-					// We need to make sure that the exclusion range is *inside* invalidate range
-					exclusion_range.intersect(data.invalidate_range);
-
-					// Sanity checks
-					AUDIT(exclusion_range.is_page_range());
-					AUDIT((data.cause.is_read() && !excluded->is_flushable()) || data.cause.skip_fbos() || !exclusion_range.overlaps(data.fault_range));
-
-					// Apply exclusion
-					ranges_to_unprotect.exclude(exclusion_range);
-
-					// Keep track of RO exclusions
-					// TODO ruipin: Bug here, we cannot add the whole exclusion range to ranges_to_reprotect, only the part inside invalidate_range
-					utils::protection prot = excluded->get_protection();
-					if (prot == utils::protection::ro)
-					{
-						ranges_to_protect_ro.merge(exclusion_range);
-					}
-					else if (prot == utils::protection::no)
-					{
-						no_access_count++;
-					}
-					else
-					{
-						fmt::throw_exception("Unreachable");
-					}
-				}
-
-				// Exclude NA ranges from ranges_to_reprotect_ro
-				if (no_access_count > 0 && !ranges_to_protect_ro.empty())
-				{
-					for (auto &exclusion : data.sections_to_exclude)
-					{
-						if (exclusion->get_protection() != utils::protection::ro)
-						{
-							ranges_to_protect_ro.exclude(exclusion->get_locked_range());
-						}
-					}
-				}
-			}
-			AUDIT(!ranges_to_unprotect.empty());
-
-			// Exclude the fault range if told to do so (this means the fault_range got unmapped or is otherwise invalid)
-			if (data.cause.keep_fault_range_protection())
-			{
-				ranges_to_unprotect.exclude(data.fault_range);
-				ranges_to_protect_ro.exclude(data.fault_range);
-
-				AUDIT(!ranges_to_unprotect.overlaps(data.fault_range));
-				AUDIT(!ranges_to_protect_ro.overlaps(data.fault_range));
-			}
-			else
-			{
-				AUDIT(ranges_to_unprotect.inside(data.invalidate_range));
-				AUDIT(ranges_to_protect_ro.inside(data.invalidate_range));
-			}
-			AUDIT(!ranges_to_protect_ro.overlaps(ranges_to_unprotect));
-
-			// Unprotect and discard
-			protect_ranges(ranges_to_unprotect, utils::protection::rw);
-			protect_ranges(ranges_to_protect_ro, utils::protection::ro);
 			discard_set(data.sections_to_unprotect);
 			discard_set(data.sections_to_flush);
 
@@ -1248,7 +1119,7 @@ namespace rsx
 						else if (tex.inside(fault_range, section_bounds::locked_range))
 						{
 							// Discard - this section won't be needed any more
-							tex.discard(/* set_dirty */ true);
+							tex.discard(/* set_dirty */ true, fault_range);
 							result.invalidate_samplers = true;
 							result.num_discarded++;
 						}
@@ -1757,10 +1628,12 @@ namespace rsx
 				/*out*/ bool& dst_is_render_target,
 				/*out*/ image_resource_type& dest_texture,
 				/*out*/ typeless_xfer& typeless_info,
+				/*out*/ address_range32& prelocked_range,
 				reader_lock& lock,
 				Args&&... extras)
 			{
 				ensure(!dest_texture);
+				prelocked_range.invalidate();
 
 				// Need to calculate the minimum required size that will fit the data, anchored on the rsx_address
 				// If the application starts off with an 'inseted' section, the guessed dimensions may not fit!
@@ -1810,7 +1683,9 @@ namespace rsx
 					{
 						// Keep Cell from touching the range we need
 						const auto prot_range = dst_range.to_page_range();
-						utils::memory_protect(vm::base(prot_range.start), prot_range.length(), utils::protection::no);
+						host_page_protection().acquire(prot_range, utils::protection::no);
+						rsx::mm_flush(prot_range.start);
+						prelocked_range = prot_range;
 
 						force_dma_load = true;
 					}
@@ -1882,7 +1757,9 @@ namespace rsx
 						// HACK: workaround for data race with Cell
 						// Pre-lock the memory range we'll be touching, then load with super_ptr
 						const auto prot_range = dst_range.to_page_range();
-						utils::memory_protect(vm::base(prot_range.start), prot_range.length(), utils::protection::no);
+						host_page_protection().acquire(prot_range, utils::protection::no);
+						rsx::mm_flush(prot_range.start);
+						prelocked_range = prot_range;
 
 						dst_surface->state_flags |= rsx::surface_state_flags::force_data_load | rsx::surface_state_flags::erase_bkgnd;
 						// set_component_order(*cached_dest, preferred_dst_format, channel_order);
@@ -3721,6 +3598,7 @@ namespace rsx
 
 			section_storage_type* cached_dest = nullptr;
 			section_storage_type* cached_src = nullptr;
+			address_range32 prelocked_range;
 			bool dst_is_depth_surface = false;
 			u16 max_dst_width = dst.width;
 			u16 max_dst_height = dst.height;
@@ -3855,11 +3733,18 @@ namespace rsx
 					dst_is_render_target,
 					dest_texture,
 					typeless_info,
+					prelocked_range,
 					lock,
 					std::forward<Args>(extras)...);
 			}
 
 			ensure(cached_dest || dst_is_render_target);
+
+			if (prelocked_range.valid() && dst_is_render_target)
+			{
+				host_page_protection().release(prelocked_range, utils::protection::no);
+				prelocked_range.invalidate();
+			}
 
 			// Invalidate any cached subresources in modified range
 			notify_surface_changed(dst_range);
@@ -3876,6 +3761,11 @@ namespace rsx
 				lock.upgrade();
 
 				cached_dest->reprotect(utils::protection::no, { mem_offset, dst_payload_length });
+				if (prelocked_range.valid())
+				{
+					host_page_protection().release(prelocked_range, utils::protection::no);
+					prelocked_range.invalidate();
+				}
 				cached_dest->touch(m_cache_update_tag);
 				update_cache_tag();
 

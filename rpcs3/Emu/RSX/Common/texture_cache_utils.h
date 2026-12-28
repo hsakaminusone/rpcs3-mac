@@ -71,68 +71,6 @@ namespace rsx
 	// that hashes the whole range instead of protecting it.
 	address_range32 plan_section_mprotect_range(const address_range32& data, const address_range32& locked_range, bool page_aligned_trait, utils::protection prot, bool hash_all);
 
-	static inline void memory_protect(const address_range32& range, utils::protection prot)
-	{
-		ensure(range.is_page_range());
-
-		rsx::mm_protect(vm::base(range.start), range.length(), prot);
-
-#ifdef TEXTURE_CACHE_DEBUG
-		tex_cache_checker.set_protection(range, prot);
-#endif
-	}
-
-	// Compute the host-page protections to apply when `self` releases `range`.
-	// Pages another locked section still holds as `no` stay untouched; pages it
-	// holds as `ro` stay read-only, so releasing under a neighbour never makes
-	// its data writable behind its back.
-	template <typename ForEachOverlapping>
-	void plan_released_protection(
-		const address_range32& range,
-		const void* self,
-		ForEachOverlapping&& for_each_overlapping,
-		address_range_vector32& to_rw,
-		address_range_vector32& to_ro)
-	{
-		address_range_vector32 keep_no;
-		to_rw.merge(range);
-
-		for_each_overlapping([&](const auto& tex)
-		{
-			if (&tex == self || !tex.is_locked(true))
-			{
-				return;
-			}
-
-			address_range32 held = tex.get_locked_range();
-			held.intersect(range);
-
-			if (!held.valid())
-			{
-				return;
-			}
-
-			to_rw.exclude(held);
-
-			if (tex.get_protection() == utils::protection::no)
-			{
-				keep_no.merge(held);
-			}
-			else
-			{
-				to_ro.merge(held);
-			}
-		});
-
-		for (const auto& r : keep_no)
-		{
-			if (r.valid())
-			{
-				to_ro.exclude(r);
-			}
-		}
-	}
-
 	/**
 	 * List structure used in Ranged Storage Blocks
 	 * List of Arrays
@@ -1053,19 +991,12 @@ namespace rsx
 		void invalidate_range();
 
 	public:
-		// Pages this section no longer needs.  The cache overrides this so that a
-		// page shared with another locked section keeps that section's protection.
-		virtual void release_pages(const address_range32& range)
-		{
-			rsx::memory_protect(range, utils::protection::rw);
-		}
-
 		void protect(utils::protection new_prot, bool force = false);
 		void protect(utils::protection prot, const std::pair<u32, u32>& new_confirm);
 		void unprotect();
 		bool sync() const;
 
-		void discard();
+		void discard(const address_range32& preserve = {});
 		const address_range32& get_bounds(section_bounds bounds) const;
 
 		bool is_locked(bool actual_page_flags = false) const;
@@ -1564,11 +1495,6 @@ namespace rsx
 
 	public:
 
-		void release_pages(const address_range32& range) override
-		{
-			m_tex_cache->release_protection(range, derived());
-		}
-
 		inline void protect(utils::protection prot)
 		{
 			utils::protection old_prot = get_protection();
@@ -1590,10 +1516,10 @@ namespace rsx
 			post_protect(old_prot, utils::protection::rw);
 		}
 
-		inline void discard(bool set_dirty = true)
+		inline void discard(bool set_dirty = true, const address_range32& preserve = {})
 		{
 			utils::protection old_prot = get_protection();
-			rsx::buffered_section::discard();
+			rsx::buffered_section::discard(preserve);
 			post_protect(old_prot, utils::protection::rw);
 
 			if (set_dirty)

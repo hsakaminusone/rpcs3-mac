@@ -1759,13 +1759,13 @@ namespace mtl
 
 				rsx_log.notice("Metal 4 memory: driver %llu B, budget %llu B, charged %lld B, "
 							   "guest %lld, private %lld, shared %lld, transient %lld, upload %lld, "
-							   "spill %lld, readback %lld, present %lld, text %lld, library %lld, archive %lld%s",
+							   "spill %lld, readback %lld, present %lld, text %lld, library %lld, archive %lld, snapshot %lld%s",
 					static_cast<unsigned long long>(driver_total), static_cast<unsigned long long>(ledger.budget()),
 					static_cast<long long>(ledger.charged_total()), total(mtl::mem_class::guest_import),
 					total(mtl::mem_class::heap_private), total(mtl::mem_class::heap_shared), total(mtl::mem_class::transient),
 					total(mtl::mem_class::upload_ring), total(mtl::mem_class::spill), total(mtl::mem_class::readback),
 					total(mtl::mem_class::present), total(mtl::mem_class::shader_text), total(mtl::mem_class::library),
-					total(mtl::mem_class::archive), switch_suffix.c_str());
+					total(mtl::mem_class::archive), total(mtl::mem_class::stream_snapshot), switch_suffix.c_str());
 			}
 		}
 

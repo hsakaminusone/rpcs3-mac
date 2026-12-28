@@ -100,6 +100,7 @@ namespace rsx
 		ZCULL_control::~ZCULL_control()
 		{
 			std::scoped_lock lock(m_pages_mutex);
+			bool released = false;
 
 			for (auto& block : m_locked_pages)
 			{
@@ -107,11 +108,18 @@ namespace rsx
 				{
 					if (p.second.prot != utils::protection::rw)
 					{
-						utils::memory_protect(vm::base(p.first), utils::get_page_size(), utils::protection::rw);
+						const auto page_range = utils::address_range32::start_length(p.first, static_cast<u32>(utils::get_page_size()));
+						host_page_protection().release(page_range, utils::protection::no);
+						released = true;
 					}
 				}
 
 				block.clear();
+			}
+
+			if (released)
+			{
+				rsx::mm_flush();
 			}
 		}
 
@@ -945,7 +953,9 @@ namespace rsx
 
 				if (page.prot == utils::protection::rw)
 				{
-					utils::memory_protect(vm::base(page_address), utils::get_page_size(), utils::protection::no);
+					const auto page_range = utils::address_range32::start_length(page_address, static_cast<u32>(utils::get_page_size()));
+					host_page_protection().acquire(page_range, utils::protection::no);
+					rsx::mm_flush(page_address);
 					page.prot = utils::protection::no;
 				}
 			}
@@ -999,7 +1009,9 @@ namespace rsx
 
 				if (page.prot != utils::protection::rw)
 				{
-					utils::memory_protect(vm::base(this_address), utils::get_page_size(), utils::protection::rw);
+					const auto page_range = utils::address_range32::start_length(this_address, static_cast<u32>(utils::get_page_size()));
+					host_page_protection().release(page_range, utils::protection::no);
+					rsx::mm_flush(this_address);
 					page.prot = utils::protection::rw;
 				}
 
@@ -1050,7 +1062,9 @@ namespace rsx
 				if (!found->second.has_refs())
 				{
 					// R/W to stale block, unload it and move on
-					utils::memory_protect(vm::base(page_address), utils::get_page_size(), utils::protection::rw);
+					const auto page_range = utils::address_range32::start_length(page_address, static_cast<u32>(utils::get_page_size()));
+					host_page_protection().release(page_range, utils::protection::no);
+					rsx::mm_flush(page_address);
 					pages.erase(found);
 					return true;
 				}

@@ -24,6 +24,7 @@ namespace mtl
 		shader_text,
 		library,
 		archive,
+		stream_snapshot,
 		count
 	};
 
@@ -44,6 +45,7 @@ namespace mtl
 		case mem_class::shader_text: return "shader-text";
 		case mem_class::library: return "library";
 		case mem_class::archive: return "archive";
+		case mem_class::stream_snapshot: return "stream-snapshot";
 		case mem_class::count: break;
 		}
 

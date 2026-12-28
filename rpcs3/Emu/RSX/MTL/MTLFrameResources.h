@@ -27,6 +27,7 @@
 #include "MTLSamplerState.h"
 #include "MTLShader.h"
 #include "MTLShaderInterpreter.h"
+#include "MTLStreamSnapshot.h"
 #include "MTLSurfaceCache.h"
 #include "MTLTextureCache.h"
 #include "MTLZCULL.h"
@@ -167,6 +168,10 @@ namespace mtl
 		// entries, and a ring growth purges all of them.
 		rsx::vertex_cache::weak_vertex_cache vertex_cache;
 		u32 vertex_cache_generation = 0;
+
+		// Repeated unchanged vertex spans promoted out of the ring.  Declared
+		// after the resources so its buffers retire before the heaps do.
+		stream_snapshot_cache snapshots;
 
 		// The pre-pass stages every subdraw's index array and records the
 		// result here; the encode replays it instead of converting the guest

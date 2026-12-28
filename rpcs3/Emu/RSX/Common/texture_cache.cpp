@@ -159,6 +159,39 @@ namespace rsx
 		}
 
 		// Whether a guest range covers whole host pages.
+		template <typename Fn>
+		void for_each_range_difference(const address_range32& a, const address_range32& b, Fn&& fn)
+		{
+			if (!a.valid())
+			{
+				return;
+			}
+
+			if (!b.valid() || !a.overlaps(b))
+			{
+				fn(a);
+				return;
+			}
+
+			if (a.start < b.start)
+			{
+				const u32 end = std::min(a.end, b.start - 1);
+				if (a.start <= end)
+				{
+					fn(address_range32::start_end(a.start, end));
+				}
+			}
+
+			if (a.end > b.end)
+			{
+				const u32 start = std::max(a.start, b.end + 1);
+				if (start <= a.end)
+				{
+					fn(address_range32::start_end(start, a.end));
+				}
+			}
+		}
+
 		bool covers_host_pages(const address_range32& range)
 		{
 			if (!range.valid())
@@ -173,6 +206,39 @@ namespace rsx
 			return (start % page) == 0 && (end % page) == 0;
 		}
 	}
+
+	page_protection_table& host_page_protection()
+	{
+		static page_protection_table table([](utils::address_range32 range, utils::protection prot)
+		{
+			ensure(range.is_page_range());
+			rsx::mm_protect(vm::base(range.start), range.length(), prot);
+		});
+
+		return table;
+	}
+
+#ifdef TEXTURE_CACHE_DEBUG
+	namespace
+	{
+		void sync_protection_checker(const address_range32& range)
+		{
+			if (!range.valid())
+			{
+				return;
+			}
+
+			const auto page_range = range.to_page_range();
+			const u32 page_size = static_cast<u32>(utils::get_page_size());
+
+			for (u64 address = page_range.start; address <= page_range.end; address += page_size)
+			{
+				const u32 page = static_cast<u32>(address);
+				tex_cache_checker.set_protection(address_range32::start_length(page, page_size), host_page_protection().effective(page));
+			}
+		}
+	}
+#endif
 
 	section_protection_counters get_section_protection_counters()
 	{
@@ -425,19 +491,26 @@ namespace rsx
 		AUDIT(!confirmed_range.valid() || confirmed_range.inside(cpu_range));
 
 		const address_range32 old_mprotect = mprotect_range;
+		const utils::protection old_prot = protection;
+		const bool had_hold = locked && old_mprotect.valid() && old_prot != utils::protection::rw;
 
 #ifdef TEXTURE_CACHE_DEBUG
-		if (locked && old_mprotect.valid())
+		if (had_hold)
 		{
-			tex_cache_checker.remove(old_mprotect, protection);
+			tex_cache_checker.remove(old_mprotect, old_prot);
 		}
 #endif // TEXTURE_CACHE_DEBUG
 
+		page_protection_table& table = host_page_protection();
+
 		if (new_prot == utils::protection::rw)
 		{
-			if (old_mprotect.valid())
+			if (had_hold)
 			{
-				release_pages(old_mprotect);
+				table.release(old_mprotect, old_prot);
+#ifdef TEXTURE_CACHE_DEBUG
+				sync_protection_checker(old_mprotect);
+#endif
 			}
 
 			mprotect_range.invalidate();
@@ -451,37 +524,42 @@ namespace rsx
 		compute_mprotect_range(new_prot);
 
 		// A partial page may have retired to hash-on-use, or a confirmed range
-		// may have grown.  Release pages that are no longer in the protected set
-		// before applying the new protection.
-		if (old_mprotect.valid() && old_mprotect != mprotect_range)
+		// may have grown.  Move the section's hold from the old protected set
+		// to the new one, keeping each page's existing protection where the
+		// two sets overlap with the same value.
+		if (had_hold && mprotect_range.valid())
 		{
-			if (!mprotect_range.valid())
-			{
-				release_pages(old_mprotect);
-			}
-			else
-			{
-				if (old_mprotect.start < mprotect_range.start)
-				{
-					const u32 end = std::min(old_mprotect.end, mprotect_range.start - 1);
-					release_pages(address_range32::start_end(old_mprotect.start, end));
-				}
+			address_range32 overlap = old_mprotect;
+			overlap.intersect(mprotect_range);
 
-				if (old_mprotect.end > mprotect_range.end)
-				{
-					const u32 start = std::max(old_mprotect.start, mprotect_range.end + 1);
-					release_pages(address_range32::start_end(start, old_mprotect.end));
-				}
+			if (overlap.valid() && old_prot != new_prot)
+			{
+				table.change(overlap, old_prot, new_prot);
 			}
+
+			for_each_range_difference(old_mprotect, mprotect_range, [&](const address_range32& r)
+			{
+				table.release(r, old_prot);
+			});
+
+			for_each_range_difference(mprotect_range, old_mprotect, [&](const address_range32& r)
+			{
+				table.acquire(r, new_prot);
+			});
+		}
+		else if (had_hold)
+		{
+			table.release(old_mprotect, old_prot);
+		}
+		else if (mprotect_range.valid())
+		{
+			table.acquire(mprotect_range, new_prot);
 		}
 
-		if (mprotect_range.valid())
-		{
-			rsx::memory_protect(mprotect_range, new_prot);
 #ifdef TEXTURE_CACHE_DEBUG
-			tex_cache_checker.add(mprotect_range, new_prot);
-#endif // TEXTURE_CACHE_DEBUG
-		}
+		sync_protection_checker(old_mprotect);
+		sync_protection_checker(mprotect_range);
+#endif
 
 		const address_range32 data = confirmed_range.valid() ? confirmed_range : cpu_range;
 
@@ -496,6 +574,13 @@ namespace rsx
 
 		protection = new_prot;
 		locked = true;
+
+#ifdef TEXTURE_CACHE_DEBUG
+		if (locked && mprotect_range.valid())
+		{
+			tex_cache_checker.add(mprotect_range, protection);
+		}
+#endif // TEXTURE_CACHE_DEBUG
 	}
 
 	void buffered_section::protect(utils::protection prot, const std::pair<u32, u32>& new_confirm)
@@ -532,14 +617,29 @@ namespace rsx
 		protect(utils::protection::rw);
 	}
 
-	void buffered_section::discard()
+	void buffered_section::discard(const address_range32& preserve)
 	{
 #ifdef TEXTURE_CACHE_DEBUG
-		if (locked && mprotect_range.valid())
+		if (locked && mprotect_range.valid() && protection != utils::protection::rw)
 		{
 			tex_cache_checker.remove(mprotect_range, protection);
 		}
 #endif
+
+		if (locked && mprotect_range.valid() && protection != utils::protection::rw)
+		{
+			if (preserve.valid())
+			{
+				host_page_protection().release_preserving(mprotect_range, protection, preserve);
+			}
+			else
+			{
+				host_page_protection().release(mprotect_range, protection);
+			}
+#ifdef TEXTURE_CACHE_DEBUG
+			sync_protection_checker(mprotect_range);
+#endif
+		}
 
 		protection = utils::protection::rw;
 		confirmed_range.invalidate();
