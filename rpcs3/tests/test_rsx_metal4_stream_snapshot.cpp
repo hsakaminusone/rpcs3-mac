@@ -121,6 +121,18 @@ namespace
 			}
 
 			table.acquire(pages, utils::protection::ro);
+
+			const u32 page_size = static_cast<u32>(utils::get_page_size());
+
+			for (u64 page = pages.start; page <= pages.end; page += page_size)
+			{
+				if (table.effective(static_cast<u32>(page)) != utils::protection::ro)
+				{
+					table.release(pages, utils::protection::ro);
+					return false;
+				}
+			}
+
 			return true;
 		}
 
@@ -395,9 +407,9 @@ namespace
 		const auto pages = mtl::stream_snapshot_core::page_range_of(key);
 		u64 frame = 0;
 
-		backend.table.acquire(pages, utils::protection::no);
 		promote(core, key, frame);
 		EXPECT_TRUE(core.lookup(key, frame).hit);
+		backend.table.acquire(pages, utils::protection::no);
 		EXPECT_EQ(backend.effective_protection(s_address), utils::protection::no);
 
 		EXPECT_TRUE(core.invalidate_range(utils::address_range32::start_length(key.address, key.length), frame, false));
@@ -405,6 +417,53 @@ namespace
 
 		backend.table.release(pages, utils::protection::no);
 		EXPECT_EQ(backend.effective_protection(s_address), utils::protection::rw);
+	}
+
+	TEST(StreamSnapshotPolicy, PromotionDelayedWhenAnotherClientHoldsNoAccess)
+	{
+		fake_backend backend;
+		mtl::stream_snapshot_core core(&backend, 8ull << 30);
+		const auto key = default_key();
+		const auto pages = mtl::stream_snapshot_core::page_range_of(key);
+		u64 frame = 0;
+
+		backend.table.acquire(pages, utils::protection::no);
+		promote(core, key, frame);
+
+		EXPECT_FALSE(core.lookup(key, frame).hit);
+		EXPECT_EQ(backend.copy_count, 0u);
+		EXPECT_EQ(backend.alloc_count, backend.release_count);
+		EXPECT_EQ(backend.effective_protection(s_address), utils::protection::no);
+
+		// Releasing the other hold must return the page to read/write: the
+		// failed attempt must not leave its own read-only hold behind.
+		backend.table.release(pages, utils::protection::no);
+		EXPECT_EQ(backend.effective_protection(s_address), utils::protection::rw);
+
+		promote(core, key, frame);
+		EXPECT_TRUE(core.lookup(key, frame).hit);
+		EXPECT_EQ(backend.effective_protection(s_address), utils::protection::ro);
+	}
+
+	TEST(StreamSnapshotPolicy, PromotionDelayedWhenALaterPageIsBlocked)
+	{
+		fake_backend backend;
+		mtl::stream_snapshot_core core(&backend, 8ull << 30);
+		const u32 length = std::max<u32>(mtl::stream_snapshot_min_bytes, 2 * s_page);
+		const auto key = make_key(s_address, length, 7);
+		const auto blocked = utils::address_range32::start_length(s_address + s_page, s_page);
+		u64 frame = 0;
+
+		backend.table.acquire(blocked, utils::protection::no);
+		promote(core, key, frame);
+
+		EXPECT_FALSE(core.lookup(key, frame).hit);
+		EXPECT_EQ(backend.copy_count, 0u);
+		EXPECT_EQ(backend.effective_protection(s_address), utils::protection::rw);
+		EXPECT_EQ(backend.effective_protection(s_address + s_page), utils::protection::no);
+
+		backend.table.release(blocked, utils::protection::no);
+		EXPECT_EQ(backend.effective_protection(s_address + s_page), utils::protection::rw);
 	}
 
 	TEST(StreamSnapshotPolicy, SharedFaultIsNotHandledWhileAnotherClientHoldsThePage)

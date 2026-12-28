@@ -2681,6 +2681,16 @@ namespace mtl
 			// unit re-resolves and picks up the surface the transfer just wrote
 			//
 			invalidate_samplers();
+
+			// The transfer wrote the destination without a guest write fault, so a
+			// promoted snapshot over it is stale.
+			if (dst.rsx_address && dst.pitch && dst.clip_height)
+			{
+				const u32 dst_length = dst.pitch * static_cast<u32>(dst.clip_height);
+				m_frame_resources->snapshots.invalidate_range(
+					utils::address_range32::start_length(dst.rsx_address, dst_length), false);
+			}
+
 			MTL_PROBE_LATCH(2, "transfer/gpu blit");
 			return true;
 		}
@@ -2702,8 +2712,9 @@ namespace mtl
 		if (m_frame_resources && dst.rsx_address && dst.pitch && dst.clip_height)
 		{
 			const u32 dst_length = dst.pitch * static_cast<u32>(dst.clip_height);
-			m_frame_resources->textures.invalidate_range(m_frame_resources->recorder,
-				utils::address_range32::start_length(dst.rsx_address, dst_length), rsx::invalidation_cause::write);
+			const utils::address_range32 dst_range = utils::address_range32::start_length(dst.rsx_address, dst_length);
+			m_frame_resources->textures.invalidate_range(m_frame_resources->recorder, dst_range, rsx::invalidation_cause::write);
+			m_frame_resources->snapshots.invalidate_range(dst_range, false);
 		}
 
 		return false;

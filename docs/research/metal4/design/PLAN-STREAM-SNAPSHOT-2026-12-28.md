@@ -2,10 +2,10 @@
 
 Status: **implemented behind the `stream-snapshot` probe; device validation
 outstanding.** The policy, concrete cache, frame wiring, vertex staging and
-invalidation hooks are in place; default behaviour stays the ring path until a
-device run confirms the audit items in section 9. This document turns the
-snapshot-stream study into an ordered implementation checklist and records
-where it has to be tightened to match
+invalidation hooks are in place; the static audit in section 10 is complete,
+and default behaviour stays the ring path until a device run confirms it. This
+document turns the snapshot-stream study into an ordered implementation
+checklist and records where it has to be tightened to match
 `review/METAL4-BACKEND-REVIEW-XII.md` §7.1–§7.2.
 
 Prerequisite: Step 17 (one owner for page protection, §7.2) is the uncommitted
@@ -402,7 +402,53 @@ Extend:
 8. Run full `build-tests/bin/rpcs3_test`, scrub `check --prose`, `parity`, and
    diff whitespace checks before commit.
 
-Open audit before enabling beyond the dev probe: confirm SPU DMA/sudo/raw CPU
-writers all reach the same invalidation as texture sections; confirm the
-vertex conversion contract signature covers every input that changes copied
-bytes; confirm surface/render-target install invalidates overlapping snapshots.
+---
+
+## 10. Static audit record (2026-12-28)
+
+The three open audit items from section 9 were checked against the current
+tree. The probe gate stays default-off until a device run confirms the
+counters.
+
+- **Guest writer paths.** PPU, SPU and raw CPU stores go through the same guest
+  mapping and the pages the shared table protects. The ARM64 fault path in
+  `Utilities/Thread.cpp` sends any CPU thread's write violation to
+  `rsx::g_access_violation_handler`, which calls
+  `MTLGSRender::on_access_violation`; a snapshot hold is cleared there before
+  the texture-cache path runs. SPU DMA copies use the same mapping, so a write
+  to a held page takes the same fault instead of bypassing protection. NV0039
+  copies are host-side and already call `write_barrier`, which now invalidates
+  snapshots. The audit also found three non-faulting GPU writes that needed
+  their own invalidation: GPU label copies (the 4-byte label range is dropped
+  before the label is staged), Metal transfer destinations (both the GPU path
+  and the CPU fallback drop the destination range), and render-target install
+  (already invalidated in `reconcile_render_targets`, and a page another client
+  holds at `no` access now blocks promotion instead of being overridden).
+- **Vertex contract.** The snapshot is the raw contiguous guest span returned
+  by `draw::vertex_block_span`; the bytes copied depend only on the span
+  address, its length and the guest contents. Attribute type, size and offset
+  are converted from the live vertex-array registers into the per-draw layout
+  descriptor, not baked into the copied bytes. The contract still hashes the
+  block stride, base offset, single-vertex flag and each location's index,
+  modulo flag and frequency, so a different block layout never shares a key.
+  The snapshot base offset is always zero and the live layout data supplies the
+  per-attribute offsets relative to it.
+- **Surface/render-target install.** A colour or depth attachment installation
+  invalidates overlapping snapshots after the surface store resolves the
+  target. The shared table makes an existing texture `no` hold win over a new
+  snapshot `ro` hold.
+- **Fixes from the audit.** The concrete `protect_ro` now checks every page in
+  the acquired run, not only the first, and releases its own `ro` hold when a
+  page stays blocked by another client. Without this a failed promotion could
+  leave an unmatched read-only hold behind. The policy tests now mirror that
+  backend rule, cover a blocked later page and cover promotion delayed until
+  the other hold is released. Stats now report snapshot copies, evictions and
+  demotions beside hits, misses, promotions and invalidations.
+
+Remaining before removing the probe gate: a device run with
+`MTL_PROBE_VARIANT=stream-snapshot` that confirms hits grow, promotions stay
+bounded by the cap, invalidations match guest writes, and no pass or image
+regression appears. Other Review XII steps remain gated on device measurements
+or native-tier work: step 18 on pass-break counters, step 21 on the executed
+region histogram, step 22 on the native-tier fault path, and step 23 on the
+release/device validation.

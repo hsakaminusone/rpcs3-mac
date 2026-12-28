@@ -193,6 +193,12 @@ namespace mtl
 		// TODO(excise): level 2; the boot producer waits on this word.
 		MTL_NOTE(2, "sync/label release type=0x%x addr=0x%x value=0x%x open=%d\n", type, address, value, m_frame_open ? 1 : 0);
 
+		// A GPU label write can change bytes inside a promoted stream snapshot
+		// without a CPU fault, so drop any overlapping snapshot before the
+		// write is staged.
+		m_frame_resources->snapshots.invalidate_range(
+			utils::address_range32::start_length(address, static_cast<u32>(sizeof(u32))), false);
+
 		if (m_frame_open && m_frame_resources->recorder.write_label(address, value))
 		{
 			// Any label type can be waited on by the guest without an RSX acquire,

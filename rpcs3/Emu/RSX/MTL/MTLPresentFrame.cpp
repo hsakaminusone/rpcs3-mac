@@ -1685,7 +1685,8 @@ namespace mtl
 					"pool waits %llu, readback commits %llu, hint commits %llu, "
 					"deferred faults %llu, readbacks %llu, unknown formats %llu/%llu, partial pages %llu false faults %llu hash pages "
 				    "%llu, guest faults %.0f/s, "
-					"pipelines bodies %u outputs %u, body builds %llu, specializations %llu, full %llu, fallbacks %llu",
+					"pipelines bodies %u outputs %u, body builds %llu, specializations %llu, full %llu, fallbacks %llu, "
+					"stream snapshots hits %llu misses %llu promotions %llu copies %llu invalidations %llu evictions %llu demotions %llu",
 					static_cast<unsigned long long>(counters.render_encoders.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.compute_encoders.load(std::memory_order_relaxed)),
 					static_cast<unsigned long long>(counters.commits.load(std::memory_order_relaxed)),
@@ -1720,7 +1721,14 @@ namespace mtl
 					static_cast<unsigned long long>(protection.hash_on_use_pages), guest_fault_rate, pipeline_bodies, pipeline_outputs,
 					static_cast<unsigned long long>(flexible.unspecialized_builds),
 					static_cast<unsigned long long>(flexible.specializations), static_cast<unsigned long long>(flexible.full_compiles),
-					static_cast<unsigned long long>(flexible.fallbacks));
+					static_cast<unsigned long long>(flexible.fallbacks),
+					static_cast<unsigned long long>(counters.stream_snapshot_hits.load(std::memory_order_relaxed)),
+					static_cast<unsigned long long>(counters.stream_snapshot_misses.load(std::memory_order_relaxed)),
+					static_cast<unsigned long long>(counters.stream_snapshot_promotions.load(std::memory_order_relaxed)),
+					static_cast<unsigned long long>(counters.stream_snapshot_copies.load(std::memory_order_relaxed)),
+					static_cast<unsigned long long>(counters.stream_snapshot_invalidations.load(std::memory_order_relaxed)),
+					static_cast<unsigned long long>(counters.stream_snapshot_evictions.load(std::memory_order_relaxed)),
+					static_cast<unsigned long long>(counters.stream_snapshot_demotions.load(std::memory_order_relaxed)));
 
 				{
 					const u64 gpu_samples = counters.gpu_pass_samples.load(std::memory_order_relaxed);

@@ -100,7 +100,10 @@ namespace mtl
 		std::atomic<u64> stream_snapshot_hits{0};
 		std::atomic<u64> stream_snapshot_misses{0};
 		std::atomic<u64> stream_snapshot_promotions{0};
+		std::atomic<u64> stream_snapshot_copies{0};
 		std::atomic<u64> stream_snapshot_invalidations{0};
+		std::atomic<u64> stream_snapshot_evictions{0};
+		std::atomic<u64> stream_snapshot_demotions{0};
 
 		static stats& get()
 		{
@@ -114,7 +117,8 @@ namespace mtl
 					 &pass_restarts, &pass_restart_failures, &draws_skipped, &ring_drops, &draws_skipped_compiling, &interpreter_draws,
 					 &interpreter_refusals, &latched_failures, &upload_bytes, &readback_bytes, &memory_pressure_events, &section_evictions,
 					 &surfaces_freed, &guest_import_evictions, &unknown_surface_formats, &unknown_texture_formats, &env_uploads,
-					 &stream_snapshot_hits, &stream_snapshot_misses, &stream_snapshot_promotions, &stream_snapshot_invalidations,
+					 &stream_snapshot_hits, &stream_snapshot_misses, &stream_snapshot_promotions, &stream_snapshot_copies,
+					 &stream_snapshot_invalidations, &stream_snapshot_evictions, &stream_snapshot_demotions,
 					 &state_sets, &table_binds, &pool_waits, &readback_commits, &hint_commits, &deferred_faults, &readbacks,
 					 &pass_breaks_color_subset, &pass_breaks_new_target, &pass_breaks_depth, &pass_breaks_upload, &pass_breaks_readback,
 					 &pass_breaks_feedback, &gpu_pass_time_ns, &gpu_pass_samples})

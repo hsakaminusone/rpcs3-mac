@@ -183,8 +183,21 @@ namespace mtl
 			table.acquire(pages, utils::protection::ro);
 
 			// A page another client already blocks for reads cannot be read for
-			// the copy; leave that promotion for a later frame.
-			return table.effective(pages.start) == utils::protection::ro;
+			// the copy.  Release the hold this call took and leave the promotion
+			// for a later frame; checking every page keeps a later blocked page
+			// from faulting the copy.
+			const u32 page_size = static_cast<u32>(utils::get_page_size());
+
+			for (u64 page = pages.start; page <= pages.end; page += page_size)
+			{
+				if (table.effective(static_cast<u32>(page)) != utils::protection::ro)
+				{
+					table.release(pages, utils::protection::ro);
+					return false;
+				}
+			}
+
+			return true;
 		}
 
 		void unprotect_ro(const utils::address_range32& pages, const utils::address_range32* preserve) override
@@ -235,8 +248,13 @@ namespace mtl
 		m_backend->set_resources(&resources);
 		m_core = std::make_unique<stream_snapshot_core>(m_backend.get(), recommended_working_set);
 
-		// Off unless the diagnostic probe asks for it, so the default path is
-		// the ring.
+		// The cache stays off by default so the ring path remains the
+		// production behaviour.
+		m_core->set_enabled(false);
+
+		// TODO(excise): level 2; a diagnostic validation run can enable the
+		// snapshot cache with the stream-snapshot probe.  Without it the cache
+		// stays off.
 		m_core->set_enabled(probe::variant("stream-snapshot"));
 	}
 
@@ -303,11 +321,29 @@ namespace mtl
 			return stream_snapshot_observation::none;
 		}
 
+		const bool enabled = m_core->enabled();
+		const stream_snapshot_counters before = enabled ? m_core->counters() : stream_snapshot_counters{};
 		const stream_snapshot_observation result = m_core->observe(key, m_core->current_frame());
 
-		if (result == stream_snapshot_observation::promote)
+		if (enabled)
 		{
-			stats::get().stream_snapshot_promotions.fetch_add(1, std::memory_order_relaxed);
+			const stream_snapshot_counters after = m_core->counters();
+			const auto add_delta = [](std::atomic<u64>& counter, u64 now, u64 was)
+			{
+				if (now > was)
+				{
+					counter.fetch_add(now - was, std::memory_order_relaxed);
+				}
+			};
+
+			add_delta(stats::get().stream_snapshot_copies, after.copies, before.copies);
+			add_delta(stats::get().stream_snapshot_evictions, after.evictions, before.evictions);
+			add_delta(stats::get().stream_snapshot_demotions, after.demotions, before.demotions);
+
+			if (result == stream_snapshot_observation::promote)
+			{
+				stats::get().stream_snapshot_promotions.fetch_add(1, std::memory_order_relaxed);
+			}
 		}
 
 		return result;
@@ -320,11 +356,18 @@ namespace mtl
 			return false;
 		}
 
+		const stream_snapshot_counters before = m_core->counters();
 		const bool invalidated = m_core->invalidate_write_address(address, m_core->current_frame());
+		const stream_snapshot_counters after = m_core->counters();
 
 		if (invalidated)
 		{
 			stats::get().stream_snapshot_invalidations.fetch_add(1, std::memory_order_relaxed);
+		}
+
+		if (after.demotions > before.demotions)
+		{
+			stats::get().stream_snapshot_demotions.fetch_add(after.demotions - before.demotions, std::memory_order_relaxed);
 		}
 
 		return invalidated;
@@ -337,11 +380,18 @@ namespace mtl
 			return false;
 		}
 
+		const stream_snapshot_counters before = m_core->counters();
 		const bool invalidated = m_core->invalidate_range(range, m_core->current_frame(), preserve_fault_range);
+		const stream_snapshot_counters after = m_core->counters();
 
 		if (invalidated)
 		{
 			stats::get().stream_snapshot_invalidations.fetch_add(1, std::memory_order_relaxed);
+		}
+
+		if (after.demotions > before.demotions)
+		{
+			stats::get().stream_snapshot_demotions.fetch_add(after.demotions - before.demotions, std::memory_order_relaxed);
 		}
 
 		return invalidated;
