@@ -26,11 +26,13 @@ namespace jit_region
 
 	// Reserve a block of `size` bytes from the one shared region.  Returns null
 	// when the region has no room left.  The block is not committed; the caller
-	// commits the pages it uses with its own protection.
+	// commits the pages it uses with its own protection.  Pages already
+	// published as writable and executable stay published on reuse; the
+	// commit helper handles a range that mixes published and reserved pages.
 	u8* reserve_block(usz size, usz alignment = block_alignment);
 
-	// Return a block to the free list.  The caller has stopped using it and
-	// commits the pages again with the protection it needs on reuse.
+	// Return a block to the free list.  The caller has stopped using it; the
+	// next owner commits the pages it needs before writing to them.
 	void release_block(u8* base, usz size);
 
 	// Diagnostics and tests.

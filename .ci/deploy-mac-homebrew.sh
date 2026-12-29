@@ -61,6 +61,6 @@ fi
 
 echo "== Ad-hoc signing =="
 find "$APP" -type f \( -name "*.dylib" -o -name "*.framework" \) -print0 2>/dev/null | xargs -0 -n1 codesign --force -s - 2>/dev/null || true
-codesign --force --deep -s - "$APP"
+codesign --force --deep -s - --entitlements "$WORKDIR/rpcs3/rpcs3.entitlements" "$APP"
 
 echo "== Done: $APP =="

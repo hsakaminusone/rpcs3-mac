@@ -754,6 +754,7 @@ namespace mtl
 			// Clear the tier-two gate before the job registry goes away; its
 			// worker calls the gate from another thread.
 			m_frame_resources->flexible_pipelines.set_first_use_gate({});
+			m_frame_resources->flexible_pipelines.shutdown();
 
 			if (!m_frame_resources->jobs.shutdown())
 			{

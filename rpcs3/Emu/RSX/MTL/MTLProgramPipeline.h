@@ -389,6 +389,12 @@ namespace mtl
 		std::vector<ready_full> take_ready_full();
 		bool tier2_idle() const noexcept;
 
+		// Stop the background worker and drop queued builds and ready states.
+		// Build closures hold references to cached programs, so this must run
+		// before those programs are destroyed.  Body states stay alive until the
+		// cache itself is destroyed, after its specialized state users.
+		void shutdown();
+
 		// Called at frame start and frame end on the RSX thread.  begin_frame
 		// releases retired states that are old enough and advances the frame;
 		// evict_idle_bodies releases bodies unused for 600 frames.

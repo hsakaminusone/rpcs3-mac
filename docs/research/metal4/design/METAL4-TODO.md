@@ -1,9 +1,11 @@
 # METAL4-TODO — confirmed Metal 4 backend defects and gaps
 
-> **Status refreshed 2026-12-24.** Rows below were re-read against the current Metal 4 tree and
-> the green `build-tests` suite (824 passed, 1 disabled). Code-complete rows that still need an
-> on-device check keep their `needs run` marker; runtime-only rows stay open. The live work list
-> for this pass is `docs/research/review/METAL4-OPEN-TODO.md`.
+> **Status refreshed 2026-12-29.** Rows below were re-read against the current Metal 4 tree and
+> the green `build-tests` suite (879 passed, 1 disabled) after Review XII and its follow-up passes.
+> Code-complete rows that still need an on-device check keep their `needs run` marker; runtime-only
+> rows stay open. The live work list for this pass is
+> `docs/research/review/METAL4-OPEN-TODO.md`; Review XII's GPU fixes and corrections are recorded
+> in the new Review XII section below.
 
 Scope: the RSX Metal 4 backend (`rpcs3/Emu/RSX/MTL`). This is the live work list. Every row is
 confirmed by a run log or by a static comparison against `rpcs3/Emu/RSX/VK` and
@@ -24,7 +26,7 @@ Sources: `PRESENT-FIFO-PARITY.md` (PF), `DEVIATIONS-DRAW.md` (DR), `DEVIATIONS-S
 
 ## Status legend
 
-- `fixed` = changed, built, and covered by the unit tests (824/824 full suite, 1 disabled).
+- `fixed` = changed, built, and covered by the unit tests (879/879 full suite, 1 disabled).
 - `landed` = existing infrastructure verified in this pass.
 - `priority` = next work, ahead of the ordinary open list; still unfixed.
 - `open` = confirmed, not yet changed.
@@ -39,10 +41,11 @@ Sources: `PRESENT-FIFO-PARITY.md` (PF), `DEVIATIONS-DRAW.md` (DR), `DEVIATIONS-S
 ## Completed and open
 
 The priority table and the two status tables are the index; the sections below hold the evidence and a
-row changes state in both places together. The group table lists 66 fixed or landed rows and the L
-family adds nine this window. The pending rows are the `open`, `needs run/A/B/capture`,
-`partial`, `planned` and `parked` rows below, in `GAP-PLAN.md` order. The 2026-10-22 runs are in
-`INVESTIGATION-2026-10-22.md`; the findings are `LOG-FINDINGS.md` (open items first).
+row changes state in both places together. The group tables list the fixed/landed families, the
+Review XII section records the 2026-12-28/29 fixes, and the open list is current at 2026-12-29. The
+pending rows are the `open`, `needs run/A/B/capture`, `partial`, `planned` and `parked` rows below,
+in `GAP-PLAN.md` order. The 2026-10-22 runs are in `INVESTIGATION-2026-10-22.md`; the findings are
+`LOG-FINDINGS.md` (open items first).
 
 ### Priority queue
 
@@ -53,7 +56,7 @@ family adds nine this window. The pending rows are the `open`, `needs run/A/B/ca
 | P1 | DR9, S5, L18 | **Closed on device.** Asynchronous `newLibrary`, a serialized link worker, placeholders, draw-path skip, begin/end drains, warm preload, bounded teardown: 97/97 links asynchronous, no skip, no serializer error. |
 | P2 | F5 | **Interpreter.** Implemented: shared GLSL through the SPIR-V → MSL route, compact sampler arrays, separate Metal 4 tables, set=0 block, bounded step count and CPU source tests. The `interpreter_only` device run and optimisation measurements remain. No progress bar before the interpreter measures on device. |
 
-### Fixed this window (built, uncommitted)
+### Fixed in the earlier validation windows (built and green)
 
 | rows | change |
 |---|---|
@@ -83,7 +86,8 @@ family adds nine this window. The pending rows are the `open`, `needs run/A/B/ca
 | H. Texture and sampler | TX1–TX7, TX9–TX12, TX14, TX19, TX20 |
 | J. Queries | Q1–Q6 |
 | K. Run log | L1, L3, L10, L13, L18, L19, L80, L90, L92, L93, L108, L109, L111, L112, L113, L128 |
-| L. Vertex and index | VX1–VX3 |
+| L. Vertex and index | VX1–VX4 |
+| R. Review XII | XII-1..XII-16 (Metal/shared; See Review XII section below) |
 
 ### Open (not yet changed, not yet verified, or needs a device run)
 
@@ -94,11 +98,11 @@ family adds nine this window. The pending rows are the `open`, `needs run/A/B/ca
 | C. Surface | SF10 (needs run) |
 | E. Shader and pipeline | S6 (needs run) |
 | F. Features | F5 (device run pending), F9 |
-| G. Synchronization | SY4 (device pending), SY7, SY8, SY11 (measurement-gated) |
+| G. Synchronization | SY4 (device pending), SY7, SY8, SY11 (measurement-gated), SY13 (device pending) |
 | H. Texture and sampler | TX8 (needs run) |
 | J. Queries | Q7 |
 | K. Run log | L11, L12, L98, L99, L105, L115, L118, L120, L126, L127, L143 |
-| L. Vertex and index | VX4 (performance) |
+| L. Vertex and index | none (VX4 now has a vertex-range cache; device/performance validation pending) |
 
 ## Batch 1 — landed (built, green)
 
@@ -178,6 +182,29 @@ family adds nine this window. The pending rows are the `open`, `needs run/A/B/ca
 | TX3 | A fragment texture whose format needs a shader-side SEXT, gamma or depth decode is sampled with nearest filters, so the filter never runs on the encoded value. |
 | F13 | `shader_precision = low` selects native fp16 fragment registers. |
 | PF9 | A live resolution-scale change is applied to the resident surfaces at flip. |
+
+## Review XII — landed Metal/shared fixes (2026-12-28/29)
+
+Rows from `METAL4-BACKEND-REVIEW-XII.md`; unit/static coverage is green, device
+validation remains in the open list above and in `METAL4-OPEN-TODO.md` §7.
+
+| id | change | state |
+|---|---|---|
+| XII-1 | Zero-copy vertex views removed; vertex streams are snapshotted. The promoted `stream_snapshot_cache` copies once per unchanged content version, invalidates on host writes/unmap, and shares the page-protection table. | fixed (probe-gated; device race test pending) |
+| XII-2 | `surface::load_background` snapshots guest bytes with a CPU `memcpy` into staging before GPU copy/decode, closing the guest-reuse race. | fixed (device race test pending) |
+| XII-3 | `VNMSUBFP` returns the positive default NaN inside the default-NaN scope. | fixed (ARM64 test) |
+| XII-4 | Page-protection release goes through the shared `page_protection_table` with neighbour/preserve holds; texture, ZCULL and prelocked blit ranges share one owner. | fixed (unit-tested) |
+| XII-5 | Fullscreen requests use AppKit `toggleFullScreen:`, observe actual state, and recover pending requests. | fixed (device run pending) |
+| XII-6 | Interpreter pipelines are included in the pipeline archive. | fixed |
+| XII-7 | Flexible pipelines gain a tier-two build/retry queue with bounds and clean shutdown; teardown now runs before program destruction and closures own their job refs. | fixed (unit-tested) |
+| XII-8/XII-9 | Present pacing uses measured flip cadence; vsync-off is uncapped. | fixed (unit-tested) |
+| XII-10 | Fault latching preserves the most severe value. | fixed (unit-tested) |
+| XII-11 | Host page policy decays and resets per game. | fixed (unit-tested) |
+| XII-12 | Index conversion validates its source range and no longer imports unread memory. | fixed (unit-tested) |
+| XII-13 | MetalFX scalers are cached/bounded and resize decisions use stable observed extents. | fixed (unit-tested) |
+| XII-14 | Workaround table cleaned to real entries. | fixed |
+| XII-15 | Removed legacy settings migrate into the current precision/math settings. | fixed |
+| XII-16 | Dead pacing field removed and contradictory comments updated. | fixed |
 
 ## A. Present and flip
 
@@ -343,7 +370,7 @@ were the Metal 4 argument order for an index subrange and the growth rule of the
 | VX1 | One subrange draw passed `index_offset * type_size` as `baseVertex`. Metal 4 has no index-buffer offset argument, so every later subrange drew from the wrong vertices. The address now advances and the declared length shrinks. | `MTLGSRender.cpp` indexed subrange loop | `VKDraw.cpp:1242-1252`; `MTL4RenderCommandEncoder.hpp:68` | H | fixed |
 | VX2 | A single allocation larger than the ring capacity allocated the old capacity and then copied past the buffer end. The reservation grows to the block size. | `MTLConstants.cpp` `stream_ring::alloc`, `byte_ring::alloc` | `VKVertexBuffers.cpp` ring reserve | H | fixed (unit-tested) |
 | VX3 | `byte_ring` placed each block at the previous end with no alignment. The index, overlay vertex and overlay uniform blocks now reserve on a four-byte boundary. | `MTLConstants.cpp` `byte_ring::alloc` | `VKVertexBuffers.cpp`; `GLVertexBuffers.cpp` | M | fixed (unit-tested) |
-| VX4 | The vertex upload writes the whole `[min_index, max_index]` range every subdraw. GL keeps `vertex_range.second` and uploads only the missing tail; Metal has no equivalent cache. | `MTLGSRender.cpp` vertex upload | `GLVertexBuffers.cpp:57-150`; `VKVertexBuffers.cpp` | M | open (performance) |
+| VX4 | The vertex upload writes the whole `[min_index, max_index]` range every subdraw. **Fixed:** Metal now has a vertex-range cache with a full-range fingerprint (`MTLGSRender.cpp`, `MTLDrawEmit.cpp`), reusing cached ranges and the persistent stream; the stream-snapshot cache can further skip the repeated copy behind its probe. Unit-covered; device/performance validation pending. | `MTLDrawEmit.cpp` vertex upload; `MTLFrameResources.h` `vertex_cache` | `GLVertexBuffers.cpp:57-150`; `VKVertexBuffers.cpp` | M | fixed (device/perf pending) |
 
 The remaining checks are no action: the base-index rebase, the inline-array extent, the expanded
 index output and the `vertex_index_offset` handoff reproduce the reference.
@@ -465,10 +492,12 @@ observation has an owner, and they are not Metal-backend defects.
 | L142 | **A stream abandoned mid-command must be left, not parked on.** Run R: PUT moves to B's end at 1:18.052940; the parser consumes B and parks at `0x10b1b78`, whose word is `0x0` (the guest never wrote B's link). The guest publishes A at 1:18.070154 (`put=0xcc1b78`) and waits for GET to reach it; the parser stays in B, so PUT does not move for 15 s. At 1:22.24 B is recycled, the parked word becomes data, the parser follows it as a CALL (`CALL found inside a subroutine`), and recovery parks it on A's base. Fixed: `stream_tracker::redirect` leaves a strict stream whose frontier word is not a link when PUT names a different known stream, and `read()` restarts at that stream's base and publishes GET; `recover_fifo` keeps the known streams (`reset_at`) so a static recovery point cannot recreate a buffer with `frontier == base`. | `RSXFIFO.cpp` `stream_tracker::redirect`; `read()`; `RSXThread.cpp` `recover_fifo` | H | fixed (needs run) |
 | L143 | **`nextDrawable` is a tail, not a 20 ms average.** Run Q: `present/acquire/next drawable` 4.30 ms over 300 calls, but 922 ms of that is one call (mean ~1.2 ms without it); `present/flip` 7.32 ms avg / 923 ms max; `recorder/present drawable wait` 267 µs avg / 71.9 ms max. The recurring RSX-thread cost is `frame/gpu wait` 9.14 ms avg and `recorder/begin frame/wait feedback` 2.50 ms avg / 750 ms max. The 922 ms sample is the CAMetalLayer drawable timeout (nil drawable, frame dropped). VK's present is a non-blocking `vkQueuePresentKHR` and its acquire is a 100 ms bounded wait plus a 0-timeout spin/drop. Metal's acquire and `waitForDrawable` are CPU blocks on the FIFO thread, so a dry pool stops the parser for the whole timeout. | `MTLPresenter.cpp` `acquire`; `MTLCommandRecorder.cpp` `set_present_drawable` | H | open (fix: offscreen compose + present thread, or bounded acquire) |
 
-The general form of L136 is broader than labels: any GPU access to a guest page mapped after
-4.58 s reads or writes the old physical page. The only other current GPU access is the depth-plane
-load (`MTLSurface.cpp:402`); the CPU decode path (`:384`) is unaffected. The depth path needs the
-same per-page import (or a CPU copy) when it is next touched.
+The general form of L136 is now covered for remapped ranges: `note_guest_mapping` gives a remapped
+range a fresh import instead of leaving only the application-lifetime window
+(`MTLGSRender.cpp:490`), and the depth background load no longer reads guest memory on the GPU
+timeline — it snapshots the bytes with a CPU `memcpy` into staging at record time (XII-2). The
+remaining issue for that path is timing, not a missing import: any future GPU-direct guest access
+must follow the snapshot/import rule, and the surface-load race test still needs a device run.
 
 The L11/L12 evidence families are now in place for a run: `draw/interpreter` vs `draw/recompiler`,
 `interpreter/reject …`, `texture host format`, `texture upload context`, the null-bind latches, and

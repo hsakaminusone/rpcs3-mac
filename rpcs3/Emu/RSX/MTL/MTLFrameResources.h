@@ -105,6 +105,14 @@ namespace mtl
 		{
 		}
 
+		~frame_resources()
+		{
+			// Tier-two build closures hold job references to programs.  Stop them
+			// before member destruction reaches the program cache, while keeping
+			// the flexible pipeline cache's body states until after it.
+			flexible_pipelines.shutdown();
+		}
+
 		resource_manager resources;
 		command_recorder recorder;
 		surface_cache cache;

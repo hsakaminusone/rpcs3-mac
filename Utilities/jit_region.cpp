@@ -81,8 +81,8 @@ namespace jit_region
 
 		// Fixed-size blocks (the runtime, the global runtime and each LLVM
 		// module) are reused in place.  A release is only a free-list push;
-		// pages keep their mapping and the next owner commits them again with
-		// the protection it needs.
+		// pages keep their mapping and their published protection, and the
+		// next owner commits the pages it needs.
 		auto& free_list = s.free_lists[size];
 		if (!free_list.empty())
 		{

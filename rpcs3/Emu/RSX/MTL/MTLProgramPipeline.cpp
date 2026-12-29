@@ -290,6 +290,29 @@ namespace mtl
 			}
 		};
 
+		// A queued tier-two build owns one job reference on each program.  The
+		// reference moves with the closure, so dropping a queued build at
+		// shutdown releases it instead of leaving it for program destruction.
+		struct pipeline_job_ref_owner
+		{
+			pipeline_job_ref_owner(const vertex_program& vertex, const fragment_program& fragment)
+				: vertex_ptr(&vertex)
+				, fragment_ptr(&fragment)
+			{
+				vertex_ptr->add_job_ref();
+				fragment_ptr->add_job_ref();
+			}
+
+			~pipeline_job_ref_owner()
+			{
+				vertex_ptr->release_job_ref();
+				fragment_ptr->release_job_ref();
+			}
+
+			const vertex_program* vertex_ptr;
+			const fragment_program* fragment_ptr;
+		};
+
 		// One pipeline state from the body/output split.  The unspecialized body is
 		// cached per pipeline_body_key; the output stage is specialized per full
 		// pipeline_properties.  A body or specialization failure falls back to a
@@ -387,41 +410,20 @@ namespace mtl
 					flexible->note_specialized();
 
 					// Queue the full compile for the next frame start.  The closure
-					// holds both programs with job references, so an eviction cannot
-					// free them before the worker finishes.
-					const vertex_program* vertex_ptr = &vertex;
-					const fragment_program* fragment_ptr = &fragment;
-					vertex_ptr->add_job_ref();
-					fragment_ptr->add_job_ref();
+					// owns the job references, so a queued build or an active worker
+					// keeps both programs alive until the closure is destroyed.
+					auto job_ref = std::make_shared<pipeline_job_ref_owner>(vertex, fragment);
 
-					const auto queued = flexible->queue_full_compile(full_key, flexible->specializations(),
-						[vertex_ptr, fragment_ptr, compiler, options, properties, vertex_entry, fragment_entry]() -> MTL::RenderPipelineState*
+					flexible->queue_full_compile(full_key, flexible->specializations(),
+						[job_ref, compiler, options, properties, vertex_entry, fragment_entry]() -> MTL::RenderPipelineState*
 						{
-							struct job_ref_guard
-							{
-								const vertex_program* vertex;
-								const fragment_program* fragment;
-
-								~job_ref_guard()
-								{
-									vertex->release_job_ref();
-									fragment->release_job_ref();
-								}
-							} guard{vertex_ptr, fragment_ptr};
-
 							NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
 							NS::Error* tier2_error = nullptr;
-							MTL::RenderPipelineState* full = build_render_pipeline_state(compiler, options, *vertex_ptr,
-								*fragment_ptr, properties, vertex_entry, fragment_entry, nullptr, &tier2_error);
+							MTL::RenderPipelineState* full = build_render_pipeline_state(compiler, options, *job_ref->vertex_ptr,
+								*job_ref->fragment_ptr, properties, vertex_entry, fragment_entry, nullptr, &tier2_error);
 							pool->release();
 							return full;
 						});
-
-					if (!queued)
-					{
-						vertex_ptr->release_job_ref();
-						fragment_ptr->release_job_ref();
-					}
 
 					return state;
 				}
@@ -437,7 +439,7 @@ namespace mtl
 		}
 	} // namespace
 
-	flexible_pipeline_cache::~flexible_pipeline_cache()
+	void flexible_pipeline_cache::shutdown()
 	{
 		{
 			std::lock_guard lock(m_tier2_mutex);
@@ -468,6 +470,11 @@ namespace mtl
 			m_tier2_keys.clear();
 			m_tier2_pending.store(0, std::memory_order_release);
 		}
+	}
+
+	flexible_pipeline_cache::~flexible_pipeline_cache()
+	{
+		shutdown();
 
 		std::lock_guard lock(m_mutex);
 

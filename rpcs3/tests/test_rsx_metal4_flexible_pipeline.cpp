@@ -266,6 +266,46 @@ TEST(MTLFlexiblePipelineCache, TierTwoQueueOrdersByPriorityAndPausesForFirstUse)
 	EXPECT_EQ(state.tier2_completed, 3u);
 }
 
+TEST(MTLFlexiblePipelineCache, ShutdownDropsQueuedBuildsAndRejectsMore)
+{
+	mtl::flexible_pipeline_cache cache;
+	std::atomic<bool> paused{true};
+	cache.set_first_use_gate([&paused] { return paused.load(std::memory_order_acquire); });
+
+	std::atomic<u32> destroyed{0};
+	struct build_token
+	{
+		explicit build_token(std::atomic<u32>& counter)
+			: count(counter)
+		{
+		}
+
+		std::atomic<u32>& count;
+		~build_token()
+		{
+			count.fetch_add(1, std::memory_order_relaxed);
+		}
+	};
+
+	mtl::pipeline_full_key key;
+	key.vertex_id = 1;
+	key.fragment_id = 2;
+	key.properties = body_properties();
+
+	auto token = std::make_shared<build_token>(destroyed);
+	EXPECT_TRUE(cache.queue_full_compile(key, 1, [token = std::move(token)]() -> MTL::RenderPipelineState*
+	{
+		return nullptr;
+	}));
+
+	// The gated task is still queued; shutdown must destroy its closure (and the
+	// program references it owns) rather than leaving them for the destructor.
+	cache.shutdown();
+	EXPECT_EQ(destroyed.load(std::memory_order_relaxed), 1u);
+	EXPECT_TRUE(cache.tier2_idle());
+	EXPECT_FALSE(cache.queue_full_compile(key, 1, []() -> MTL::RenderPipelineState* { return nullptr; }));
+}
+
 TEST(MTLFlexiblePipelineCache, CountersTrackTheTwoLevels)
 {
 	mtl::flexible_pipeline_cache cache;

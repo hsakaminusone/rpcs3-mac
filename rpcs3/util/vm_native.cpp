@@ -4,6 +4,9 @@
 
 #if defined(__APPLE__) && defined(ARCH_ARM64)
 #include "Utilities/JIT.h"
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <mutex>
 #endif
 #ifdef _WIN32
 #include "Utilities/File.h"
@@ -316,6 +319,59 @@ namespace utils
 #endif
 	}
 
+#if defined(__APPLE__) && defined(ARCH_ARM64)
+	// On Apple silicon, a MAP_JIT page can become writable and executable only
+	// once.  After that transition any further mprotect on the page fails with
+	// EACCES, even if the requested protection is unchanged.  JIT blocks are
+	// reused in place, so a commit often spans both pages that are already
+	// writable and executable and reserved pages that have never been
+	// published.  Publish only the latter, one VM region at a time.
+	static void commit_jit_wx(void* pointer, usz size)
+	{
+		// Serializes overlapping wx commits from different code writers.
+		static std::mutex s_mutex;
+		std::lock_guard lock(s_mutex);
+
+		constexpr vm_prot_t target = VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE;
+		const u64 begin = reinterpret_cast<u64>(pointer);
+		const u64 end = begin + size;
+
+		for (u64 cursor = begin; cursor < end;)
+		{
+			mach_vm_address_t region_address = cursor;
+			mach_vm_size_t region_size = 0;
+			vm_region_basic_info_data_64_t info{};
+			mach_msg_type_number_t info_count = VM_REGION_BASIC_INFO_COUNT_64;
+			mach_port_t object_name = MACH_PORT_NULL;
+
+			const kern_return_t kr = mach_vm_region(mach_task_self(), &region_address, &region_size,
+				VM_REGION_BASIC_INFO_64, reinterpret_cast<vm_region_info_t>(&info), &info_count, &object_name);
+
+			if (object_name != MACH_PORT_NULL)
+			{
+				mach_port_deallocate(mach_task_self(), object_name);
+			}
+
+			if (kr != KERN_SUCCESS || !region_size || region_address > cursor)
+			{
+				fmt::throw_exception("mach_vm_region failed (ptr=%p, size=0x%x, kr=%d)", reinterpret_cast<void*>(cursor), size, static_cast<int>(kr));
+			}
+
+			const u64 region_end = std::min<u64>(end, region_address + region_size);
+
+			if ((info.protection & target) != target)
+			{
+				if (::mprotect(reinterpret_cast<void*>(cursor), region_end - cursor, PROT_READ | PROT_WRITE | PROT_EXEC) == -1)
+				{
+					fmt::throw_exception("mprotect failed (ptr=%p, size=0x%x, prot=%d, errno=%d)", reinterpret_cast<void*>(cursor), region_end - cursor, static_cast<int>(protection::wx), errno);
+				}
+			}
+
+			cursor = region_end;
+		}
+	}
+#endif
+
 	void memory_commit(void* pointer, usz size, protection prot)
 	{
 		if (!size)
@@ -330,7 +386,17 @@ namespace utils
 		const auto ptr_aligned = reinterpret_cast<void*>(ptr64 & -get_page_size());
 		const u64 size_aligned = utils::align<u64>(size + (ptr64 & (get_page_size() - 1)), get_page_size());
 
-		ensure(::mprotect(ptr_aligned, size_aligned, +prot) != -1);
+#if defined(__APPLE__) && defined(ARCH_ARM64)
+		if (prot == protection::wx)
+		{
+			commit_jit_wx(ptr_aligned, size_aligned);
+		}
+		else
+#endif
+		if (::mprotect(ptr_aligned, size_aligned, +prot) == -1)
+		{
+			fmt::throw_exception("mprotect failed (ptr=%p, size=0x%x, prot=%d, errno=%d)", pointer, size_aligned, static_cast<int>(prot), errno);
+		}
 
 		ensure(::madvise(ptr_aligned, size_aligned, MADV_WILLNEED) != -1);
 
@@ -342,6 +408,7 @@ namespace utils
 	}
 
 #if defined(__APPLE__) && defined(ARCH_ARM64)
+
 	void handle_jit_memory_reset(void* ptr_aligned, u64 size_aligned)
 	{
 		// On macOS, Apple explicitly fails mmap if you combine MAP_FIXED and MAP_JIT.

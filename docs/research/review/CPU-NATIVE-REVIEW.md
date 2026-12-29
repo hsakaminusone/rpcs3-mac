@@ -6,6 +6,13 @@ Repo: `/Users/aa77982/PersonalWS/rpcs3`, fork branch `origin/cpu-native-p1` (67 
 Host used for probes: Apple M5 Pro (two performance levels: 6 + 12 cores), `hw.cachelinesize` = 128, 16 KB pages, macOS 27.
 Companion doc: `METAL4-BACKEND-REVIEW.md` (RSX/Metal). Where the two overlap (fault path, texture-cache page protection), this doc points there.
 
+**Status update (2026-12-29, Review XII).** This review is from 2026-11-27; the notes below record what changed in the current tree without claiming on-device validation.
+
+- **Thread priority (§3.2):** the `SCHED_RR` priority-99 path has been removed. Threads use QoS classes and `set_native_priority` moves between classes. The fuller role assignment (compile/log workers at lower QoS) is still open; every thread still starts at `USER_INTERACTIVE`.
+- **Game Mode (§3.3):** both plist keys (`LSApplicationCategoryType`, `LSSupportsGameMode`) are present and native fullscreen now uses AppKit `toggleFullScreen:`. The menu-bar Game Mode indication still needs a device confirmation (CPU-14).
+- **Padding correction (§3.4, Review XII XII-23):** the claim that 64-byte spacing false-shares on Apple silicon was **not** confirmed on the M5 Pro; the 128-byte reservation stride is harmless, but do not extend padding elsewhere without measurement. Details in §3.4.
+- **Other Review XII CPU fixes landed:** AArch64 `preserve_none` convention/trampolines, JIT publication cache barriers, PPU far-jump returns, Giga-mode real-function handling, register-offset MMIO decode, and the AArch64 pass in the PPU cache fingerprint (XII-17..XII-21, XII-24). Device/crash-matrix validation remains external.
+
 ---
 
 ## 1. Answer in one paragraph
@@ -99,6 +106,11 @@ Impact labels: **L** = likely a measurable FPS gain in CPU-bound titles; **S** =
 
 ### 3.2 [S, Apple] Thread policy contradicts Apple's guidance
 
+> **Status (2026-12-29): the RR-99 mechanism is fixed since this review.** The current
+> `Utilities/Thread.cpp` no longer sets `SCHED_RR` or priority 99; it requests a QoS class at
+> creation and `set_native_priority` switches between QoS classes. The role-based defaults below
+> (especially compile/cache workers at lower QoS) are still open. No device timing data yet.
+
 **Evidence (upstream `Utilities/Thread.cpp`, `thread_base::start`, Apple path ~2780–2805):**
 
 ```cpp
@@ -162,6 +174,12 @@ If emulation threads need deadline-like scheduling, look at Apple's **`os_workgr
 
 ### 3.3 [S, Apple] Game Mode is never engaged
 
+> **Status (2026-12-29): plist keys and native fullscreen are fixed since this review.**
+> `rpcs3/rpcs3.plist.in` now declares `LSApplicationCategoryType` and
+> `LSSupportsGameMode`, and the macOS frame routes fullscreen through AppKit
+> `toggleFullScreen:`. On-device confirmation that the Game Mode indicator appears is still
+> pending (CPU-14).
+
 **Evidence.** Upstream `rpcs3/rpcs3.plist.in` has only `NSHighResolutionCapable` and `LSMinimumSystemVersion` (15.0). There is no `LSApplicationCategoryType` and no `LSSupportsGameMode`.
 
 **What Game Mode gives** (when the app is in native fullscreen):
@@ -207,6 +225,8 @@ alignas(16384) u8 g_reservations[65536 / 128 * host_line];
 Do the same for `cond_handle` and `root_info` (`alignas(host_line)`). Memory cost is trivial: 64 KB instead of 32 KB for the reservation table.
 
 **Expected gain.** Unknown and title-dependent. SPURS-heavy titles with many SPU threads polling neighbouring lines could see fewer reservation failures and less wasted retry work. Measure with the existing reservation-miss counters.
+
+**Correction (Review XII XII-23, 2026-12-29).** The false-sharing claim above is not supported by measurement on the M5 Pro: two threads writing 64 bytes apart ran at the same speed as threads 128, 256 or 512 bytes apart (a published M5 test agrees). The 128-byte reservation stride already in the current tree is harmless, so keep it, but **do not extend padding elsewhere without a measurement on that chip**. M1–M4 and A18 Pro were not tested, so this remains a low-confidence, unmeasured performance item rather than a confirmed defect.
 
 ### 3.5 [S, Apple] `yield` and spin waits in hot paths
 
@@ -275,9 +295,9 @@ The bigger Apple cost is on the RSX side. With 16 KB host pages, write-protectin
 
 | # | Item | Effort | Impact | Upstreamable |
 |---|---|---|---|---|
-| 1 | Game Mode plist keys + native-fullscreen check (§3.3) | Hours | S | Yes |
-| 2 | 128-byte padding for reservations/wait engine on Apple (§3.4) | 1 day | S/L | Yes |
-| 3 | Role-based QoS, default on Apple; drop RR 99 (§3.2) | 2–3 days | S | Yes, with data |
+| 1 | Game Mode plist keys + native-fullscreen check (§3.3) | Hours | S | Yes — **plist/fullscreen fixed; device confirmation pending** |
+| 2 | 128-byte padding for reservations/wait engine on Apple (§3.4) | 1 day | S/L | Yes — **correction: keep harmless stride; no measured gain on M5 Pro; no further padding without measurement** |
+| 3 | Role-based QoS, default on Apple; drop RR 99 (§3.2) | 2–3 days | S | Yes, with data — **RR 99 dropped; role assignment still open** |
 | 4 | Replace hot-path `yield` with ulock wait / bounded `wfe` (§3.5) | 2–4 days | S | Yes |
 | 5 | Apple-aware thread-count defaults (§3.6) | 1 day | S | Yes |
 | 6 | Correct A.11 in the design doc (§2.3) | Minutes | — | — |
@@ -285,7 +305,7 @@ The bigger Apple cost is on the RSX side. With 16 KB host pages, write-protectin
 | 8 | Fault backpatching + 16 KB texture-cache policy (§3.7) | 1–2 weeks | C/S | Yes |
 | 9 | FPCR.DN for VMX; AFP/RPRES research (§3.8) | 1 week + validation | Minor | Maybe |
 
-Do items 1–6 first. They're cheap, independent, and make later measurements cleaner because scheduling noise won't hide PPU gains. Item 7 is the real performance project.
+Do items 1–6 first. Items 1 and the RR-99 half of item 3 have landed since the review, but their visible effect still needs device measurement; item 2 is a measurement correction, not a free win. Item 7 is the real performance project.
 
 ---
 
@@ -325,6 +345,7 @@ The branch's biggest gap is measurement, so every item above should ship with:
 
 ## 8. Confidence
 
-- **High:** §3.2, §3.3, §3.4 are defects as described (code and Apple docs checked). §4 non-gaps verified in code; LLVM CPU detection verified against LLVM's `Host.cpp` and this machine's `hw.cpufamily`. A.11 is wrong (probe run here).
+- **High:** §3.2 and §3.3 described real defects at review time and are fixed in the current tree (QoS classes instead of RR 99; Game Mode plist keys and native fullscreen), though neither has device confirmation yet. §4 non-gaps were verified in code; LLVM CPU detection was verified against LLVM's `Host.cpp` and this machine's `hw.cpufamily`. A.11 is wrong (probe run here).
+- **Corrected:** §3.4's 64-byte false-sharing claim was not reproduced on the M5 Pro (Review XII XII-23). The existing 128-byte stride is harmless; further padding needs measurement on the target chip.
 - **Medium:** the size of §3.1's gain (based on other emulators' experience, not RPCS3 data). §3.5's frame-time effect.
-- **Low/unknown:** FPS impact of §3.4, §3.6, §3.8 on real titles. None of it was measured, because nothing could be built or run here.
+- **Low/unknown:** FPS impact of §3.4, §3.6, §3.8 on real titles. No device or title-level measurements have been made, so none of the performance claims should be treated as confirmed.

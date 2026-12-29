@@ -1,12 +1,13 @@
 # DESIGN-REMAINING — the architecture of the Metal 4 parity work
 
 This document designs the Metal 4 parity work and records the architecture decisions. It started
-as the design of the then-open work; the status notes below were refreshed on 2026-12-24 against
-the current tree and the green `build-tests` suite (824 passed, 1 disabled). It does not repeat the
-inventory: `METAL4-TODO.md` holds the rows, `DEVIATIONS-SURFACE.md`, `DEVIATIONS-DRAW.md`,
-`DEVIATIONS-SYNC.md` and `DEVIATIONS-FEATURES.md` hold the evidence, and
-`docs/research/review/METAL4-OPEN-TODO.md` is the live checklist for the current pass. This document
-decides the architecture, the data structures, the integration points and the order.
+as the design of the then-open work; the status notes below were refreshed on 2026-12-29 against
+the current tree and the green `build-tests` suite (879 passed, 1 disabled), including the Review
+XII follow-up work (see §12). It does not repeat the inventory: `METAL4-TODO.md` holds the rows,
+`DEVIATIONS-SURFACE.md`, `DEVIATIONS-DRAW.md`, `DEVIATIONS-SYNC.md` and
+`DEVIATIONS-FEATURES.md` hold the evidence, and `docs/research/review/METAL4-OPEN-TODO.md` is the
+live checklist for the current pass. This document decides the architecture, the data structures,
+the integration points and the order.
 
 The reference for every decision is Vulkan (`rpcs3/Emu/RSX/VK`) and OpenGL (`rpcs3/Emu/RSX/GL`).
 The Metal path must translate the same semantics, not approximate them.
@@ -288,10 +289,12 @@ equals `index_count` and the widened span fits the allocation. The visitor retur
 
 ## 5. Cluster E — synchronization and lifetime hardening
 
-> **Status (2026-12-24): landed for SY1–SY6, SY9 and SY10.** The recovery and residency fixes,
-> the atomic slot generation, the store-action/resolve split, and heap idle release are in the
-> tree with unit coverage. **Still measurement-gated:** SY7, SY8 and SY11 (two-frame capture and
-> residency cost). The table below records the original decisions.
+> **Status (2026-12-29): landed for SY1–SY6, SY9, SY10 and SY13; SY4/SY13 need a device run.**
+> The recovery and residency fixes, the atomic slot generation, the store-action/resolve split,
+> heap idle release and the GPU label write path are in the tree with unit/static coverage.
+> **Still measurement-gated:** SY7, SY8 and SY11 (two-frame capture and residency cost). The
+> shared `page_protection_table` and stream-snapshot release obligations are recorded in §12.
+> The table below records the original decisions.
 
 These rows come from `DEVIATIONS-SYNC.md` and are the quickest high-value fixes. SY2 is the only
 row that can corrupt memory.
@@ -325,11 +328,14 @@ clause.
 | F3 | FSR. | A faithful port of the FidelityFX compute pass to MSL. It is a self-contained unit of work behind the `output_scaling == fsr` case; scheduled after F2 because it shares the output chain. |
 | F11/S8 | No GPU blit path. | Add `upload_scaled_image` to the texture cache and make `scaled_image_from_memory` return true. The format and sample-count rule from K4 gates it; a mismatch routes through staging. The CPU fallback in `nv3089.cpp:592-598` keeps the result correct until then. |
 
-> **Status (2026-12-24): landed in code; device verification remains for some paths.** FSR/EASU
+> **Status (2026-12-29): landed in code; device verification remains for some paths.** FSR/EASU
 > and RCAS are implemented in `MTLUpscaler.cpp`, MetalFX is available behind the output-scaling
-> mode, nearest/bilinear scaling is honoured, the GPU scaled-copy path is in place, and the
-> presenter retries a missing drawable rather than dropping the frame. PF12 still needs a
-> device run; the CPU fallback remains for transfers Metal cannot express exactly.
+> mode with a bounded scaler cache and resize stability from Review XII, nearest/bilinear scaling
+> is honoured, the GPU scaled-copy path is in place, present pacing uses measured flip cadence
+> with an uncapped vsync-off mode, fullscreen recovery follows AppKit's actual state, and the
+> presenter retries a missing drawable rather than dropping the frame. PF12, fullscreen recovery
+> and MetalFX resize still need a device run; the CPU fallback remains for transfers Metal cannot
+> express exactly.
 
 F1 (nearest scaling) is already landed.
 
@@ -337,11 +343,13 @@ F1 (nearest scaling) is already landed.
 
 ## 7. Cluster G — settings and small features
 
-> **Status (2026-12-24): landed except F9.** The legacy fast-math toggle (F4) was removed in
-> favour of the shader precision/math path; the interpreter (F5), thread count (F6), host-label
-> default (F7), vertex-cache toggle (F8), debug overlay text (F10), sample-mask emulation (F12)
-> and depth-bounds emulation (F14) are in the tree. `force_high_precision_z_buffer` (F9) remains
-> open and is still reported as ignored by the Metal backend.
+> **Status (2026-12-29): landed except F9.** The legacy fast-math toggle (F4) was removed in
+> favour of the shader precision/math path, with legacy config values migrated (Review XII
+> XII-15); the interpreter (F5), thread count (F6), host-label default (F7), vertex-cache toggle
+> (F8), debug overlay text (F10), sample-mask emulation (F12) and depth-bounds emulation (F14)
+> are in the tree. The workaround table was cleaned to real entries (XII-14).
+> `force_high_precision_z_buffer` (F9) remains open and is still reported as ignored by the Metal
+> backend.
 
 Each is a small, local read or a small object. They are grouped here because none needs a new
 subsystem.
@@ -360,11 +368,15 @@ subsystem.
 
 ## 8. Cluster H — performance and measurement
 
-> **Status (2026-12-24): DR9 and DR10 landed at the pass level; measurement remains.** Draw
-> clauses now share an open pass when the batch key allows it, store actions are chosen at pass
-> close, and memoryless transients are used. Cross-frame/residency measurement (SY7, SY8, SY11)
-> still needs a device capture; the whole-frame render graph (PF-18) stays deferred behind the
-> review gate recorded in `METAL4-BACKEND-REVIEW-VII.md`.
+> **Status (2026-12-29): DR9/DR10 and Review XII's pipeline/stream work landed; measurement
+> remains.** Draw clauses share an open pass when the batch key allows it, store actions are
+> chosen at pass close, and memoryless transients are used. Review XII adds a tier-two
+> flexible-pipeline build/retry queue, snapshot vertex streams behind the probe-gated promotion
+> policy, and a host page-protection table with per-page retirement/decay. The default vertex
+> path remains the ring copy until device measurements justify enabling snapshots. Cross-frame
+> and residency measurement (SY7, SY8, SY11) still needs a device capture; the whole-frame render
+> graph (PF-18) stays deferred behind the review gate recorded in
+> `METAL4-BACKEND-REVIEW-VII.md`.
 
 | id | item | decision |
 |---|---|---|
@@ -405,10 +417,11 @@ capture and the texture-cache copy path.
 
 ## 10. Order (easiest first) and exit criteria
 
-> **Status (2026-12-24): historical ordering.** Steps 1–15 are landed in code (with the
+> **Status (2026-12-29): historical ordering.** Steps 1–15 are landed in code (with the
 > device-only verification noted above); DR10's pass absorption is landed but its device
-> measurement remains; SY7/SY8/SY11 stay measurement-gated. Use
-> `docs/research/review/METAL4-OPEN-TODO.md` for the current order.
+> measurement remains; SY7/SY8/SY11 stay measurement-gated. Review XII's landed work and
+> remaining runtime checks are in §12. Use `docs/research/review/METAL4-OPEN-TODO.md` for the
+> current order.
 
 The order is by risk and effort, correctness before performance.
 
@@ -453,5 +466,46 @@ Vulkan reference run to separate a shared defect from a Metal one.
    confirm the value reaches a `Replace` op with the pipeline write mask.
 4. The residency `remove` API name (`removeAllocation`) and its cost: confirm against the Metal 4
    headers in `3rdparty/metal-cpp`.
+
+---
+
+## 12. Review XII follow-up status (2026-12-28/29)
+
+The architectural gaps Review XII raised now have code and unit tests in the tree; the entries
+below are evidence for the decisions above, not a claim of device completion.
+
+- **Zero-copy vertices and stream snapshots (XII-1).** Zero-copy guest views are gone. The vertex
+  path copies into the ring by default; the promoted `stream_snapshot_cache` adds a copy-once
+  snapshot per unchanged content version behind the stream-snapshot probe, invalidates on host
+  writes/unmap/shared-page faults, and takes/releases read holds through the shared page table.
+  `StreamSnapshotPolicy.*` covers promotion, caps, invalidation and shutdown. The race test and
+  any performance decision still need a device run.
+- **Surface loads (XII-2).** `surface::load_background` snapshots guest bytes with a CPU `memcpy`
+  into staging before encoding GPU copy/decode, so guest reuse before commit cannot change the
+  texture. Device race coverage remains open.
+- **One page-protection owner (XII-4/XII-11).** `Utilities/page_protection_table.*` and the
+  shared `rsx::host_page_protection()` table own holds, neighbour preservation, hybrid retirement,
+  decay and reset. Texture sections, ZCULL pages, prelocked blits and snapshots release through it;
+  `PageProtectionTable.*` and `TextureProtection.*` cover the release cases. ST-6's RSX-thread
+  self-fault still needs a 16K-page device trace before its workaround can be removed.
+- **Pipelines (XII-6/XII-7).** Interpreter pipelines join the archive. The flexible cache has a
+  tier-two build queue, retry cap and bounded shutdown; `pipeline_job_ref_owner` keeps job refs
+  alive across queue rejection and teardown, and `flexible_pipeline_cache::shutdown()` runs before
+  cached shader programs are destroyed (`frame_resources` and `on_shutdown`). Device acceptance
+  of interpreter-only and stutter behavior remains.
+- **Presentation (XII-5/XII-8/XII-9/XII-13).** `MTLPresentPacer.h`'s `flip_cadence` feeds hold
+  duration from real flips, vsync-off has an uncapped mode, macOS fullscreen uses
+  `toggleFullScreen:` with state observation/recovery, and MetalFX uses a bounded scaler cache
+  with stable observed extents. Unit tests cover the pure logic; device confirmation of
+  fullscreen/MetalFX/present behavior remains.
+- **Release/JIT foundation (Review XII C7-1).** `Utilities/jit_region.*` gives JITASM and all LLVM
+  modules one process-wide `MAP_JIT` reservation, and `JITLLVM` publishes code with an
+  instruction-cache barrier. `rpcs3/rpcs3.entitlements` plus the deploy scripts provide the JIT
+  entitlements, and `vm_native.cpp` handles macOS 26's one-shot RWX `mprotect` for reused
+  published blocks. The signed-bundle launch on macOS 26 still requires an explicit device run.
+- **Still open here:** F9 (`force_high_precision_z_buffer`), ST-6 tracing, SY7/SY8/SY11 device
+  captures, T-13/T-14 replay/golden harnesses, CPU-10/12/16/17/19 process work, UI/device
+  verification for several rows above, and the release-engineering items in
+  `METAL4-OPEN-TODO.md` §§6–7.
 
 <!-- doc-end -->

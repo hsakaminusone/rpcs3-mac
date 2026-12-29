@@ -68,8 +68,9 @@ rm -f rpcs3.app/Contents/Resources/translations/qt_help_*.qm || true
 mv rpcs3.app RPCS3_.app
 mv RPCS3_.app RPCS3.app
 
-# NOTE: "--deep" is deprecated
-codesign --deep -fs - RPCS3.app
+# NOTE: "--deep" is deprecated.  The entitlements let the bundle keep its
+# MAP_JIT code spaces and the mprotect-written code pages on macOS 26.
+codesign --deep -fs - --entitlements "$WORKDIR/rpcs3/rpcs3.entitlements" RPCS3.app
 
 echo "[InternetShortcut]" > Quickstart.url
 echo "URL=https://rpcs3.net/quickstart" >> Quickstart.url
